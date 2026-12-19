@@ -11,7 +11,10 @@ class StoreModeScreen extends StatefulWidget {
   final String Function(ListItem) department;
   final String? Function(ListItem) priceText; // e.g. "₪12.90 · במבצע"
   final bool Function(ListItem) onDeal;
-  const StoreModeScreen({super.key, required this.department, required this.priceText, required this.onDeal});
+  /// "סיימתי": save what is in the cart as a trip and clear it (runs after this screen closes).
+  final VoidCallback? onFinish;
+  const StoreModeScreen(
+      {super.key, required this.department, required this.priceText, required this.onDeal, this.onFinish});
 
   @override
   State<StoreModeScreen> createState() => _StoreModeScreenState();
@@ -34,8 +37,33 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     super.dispose();
   }
 
+  bool _showCart = false;
+
   void _changed() {
     if (mounted) setState(() {});
+  }
+
+  void _finish() {
+    Navigator.of(context).pop();
+    widget.onFinish?.call();
+  }
+
+  /// Tick with a thumb in a moving aisle: easy to hit the wrong row, so every tick can be undone.
+  void _tick(ListItem i) {
+    Haptics.commit();
+    sl.toggleDone(i.id);
+    final m = ScaffoldMessenger.of(context);
+    m.hideCurrentSnackBar();
+    m.showSnackBar(SnackBar(persist: false, 
+      content: Text('${i.name} בעגלה'),
+      duration: const Duration(seconds: 3),
+      action: SnackBarAction(
+        label: 'בטל',
+        onPressed: () {
+          if (sl.items.any((x) => x.id == i.id && x.done)) sl.toggleDone(i.id);
+        },
+      ),
+    ));
   }
 
   @override
@@ -48,11 +76,17 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       final r = departmentRank(widget.department(a)).compareTo(departmentRank(widget.department(b)));
       return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
     });
-    final done = sl.items.where((i) => i.done).length;
+    final inCart = sl.items.where((i) => i.done).toList();
+    final done = inCart.length;
     final total = open.length + done;
     return Scaffold(
       appBar: AppBar(
         title: const Text('אני בסופר'),
+        actions: [
+          if (done > 0 && widget.onFinish != null)
+            TextButton(onPressed: _finish, child: const Text('סיימתי')),
+          const SizedBox(width: 4),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(6),
           child: LinearProgressIndicator(
@@ -68,8 +102,15 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                 Icon(Icons.check_circle_rounded, size: 64, color: cs.primary),
                 const SizedBox(height: 12),
                 Text('הכל בעגלה', style: display(context, 26)),
+                if (widget.onFinish != null && done > 0) ...[
+                  const SizedBox(height: 6),
+                  Text('נשמור את הסכום בתקציב ונפנה את הרשימה', style: TextStyle(color: cs.onSurfaceVariant)),
+                ],
                 const SizedBox(height: 16),
-                FilledButton(onPressed: () => Navigator.of(context).pop(), child: const Text('סיימתי')),
+                FilledButton(
+                  onPressed: widget.onFinish != null && done > 0 ? _finish : () => Navigator.of(context).pop(),
+                  child: const Text('סיימתי'),
+                ),
               ]),
             )
           : ListView(
@@ -93,6 +134,40 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                     ),
                   _row(open[k]),
                 ],
+                if (inCart.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  Semantics(
+                    button: true,
+                    expanded: _showCart,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => setState(() => _showCart = !_showCart),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                        child: Row(children: [
+                          Icon(Icons.shopping_cart_rounded, size: 20, color: cs.onSurfaceVariant),
+                          const SizedBox(width: 8),
+                          Text('בעגלה · $done', style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant)),
+                          const Spacer(),
+                          Icon(_showCart ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: cs.onSurfaceVariant),
+                        ]),
+                      ),
+                    ),
+                  ),
+                  if (_showCart)
+                    for (final i in inCart)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                        leading: Icon(Icons.check_circle_rounded, color: cs.primary),
+                        title: Text(i.name,
+                            style: TextStyle(color: cs.onSurfaceVariant, decoration: TextDecoration.lineThrough)),
+                        trailing: Text('החזר', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+                        onTap: () {
+                          Haptics.select();
+                          sl.toggleDone(i.id);
+                        },
+                      ),
+                ],
               ],
             ),
     );
@@ -104,12 +179,14 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final deal = widget.onDeal(i);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Pressable(
+      child: Semantics(
+        button: true,
+        checked: false,
+        label: [i.name, if (price != null) price].join(', '),
+        excludeSemantics: true,
+        child: Pressable(
         pressedScale: 0.98,
-        onTap: () {
-          Haptics.commit();
-          sl.toggleDone(i.id);
-        },
+        onTap: () => _tick(i),
         child: Container(
           constraints: const BoxConstraints(minHeight: 76),
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -141,6 +218,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
               ),
           ]),
         ),
+      ),
       ),
     );
   }

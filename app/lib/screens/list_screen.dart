@@ -242,7 +242,7 @@ class _ListScreenState extends State<ListScreen> {
     final left = b.monthly == null ? null : b.monthly! - b.spent(now);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
+      ..showSnackBar(SnackBar(persist: false, 
         duration: Duration(seconds: milestone != null ? 6 : 4),
         content: Text(trip == null
             ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
@@ -266,6 +266,7 @@ class _ListScreenState extends State<ListScreen> {
     Navigator.of(context).push(MaterialPageRoute(
       builder: (_) => StoreModeScreen(
         department: _dept,
+        onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
           final p = _priceOf(i);
@@ -305,7 +306,7 @@ class _ListScreenState extends State<ListScreen> {
       await _add(p.name, code: p.code);
       if (!mounted) return;
       final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
         content: Text(alts.isEmpty
             ? '${p.name} נוסף לרשימה'
             : 'נוסף. יש דומה זול ב־${pctText(alts.first.pctCheaper)} ${perUnitLabel(p.unit)}'),
@@ -570,6 +571,7 @@ class _ListScreenState extends State<ListScreen> {
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Pressable(
           pressedScale: 0.98,
+          checked: i.done,
           onTap: () {
             Haptics.select();
             sl.toggleDone(i.id);
@@ -622,9 +624,10 @@ class _ListScreenState extends State<ListScreen> {
                           style: tt.bodySmall?.copyWith(color: cs.onSurface, fontStyle: FontStyle.italic)),
                     if (alt != null && !i.done)
                       GestureDetector(
+                        behavior: HitTestBehavior.opaque, // a near miss opens the alternative instead of ticking the row
                         onTap: () => _openItem(i),
                         child: Padding(
-                          padding: const EdgeInsets.only(top: 2),
+                          padding: const EdgeInsets.only(top: 2, bottom: 8),
                           child: Text(
                             'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(alt.product.unit)} ‹',
                             style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
@@ -835,7 +838,7 @@ class _ListScreenState extends State<ListScreen> {
     sl.remove(i.id);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
+      ..showSnackBar(SnackBar(persist: false, 
         content: Text('"${i.name}" נמחק'),
         action: SnackBarAction(label: 'בטל', onPressed: () => sl.restore(copy)),
       ));
@@ -923,16 +926,27 @@ class _ListScreenState extends State<ListScreen> {
               ]),
             ),
             if (_catalog == null)
-              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+              Semantics(
+                label: 'טוען מחירים',
+                child: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+              )
             else if (widget.settings.myStores.length > 1)
-              FilledButton.tonalIcon(
-                icon: const Icon(Icons.compare_arrows_rounded, size: 18),
-                label: const Text('השווה סניפים'),
+              IconButton(
+                tooltip: 'השווה סניפים',
+                icon: const Icon(Icons.compare_arrows_rounded),
                 onPressed: () {
                   Haptics.select();
                   showCompareSheet(context, widget.settings, widget.api, _skip);
                 },
               ),
+            if (count >= 2) ...[
+              const SizedBox(width: 6),
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
+                label: const Text('אני בסופר'),
+                onPressed: _storeMode,
+              ),
+            ],
           ]),
         ),
       ),

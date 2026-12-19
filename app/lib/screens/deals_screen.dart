@@ -212,7 +212,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final x = suggestMinPct(f.deals, s);
     s.setThresholds(pct: x); // saves, so this happens once
     if (x == 30) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
       duration: const Duration(seconds: 6),
       content: Text('בחרתי סף של ${x.round()}% הנחה, כדי שיוצגו המבצעים הכי טובים בסניף'),
       action: SnackBarAction(label: 'שינוי', onPressed: _openSettings),
@@ -220,7 +220,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   }
 
   void _refreshFailed() {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
       content: const Text('לא הצלחתי לרענן. מוצגים המבצעים שנשמרו.'),
       action: SnackBarAction(label: 'נסה שוב', onPressed: () => _load(manual: true)),
     ));
@@ -400,7 +400,10 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                 ),
               ),
             if (_loading && file == null)
-              const SliverFillRemaining(hasScrollBody: false, child: Center(child: CircularProgressIndicator()))
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+                sliver: SliverList.builder(itemCount: 5, itemBuilder: (_, i) => const _SkeletonCard()),
+              )
             else if (_error != null && file == null)
               SliverFillRemaining(hasScrollBody: false, child: _errorView())
             else if (shown.isEmpty)
@@ -431,13 +434,14 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                     child: SwipeActions(
                       startIcon: Icons.visibility_off_rounded,
                       startLabel: 'הסתר',
-                      startColor: const Color(0xFF6B7280),
+                      startColor: cs.brightness == Brightness.dark ? const Color(0xFF5B6270) : const Color(0xFF6B7280),
                       endIcon: Icons.add_shopping_cart_rounded,
                       endLabel: 'לרשימה',
-                      endColor: const Color(0xFF16A34A),
+                      endColor: const Color(0xFF2E7D32),
                       onStart: () => _hideDeal(shown[i]),
                       onEnd: () => _addToList(shown[i]),
                       child: DealCard(
+                        onAdd: () => _addToList(shown[i]),
                         deal: shown[i],
                         dataDate: file!.generated,
                         storeName: s.storeName,
@@ -514,7 +518,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     s.hideDeal(d.id, true);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
+      ..showSnackBar(SnackBar(persist: false, 
         content: const Text('המבצע הוסתר'),
         action: SnackBarAction(label: 'בטל', onPressed: () => s.hideDeal(d.id, false)),
       ));
@@ -526,7 +530,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
+      ..showSnackBar(SnackBar(persist: false, 
         content: Text('נוסף לרשימה: ${it.name}${qty > 1 ? ' ×$qty' : ''}'),
         action: SnackBarAction(
           label: 'לרשימה',
@@ -605,7 +609,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
           child: Text('הכי שווים היום', style: display(context, 19, weight: FontWeight.w700)),
         ),
         SizedBox(
-          height: 176,
+          // grows with the phone's text size so the big numbers never overflow the card
+          height: MediaQuery.textScalerOf(context).scale(176).clamp(176.0, 270.0),
           child: PageView.builder(
             controller: _heroCtl,
             padEnds: false,
@@ -724,6 +729,7 @@ class _GroupTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     return Pressable(
+      selected: selected,
       onTap: onTap,
       pressedScale: 0.94,
       child: SizedBox(
@@ -809,6 +815,47 @@ class _HeroCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: white.withValues(alpha: 0.9), fontSize: 12.5)),
         ]),
+      ),
+    );
+  }
+}
+
+/// The shape of a deal card while the first load runs: static, no shimmer.
+class _SkeletonCard extends StatelessWidget {
+  const _SkeletonCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final block = cs.surfaceContainerHigh;
+    Widget bar(double w, double h) =>
+        Container(width: w, height: h, decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(6)));
+    return Semantics(
+      label: 'טוען מבצעים',
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: cs.brightness == Brightness.dark ? cs.surfaceContainer : cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(width: 64, height: 64, decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(14))),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                bar(double.infinity, 14),
+                const SizedBox(height: 8),
+                bar(120, 12),
+                const SizedBox(height: 14),
+                bar(80, 18),
+              ]),
+            ),
+            const SizedBox(width: 12),
+            bar(44, 30),
+          ]),
+        ),
       ),
     );
   }

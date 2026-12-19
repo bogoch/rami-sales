@@ -156,7 +156,12 @@ class _PricesScreenState extends State<PricesScreen> {
           child: cat == null
               ? Center(
                   child: _error == null
-                      ? const CircularProgressIndicator()
+                      ? Column(mainAxisSize: MainAxisSize.min, children: [
+                          const CircularProgressIndicator(),
+                          const SizedBox(height: 14),
+                          Text('טוען מחירים מ${widget.settings.storeName}…',
+                              style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                        ])
                       : Column(mainAxisSize: MainAxisSize.min, children: [
                           Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)),
                           FilledButton.tonal(onPressed: _load, child: const Text('נסה שוב')),
@@ -174,7 +179,34 @@ class _PricesScreenState extends State<PricesScreen> {
                       ),
                     )
                   : hits.isEmpty
-                      ? Center(child: Text('לא נמצאו מוצרים', style: tt.bodyMedium))
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              Text('לא נמצאו מוצרים', style: tt.titleMedium),
+                              const SizedBox(height: 6),
+                              Text(
+                                _promoOnly ? 'אולי אין עליו מבצע עכשיו. נסו בלי הסינון.' : 'נסו מילה קצרה יותר, או ברקוד.',
+                                textAlign: TextAlign.center,
+                                style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                              if (_q.length >= 2) ...[
+                                const SizedBox(height: 16),
+                                FilledButton.tonalIcon(
+                                  icon: const Icon(Icons.playlist_add_rounded, size: 20),
+                                  label: Text('הוסף "$_q" לרשימה', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  onPressed: () {
+                                    Haptics.commit();
+                                    ShoppingList.instance.addItem(_q);
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $_q')));
+                                  },
+                                ),
+                              ],
+                            ]),
+                          ),
+                        )
                       : ListView.builder(
                           physics: kScrollPhysics,
                           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

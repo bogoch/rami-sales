@@ -37,7 +37,17 @@ class Pressable extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final double pressedScale;
-  const Pressable({super.key, required this.child, this.onTap, this.onLongPress, this.pressedScale = 0.97});
+  /// For screen readers: a row that toggles (the list) says whether it is ticked, a tile whether it is chosen.
+  final bool? checked;
+  final bool? selected;
+  const Pressable(
+      {super.key,
+      required this.child,
+      this.onTap,
+      this.onLongPress,
+      this.pressedScale = 0.97,
+      this.checked,
+      this.selected});
 
   @override
   State<Pressable> createState() => _PressableState();
@@ -63,7 +73,11 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
+    return Semantics(
+      button: widget.onTap != null,
+      checked: widget.checked,
+      selected: widget.selected,
+      child: Listener(
       onPointerDown: (_) => _to(widget.pressedScale),
       onPointerUp: (_) => _to(1),
       onPointerCancel: (_) => _to(1),
@@ -77,6 +91,7 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
           child: widget.child,
         ),
       ),
+    ),
     );
   }
 }
@@ -290,17 +305,18 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
                   padding: const EdgeInsets.symmetric(vertical: 5),
                   child: Container(
                     decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.15 + 0.85 * progress),
+                      // solid from the first pixel so the white label is always readable; only the content grows
+                      color: color,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     padding: const EdgeInsets.symmetric(horizontal: 22),
                     alignment: dx > 0 ? Alignment.centerLeft : Alignment.centerRight,
                     child: Transform.scale(
-                      scale: 0.7 + 0.3 * progress,
+                      scale: 0.75 + 0.25 * progress,
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Icon(icon, color: Colors.white, size: 26),
                         const SizedBox(height: 2),
-                        Text(label, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
+                        Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
                       ]),
                     ),
                   ),

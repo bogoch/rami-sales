@@ -14,7 +14,9 @@ class DealCard extends StatelessWidget {
   final Deal deal;
   final DateTime dataDate;
   final String storeName;
-  const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName});
+  /// One visible tap from a deal to the list (the swipe stays as a shortcut).
+  final VoidCallback? onAdd;
+  const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd});
 
   @override
   Widget build(BuildContext context) {
@@ -105,11 +107,54 @@ class DealCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              _PctBadge(deal: deal),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 76), child: _PctBadge(deal: deal)),
+                if (onAdd != null) _AddButton(deal: deal, onAdd: onAdd!),
+              ]),
             ],
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Adds the deal to the list; turns into a tick once it is there.
+class _AddButton extends StatelessWidget {
+  final Deal deal;
+  final VoidCallback onAdd;
+  const _AddButton({required this.deal, required this.onAdd});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sl = ShoppingList.instance;
+    return ListenableBuilder(
+      listenable: sl,
+      builder: (context, _) {
+        final on = sl.isOpen(deal.best.name, deal.best.code);
+        return IconButton(
+          tooltip: on ? 'כבר ברשימה' : 'הוסף לרשימה',
+          visualDensity: VisualDensity.compact,
+          style: IconButton.styleFrom(
+            minimumSize: const Size(44, 44),
+            backgroundColor: on ? null : cs.secondaryContainer,
+            foregroundColor: cs.onSecondaryContainer,
+            disabledForegroundColor: saveGreen(context),
+          ),
+          icon: AnimatedSwitcher(
+            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180),
+            child: Icon(on ? Icons.playlist_add_check_rounded : Icons.add_shopping_cart_rounded,
+                key: ValueKey(on), size: 20),
+          ),
+          onPressed: on
+              ? null
+              : () {
+                  Haptics.commit();
+                  onAdd();
+                },
+        );
+      },
     );
   }
 }
