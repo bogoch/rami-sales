@@ -642,7 +642,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         ),
         SizedBox(
           // grows with the phone's text size so the big numbers never overflow the card
-          height: MediaQuery.textScalerOf(context).scale(176).clamp(176.0, 270.0),
+          height: MediaQuery.textScalerOf(context).scale(150).clamp(150.0, 250.0),
           child: PageView.builder(
             controller: _heroCtl,
             padEnds: false,
@@ -806,47 +806,54 @@ class _HeroCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = cs.brightness == Brightness.dark;
     final cat = CategoryStyles.primaryCat(deal);
-    final base = CategoryStyles.colorOfCat(cat);
     final it = deal.best;
-    // One solid tone per category, darkened so white text keeps its contrast. No hue gradient, no colored glow.
-    final hsl = HSLColor.fromColor(base);
-    final bg = hsl.withLightness((hsl.lightness - 0.1).clamp(0.0, 1.0)).toColor();
-    const white = Colors.white;
+    // One warm surface for every card: the ink of the snackbars in light mode, a lifted step in dark mode.
+    // The discount is the hero in brand red; the category only colors the small tile.
+    final bg = dark ? cs.surfaceContainerHighest : cs.inverseSurface;
+    final fg = dark ? cs.onSurface : cs.onInverseSurface;
+    final muted = fg.withValues(alpha: 0.68);
+    const red = Color(0xFFFF6B6B); // the brand red used on dark surfaces (see pctColor)
     return Pressable(
       onTap: () => showDealSheet(context, deal, storeName),
       child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(24),
-          color: bg,
-        ),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: bg),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: white)),
+                Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+                const SizedBox(height: 2),
                 Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
-                    style: TextStyle(color: white.withValues(alpha: 0.9), fontSize: 12.5, fontWeight: FontWeight.w600)),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
               ]),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             ProductImage(
               code: it.code,
-              size: 62,
-              fallback: PIcon(CategoryStyles.iconOfCat(cat), size: 62, color: white.withValues(alpha: 0.3)),
+              size: 44,
+              // the tile sits on a dark surface in both modes, so it takes its dark-mode tint
+              fallback: Theme(
+                data: Theme.of(context).copyWith(colorScheme: cs.copyWith(brightness: Brightness.dark)),
+                child: CategoryTile(icon: CategoryStyles.iconOfCat(cat), color: CategoryStyles.colorOfCat(cat), size: 44),
+              ),
             ),
           ]),
           const Spacer(),
           Text(deal.desc,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: white, fontSize: 15, fontWeight: FontWeight.w700, height: 1.25)),
+              style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
           const SizedBox(height: 2),
           Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: white.withValues(alpha: 0.9), fontSize: 12.5)),
+              style: TextStyle(color: muted, fontSize: 12.5)),
         ]),
       ),
     );
