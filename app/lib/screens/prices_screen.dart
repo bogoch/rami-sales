@@ -189,7 +189,7 @@ class _PricesScreenState extends State<PricesScreen> {
   Future<void> _scan() async {
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
-    final p = _catalog?.byCode[code];
+    final p = _catalog?.scanned(code);
     if (p != null) {
       _sheet(p);
     } else {

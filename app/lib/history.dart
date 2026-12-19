@@ -126,11 +126,11 @@ class ProductHistory {
     if (runs.isEmpty) return null;
     final last = runs.last;
     final t = today ?? DateTime.now();
-    final ago = DateTime(t.year, t.month, t.day).difference(days[last.to]).inDays;
+    final ago = calendarDays(days[last.to], t);
     if (ago <= 0) return null;
     final when = ago == 1 ? 'אתמול' : 'לפני $ago ימים';
     if (runs.length >= 2) {
-      final gaps = [for (var k = 1; k < runs.length; k++) days[runs[k].from].difference(days[runs[k - 1].from]).inDays];
+      final gaps = [for (var k = 1; k < runs.length; k++) calendarDays(days[runs[k - 1].from], days[runs[k].from])];
       final every = (gaps.reduce((a, b) => a + b) / gaps.length).round();
       return 'היה במבצע $when ב־₪${_m(last.price)}, ובערך כל $every ימים. אם זה לא דחוף, כדאי לחכות.';
     }

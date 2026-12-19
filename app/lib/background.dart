@@ -80,7 +80,7 @@ Future<void> refreshWidget() async {
 bool _olderThan(String day, DateTime now, int days) {
   final p = day.split('-').map(int.tryParse).toList();
   if (p.length != 3 || p.contains(null)) return true;
-  return now.difference(DateTime(p[0]!, p[1]!, p[2]!)).inDays > days;
+  return calendarDays(DateTime(p[0]!, p[1]!, p[2]!), now) > days;
 }
 
 bool _quietHours(DateTime t) => t.hour >= 22 || t.hour < 8;

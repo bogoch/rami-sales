@@ -28,6 +28,20 @@ class Catalog {
   final Map<String, Product> byCode;
   Catalog(this.products) : byCode = {for (final p in products) p.code: p};
 
+  /// A scanned barcode: exact first, then the same number with or without leading zeros
+  /// (a 12-digit UPC-A on the pack is the 13-digit EAN "0…" in the price files, and the other way round).
+  Product? scanned(String code) {
+    final hit = byCode[code];
+    if (hit != null) return hit;
+    final bare = code.replaceFirst(RegExp(r'^0+'), '');
+    if (bare.isEmpty) return null;
+    for (final c in [bare, bare.padLeft(12, '0'), bare.padLeft(13, '0'), bare.padLeft(14, '0')]) {
+      final p = byCode[c];
+      if (p != null) return p;
+    }
+    return null;
+  }
+
   static Catalog fromJson(Map<String, dynamic> j) {
     final cols = List<String>.from(j['cols'] as List);
     int ix(String c) => cols.indexOf(c);

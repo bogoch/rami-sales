@@ -40,6 +40,7 @@ class _ListScreenState extends State<ListScreen> {
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   Catalog? _catalog;
+  bool _finishing = false;
   String _q = '';
   late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
   late String _store = widget.settings.storeId;
@@ -207,10 +208,20 @@ class _ListScreenState extends State<ListScreen> {
 
   /// "סיימתי": saves what is in the cart as a trip (for the monthly budget) and clears it, with undo.
   Future<void> _finishTrip(List<ListItem> done) async {
+    if (_finishing) return; // a second tap while the first is still saving would count the trip twice
     if (_catalog == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('המחירים עוד נטענים, נסה שוב בעוד רגע')));
       return;
     }
+    _finishing = true;
+    try {
+      await _saveTrip(done);
+    } finally {
+      _finishing = false;
+    }
+  }
+
+  Future<void> _saveTrip(List<ListItem> done) async {
     Haptics.commit();
     var total = 0.0, saved = 0.0;
     for (final i in done) {
@@ -289,7 +300,7 @@ class _ListScreenState extends State<ListScreen> {
   Future<void> _scan() async {
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
-    final p = _catalog?.byCode[code];
+    final p = _catalog?.scanned(code);
     if (p != null) {
       await _add(p.name, code: p.code);
       if (!mounted) return;

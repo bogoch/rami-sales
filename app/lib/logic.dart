@@ -33,7 +33,7 @@ List<Deal> liveDeals(List<Deal> all, [DateTime? now]) => all.where((d) => !isExp
 /// Days left until the promo ends (0 = ends today), null if far away / unknown.
 int? daysLeft(Deal d, DateTime now) {
   if (d.end == null) return null;
-  final left = dateOnly(d.end!).difference(dateOnly(now)).inDays;
+  final left = calendarDays(now, d.end!);
   return left < 0 ? null : left;
 }
 

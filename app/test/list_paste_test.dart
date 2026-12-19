@@ -11,4 +11,10 @@ void main() {
     final r = parsePastedList('חלב 3%\n1 ליטר מיץ\nשמנת 32%');
     expect(r.map((e) => '${e.name}:${e.qty}').toList(), ['חלב 3%:1', '1 ליטר מיץ:1', 'שמנת 32%:1']);
   });
+
+  test('sizes at the end of a name are not quantities', () {
+    final r = parsePastedList('יוגורט 200\nקוטג 250\nקולה 1.5\n1.5 ספרייט\nלחםx2');
+    expect(r.map((e) => '${e.name}:${e.qty}').toList(),
+        ['יוגורט 200:1', 'קוטג 250:1', 'קולה 1.5:1', '1.5 ספרייט:1', 'לחם:2']);
+  });
 }
