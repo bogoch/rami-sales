@@ -18,7 +18,7 @@ Future<void> main() async {
   await ShoppingList.instance.load();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     try {
-      await initNotifications();
+      await initNotifications(foreground: true);
       await initBackground();
     } catch (_) {
       // notifications/background are best-effort; the app works without them
@@ -36,10 +36,27 @@ class RamiSalesApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ThemeData theme(Brightness b) {
+      // Brand red stays the accent; surfaces are warm neutrals instead of the pink wash a seeded scheme gives.
+      final dark = b == Brightness.dark;
       final cs = ColorScheme.fromSeed(
-        seedColor: const Color(0xFFD62828),
+        seedColor: const Color(0xFFD21F2C),
         brightness: b,
-        dynamicSchemeVariant: DynamicSchemeVariant.vibrant,
+        dynamicSchemeVariant: DynamicSchemeVariant.fidelity,
+      ).copyWith(
+        surface: dark ? const Color(0xFF141312) : const Color(0xFFFAF9F7),
+        surfaceContainerLowest: dark ? const Color(0xFF0F0E0D) : const Color(0xFFFFFFFF),
+        surfaceContainerLow: dark ? const Color(0xFF1A1918) : const Color(0xFFF6F5F3),
+        surfaceContainer: dark ? const Color(0xFF1E1D1B) : const Color(0xFFF2F1EE),
+        surfaceContainerHigh: dark ? const Color(0xFF282725) : const Color(0xFFEAE8E5),
+        surfaceContainerHighest: dark ? const Color(0xFF33312F) : const Color(0xFFE2E0DC),
+        onSurface: dark ? const Color(0xFFEDEBE8) : const Color(0xFF1C1B1A),
+        onSurfaceVariant: dark ? const Color(0xFFB3AFAA) : const Color(0xFF5F5B56),
+        outline: dark ? const Color(0xFF8A8580) : const Color(0xFF8A857F),
+        outlineVariant: dark ? const Color(0xFF3A3835) : const Color(0xFFD9D6D1),
+        // selected chips and segments: a light brand-red tint, so selection reads at a glance
+        secondaryContainer: dark ? const Color(0xFF4A2426) : const Color(0xFFFADCD9),
+        onSecondaryContainer: dark ? const Color(0xFFF7DAD7) : const Color(0xFF5A1216),
+        surfaceTint: Colors.transparent,
       );
       return ThemeData(
         colorScheme: cs,

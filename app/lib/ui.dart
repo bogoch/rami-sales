@@ -239,13 +239,14 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
       Haptics.commit();
       towardsStart ? widget.onStart() : widget.onEnd();
     }
+    // A committed swipe settles without carrying its fling; a cancelled one springs back with it.
+    final v = _armed ? 0.0 : e.velocity.pixelsPerSecond.dx;
     _raw = 0;
     _armed = false;
-    final v = e.velocity.pixelsPerSecond.dx;
     if (reduceMotion(context)) {
       _x.value = 0;
     } else {
-      _x.animateWith(SpringSimulation(kSpring, _x.value, 0, _armed ? 0 : v));
+      _x.animateWith(SpringSimulation(kSpring, _x.value, 0, v));
     }
   }
 

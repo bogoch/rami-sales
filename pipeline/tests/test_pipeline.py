@@ -195,5 +195,13 @@ def test_categories():
     assert "hygiene" in c("שמפו דאב חדש")
     assert "cleaning" in c("נייר טואלט לילי")
 
+def test_insurance_regex():
+    from deals import INSURANCE_RE
+    for d in ["קופון במבה מארז ב1שח-הטבת ביטוח רמילוי", "קופון עוגת הבית שוקולד ציפס ב1ש-הטבת ביט",
+              "קופון שוקו יטבתה פקק ב1ש-הטבת ב"]:
+        assert INSURANCE_RE.search(d), d
+    for d in ["קופון חלב תנובה קרטון 1לי ב1שח", "שמן קנולה 1לי ב2.90-מצטרפים", "הטבת בשר טרי", "מארז שוקולד ב10ש-הטבת בית", "קופון ב5שח-הטבת"]:
+        assert not INSURANCE_RE.search(d), d
+
 if __name__ == "__main__":
-    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); print("ok")
+    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")

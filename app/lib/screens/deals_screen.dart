@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../background.dart';
 import '../category_style.dart';
 import '../data.dart';
 import '../logic.dart';
@@ -38,6 +39,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   String? _group; // selected category group, null = all
   int _segment = 0; // 0 = good deals, 1 = gifts & complex
   late String _loadedStore;
+  final _heroCtl = PageController(viewportFraction: 0.84); // kept across rebuilds so the carousel doesn't jump back
 
   Settings get s => widget.settings;
 
@@ -52,7 +54,19 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _load();
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
+    openWatchRequested.addListener(_onOpenWatch); // a cold-start tap is handled when the first load finishes
   }
+
+  /// A tapped notification opens "מעקב" (once the deals are in, so it can show what's on sale).
+  void _onOpenWatch() {
+    if (!openWatchRequested.value || !mounted || (_file == null && _loading)) return;
+    openWatchRequested.value = false;
+    _openWatch();
+  }
+
+  void _openWatch() => Navigator.of(context).push(FluidRoute(
+        builder: (_) => WatchScreen(settings: s, file: _file, categories: _cats),
+      ));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -63,6 +77,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    openWatchRequested.removeListener(_onOpenWatch);
+    _heroCtl.dispose();
     s.removeListener(_onSettings);
     widget.updater.removeListener(_onSettings);
     Watchlist.instance.removeListener(_onSettings);
@@ -102,12 +118,14 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _cats = cats;
         _loading = false;
       });
+      _onOpenWatch();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = 'לא הצלחתי לטעון את המבצעים.\nבדוק את החיבור לאינטרנט.';
         _loading = false;
       });
+      _onOpenWatch();
     }
   }
 
@@ -224,9 +242,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                     child: const Icon(Icons.notifications_none_rounded),
                   ),
                   tooltip: 'מעקב',
-                  onPressed: () => Navigator.of(context).push(FluidRoute(
-                    builder: (_) => WatchScreen(settings: s, file: _file, categories: _cats),
-                  )),
+                  onPressed: _openWatch,
                 ),
                 IconButton(icon: const Icon(Icons.tune_rounded), tooltip: 'הגדרות', onPressed: _openSettings),
                 const SizedBox(width: 4),
@@ -465,7 +481,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         SizedBox(
           height: 176,
           child: PageView.builder(
-            controller: PageController(viewportFraction: 0.84),
+            controller: _heroCtl,
             padEnds: false,
             physics: kScrollPhysics,
             itemCount: top.length,
@@ -552,9 +568,9 @@ class _Notice extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
-        Expanded(child: Text(text, style: TextStyle(color: cs.onSecondaryContainer))),
+        Expanded(child: Text(text, style: TextStyle(color: cs.onSurface))),
         TextButton(onPressed: onAction, child: Text(action)),
       ]),
     );
@@ -619,9 +635,9 @@ class _HeroCard extends StatelessWidget {
     final cat = CategoryStyles.primaryCat(deal);
     final base = CategoryStyles.colorOfCat(cat);
     final it = deal.best;
+    // One solid tone per category, darkened so white text keeps its contrast. No hue gradient, no colored glow.
     final hsl = HSLColor.fromColor(base);
-    final c1 = hsl.withLightness((hsl.lightness - 0.08).clamp(0.0, 1.0)).toColor();
-    final c2 = hsl.withHue((hsl.hue + 28) % 360).withLightness((hsl.lightness + 0.04).clamp(0.0, 1.0)).toColor();
+    final bg = hsl.withLightness((hsl.lightness - 0.1).clamp(0.0, 1.0)).toColor();
     const white = Colors.white;
     return Pressable(
       onTap: () => showDealSheet(context, deal, storeName),
@@ -629,8 +645,7 @@ class _HeroCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
-          gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [c1, c2]),
-          boxShadow: [BoxShadow(color: base.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8))],
+          color: bg,
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
