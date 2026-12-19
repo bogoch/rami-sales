@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'aisle_order.dart';
 import 'app_state.dart';
+import 'best_seen.dart';
 import 'budget.dart';
 import 'recipes.dart';
 import 'settings.dart';
@@ -65,6 +66,7 @@ final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
   'trips': (_Kind.text, _jsonList(Trip.fromJson)),
   'boughtCounts': (_Kind.text, _checkBoughtCounts),
   aisleTripsKey: (_Kind.text, _checkAisleTrips),
+  bestSeenKey: (_Kind.text, checkBestSeen),
 };
 
 void Function(String) _jsonList(Object Function(Map<String, dynamic>) parse) => (raw) {

@@ -4,6 +4,7 @@ import 'package:quick_actions/quick_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../background.dart';
+import '../best_seen.dart';
 import '../category_style.dart';
 import '../data.dart';
 import '../home_widget.dart';
@@ -216,6 +217,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       // hidden ids are one set for all stores: only prune when there is one store to compare with
       if (!r.fromCache && r.data.store == s.storeId && s.myStores.length <= 1) s.pruneHiddenDeals(r.data.deals.map((d) => d.id));
       updateHomeWidget(r.data, s);
+      recordBestSeenFromDeals(r.data, s);
       _onNotificationTap();
     } catch (e) {
       if (!mounted || store != s.storeId) return;

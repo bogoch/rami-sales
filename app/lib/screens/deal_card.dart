@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../best_seen.dart';
 import '../category_style.dart';
 import '../logic.dart';
 import '../models.dart';
@@ -265,6 +266,11 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
             ),
             for (final n in dealNotes(deal)) _Note(n),
             if (_stockUp(deal) case final n?) _Note(n),
+            if (_bestSeen(deal) case final seen?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(seen, style: tt.bodySmall?.copyWith(color: Theme.of(ctx).colorScheme.onSurfaceVariant)),
+              ),
             const SizedBox(height: 12),
             // adding to the list is what a shopper does most here; sharing moves to the icons beside it
             Row(children: [
@@ -434,6 +440,19 @@ class _CopyButtonState extends State<_CopyButton> {
   for (final it in d.items) {
     final st = b[it.code];
     if (st != null) return stockUpNote(d, gapDays: st.gap, count: st.count);
+  }
+  return null;
+}
+
+/// "The best price we've seen" for the first product of the deal that the memory knows (bought or followed).
+String? _bestSeen(Deal d) {
+  final store = shownDealsStore;
+  if (d.isComplex || store == null) return null;
+  for (final it in d.items) {
+    if (it.complex) continue;
+    final perKg = it.unit == 'kg' && it.regPU == it.regular; // weighed: the prices are per kg
+    final line = bestSeenLine(store, it.code, it.promo, perKg: perKg);
+    if (line != null) return d.items.length > 1 ? '${it.name}: $line' : line;
   }
   return null;
 }

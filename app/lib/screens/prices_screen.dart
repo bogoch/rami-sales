@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../alternatives.dart';
+import '../best_seen.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
@@ -572,6 +573,12 @@ class _ProductSheetState extends State<ProductSheet> {
                   color: cs.primary)
             else
               _line('מחיר ליחידת מידה', '${nis(p.perUnit!)} $ul'),
+          // the long memory of what this family paid at best (bought or followed products only)
+          if (bestSeenLine(s.storeId, p.code, ep.price, perKg: p.weighted) case final seen?)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(seen, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            ),
           if (p.shrink != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),

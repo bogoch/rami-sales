@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'best_seen.dart';
 import 'data.dart';
 import 'history.dart';
 import 'home_widget.dart';
@@ -115,6 +116,11 @@ Future<void> runWatchCheck({DateTime? now}) async {
   // offline with an old saved copy: its deals may be over, so don't notify about them
   if (loaded.fromCache && now.difference(file.generated) > const Duration(hours: 12)) return;
   final live = liveDeals(file.deals, now);
+  if (!loaded.fromCache && file.store == storeId) {
+    // the long "best price we've seen" memory for what this family buys or follows
+    await recordBestSeen(prefs, storeId, dealPricesFor(bestSeenCodes(prefs), liveDealsById(live), skipTags: hidden),
+        file.generated);
+  }
   final matches = wl.matches(live, hiddenTags: hidden);
 
   final today = '${now.year}-${now.month}-${now.day}';
@@ -331,6 +337,8 @@ Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, 
     seen[key] = ep.price;
   }
   await prefs.setString('priceSeen', jsonEncode(seen));
+  // the catalog is here anyway: remember today's price of everything bought or followed, deal or not
+  await recordBestSeen(prefs, storeId, catalogPricesFor(bestSeenCodes(prefs), catalog, dealsById, hidden), now);
   await prefs.setString('lastPriceCheck', now.toIso8601String());
   if (drops.isEmpty) return;
   final body = drops.take(4).map((d) => '${d.name}: מ־${nis(d.from)} ל־${nis(d.to)}').join('\n');
