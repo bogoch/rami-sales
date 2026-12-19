@@ -111,7 +111,16 @@ class ItemDeal:
     complex: bool
 
 
-def compute_item(pi: PromoItem, item: Item) -> ItemDeal | None:
+def is_gift_promo(p: Promotion) -> bool:
+    """"Buy N, get X as a gift" promos (same test as the "gift" tag).
+
+    Their DiscountedPrice/MinQty describe the purchase condition, not a price: "קנה 4 מארזי ארומה - קבל כוסות מתנה"
+    comes as DiscountedPrice 21.90, MinQty 4, while the till charges 4 x 21.90 for the packs.
+    """
+    return "מתנה" in p.description
+
+
+def compute_item(pi: PromoItem, item: Item, gift: bool = False) -> ItemDeal | None:
     bp = item.price
     dp = pi.discounted_price
     mq = pi.min_qty
@@ -135,6 +144,10 @@ def compute_item(pi: PromoItem, item: Item) -> ItemDeal | None:
             unit_price = (bp * (buy_qty - 1) + dp) / buy_qty
         else:
             unit_price = dp / buy_qty
+    if gift and not complex_:
+        # the reward is another product, not a lower price for this one
+        complex_ = True
+        unit_price = bp
     if dp <= 0 and not complex_:
         complex_ = True
         unit_price = bp
@@ -169,6 +182,7 @@ def build_deals(
 ) -> list[dict]:
     out = []
     for p in promos:
+        gift = is_gift_promo(p)
         computed: list[ItemDeal] = []
         seen_codes = set()
         for pi in p.items:
@@ -178,7 +192,7 @@ def build_deals(
             if not item:
                 continue
             seen_codes.add(pi.code)
-            d = compute_item(pi, item)
+            d = compute_item(pi, item, gift)
             if d:
                 computed.append(d)
         if not computed:
@@ -189,8 +203,8 @@ def build_deals(
         is_complex = not good
         if not is_complex and best_pct < MIN_EXPORT_PCT:
             continue
-        if is_complex and not (p.description.startswith("קופון") or any(pi.reward_type == "0" for pi in p.items)):
-            # keep complex promos only when they look intentional (coupons, basket conditions);
+        if is_complex and not (gift or p.description.startswith("קופון") or any(pi.reward_type == "0" for pi in p.items)):
+            # keep complex promos only when they look intentional (gifts, coupons, basket conditions);
             # the rest are almost always data errors
             if all(pi.min_qty <= 50 for pi in p.items):
                 continue
