@@ -10,9 +10,10 @@ class Product {
   final double? perUnit;
   final List<String> cats;
   final String? promoId;
-  late final String _search = '$name $manuf'.toLowerCase();
+  final double? min30; // lowest regular price in the last 30 days, when lower than today's
+  late final String _search = '$name $manuf $code'.toLowerCase(); // code: search by barcode too
 
-  Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId);
+  Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId, [this.min30]);
 
   bool matches(List<String> words) => words.every(_search.contains);
 }
@@ -27,6 +28,7 @@ class Catalog {
     int ix(String c) => cols.indexOf(c);
     final iCode = ix('code'), iName = ix('name'), iManuf = ix('manuf'), iPrice = ix('price');
     final iUnit = ix('unit'), iPU = ix('perUnit'), iCats = ix('cats'), iPromo = ix('promoId');
+    final iMin30 = ix('min30');
     final out = <Product>[];
     for (final r in (j['rows'] as List)) {
       final row = r as List;
@@ -39,16 +41,17 @@ class Catalog {
         (row[iPU] as num?)?.toDouble(),
         List<String>.from((row[iCats] ?? const []) as List),
         row[iPromo] as String?,
+        iMin30 < 0 ? null : (row[iMin30] as num?)?.toDouble(),
       ));
     }
     return Catalog(out);
   }
 
   /// Search by words; products on promotion first, then shortest names (most generic).
-  List<Product> search(String q, {int limit = 8}) {
+  List<Product> search(String q, {int limit = 8, bool onPromoOnly = false}) {
     final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     if (words.isEmpty) return const [];
-    final hits = products.where((p) => p.matches(words)).toList()
+    final hits = products.where((p) => p.matches(words) && (!onPromoOnly || p.promoId != null)).toList()
       ..sort((a, b) {
         if ((a.promoId != null) != (b.promoId != null)) return a.promoId != null ? -1 : 1;
         return a.name.length.compareTo(b.name.length);

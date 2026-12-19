@@ -34,8 +34,8 @@ class SettingsScreen extends StatelessWidget {
             children: [
               ListTile(
                 leading: const Icon(Icons.store),
-                title: const Text('סניף'),
-                subtitle: Text(s.storeName),
+                title: const Text('הסניפים שלי'),
+                subtitle: Text(s.myStores.map((m) => m.name).join(' · ')),
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => Navigator.of(context).push(FluidRoute(
                   builder: (_) => StorePicker(settings: s, api: api),

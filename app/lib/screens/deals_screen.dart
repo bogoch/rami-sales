@@ -12,6 +12,8 @@ import '../updater.dart';
 import '../shopping.dart';
 import '../watch.dart';
 import 'list_screen.dart';
+import 'prices_screen.dart';
+import 'store_picker.dart';
 import 'watch_screen.dart';
 import 'deal_card.dart';
 import 'settings_screen.dart';
@@ -109,6 +111,38 @@ class _DealsScreenState extends State<DealsScreen> {
     return m;
   }
 
+  /// Quick switch between "my stores" (bottom sheet), with a way to manage the list.
+  void _switchStore() {
+    Haptics.select();
+    final s = widget.settings;
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(shrinkWrap: true, children: [
+          for (final m in s.myStores)
+            ListTile(
+              leading: Icon(m.id == s.storeId ? Icons.radio_button_checked : Icons.radio_button_off),
+              title: Text(m.name),
+              onTap: () {
+                Haptics.commit();
+                s.setStore(m.id, m.name);
+                Navigator.of(sheet).pop();
+              },
+            ),
+          ListTile(
+            leading: const Icon(Icons.add_business_outlined),
+            title: const Text('הוספה וניהול סניפים'),
+            onTap: () {
+              Navigator.of(sheet).pop();
+              Navigator.of(context).push(FluidRoute(builder: (_) => StorePicker(settings: s, api: widget.api)));
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
   void _openSettings() => Navigator.of(context).push(FluidRoute(
         builder: (_) => SettingsScreen(settings: s, api: widget.api, categories: _cats, updater: widget.updater),
       ));
@@ -158,6 +192,13 @@ class _DealsScreenState extends State<DealsScreen> {
                   ],
                 ),
                 IconButton(
+                  icon: const Icon(Icons.price_check_rounded),
+                  tooltip: 'מחירים',
+                  onPressed: () => Navigator.of(context).push(FluidRoute(
+                    builder: (_) => PricesScreen(settings: s, api: widget.api, file: _file),
+                  )),
+                ),
+                IconButton(
                   icon: Badge(
                     isLabelVisible: ShoppingList.instance.openCount > 0,
                     label: Text('${ShoppingList.instance.openCount}'),
@@ -185,13 +226,21 @@ class _DealsScreenState extends State<DealsScreen> {
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
-                child: Text(
-                  [
-                    'סניף ${s.storeName}',
-                    if (file != null) 'עודכן ${_relTime(file.generated)}',
-                  ].join(' · '),
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    style: TextButton.styleFrom(foregroundColor: cs.onSurfaceVariant),
+                    icon: const Icon(Icons.storefront_outlined, size: 18),
+                    label: Text(
+                      [
+                        'סניף ${s.storeName}',
+                        if (file != null) 'עודכן ${_relTime(file.generated)}',
+                      ].join(' · '),
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    onPressed: _switchStore,
+                  ),
                 ),
               ),
             ),
