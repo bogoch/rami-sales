@@ -66,12 +66,17 @@ class DealCard extends StatelessWidget {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis),
                     const SizedBox(height: 2),
-                    Text(
-                      deal.items.length > 1 ? '${it.name} ועוד ${deal.items.length - 1}' : it.name,
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                    // the count is the useful part, so only the name gets cut
+                    Row(children: [
+                      Flexible(
+                        child: Text(it.name,
+                            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      if (deal.items.length > 1)
+                        Text(' ועוד ${deal.items.length - 1}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    ]),
                     if (!deal.isComplex) ...[
                       const SizedBox(height: 8),
                       Wrap(
@@ -80,7 +85,7 @@ class DealCard extends StatelessWidget {
                         children: [
                           Text(offerText(deal), style: display(context, 18, weight: FontWeight.w700)),
                           Text(
-                            '₪${money(it.regular)}',
+                            '${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}', // "2 ב־20" vs two at full price
                             style: tt.bodyMedium?.copyWith(
                               decoration: TextDecoration.lineThrough,
                               color: cs.onSurfaceVariant,
@@ -91,7 +96,7 @@ class DealCard extends StatelessWidget {
                       if (showPU)
                         Padding(
                           padding: const EdgeInsets.only(top: 2),
-                          child: Text('₪${money(it.promoPU!)} $pu · במקום ₪${money(it.regPU!)}',
+                          child: Text('${nis(it.promoPU!)} $pu · במקום ${nis(it.regPU!)}',
                               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                         ),
                     ],
@@ -178,11 +183,15 @@ class _PctBadge extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        Text('${deal.pct.round()}%',
-            textDirection: TextDirection.ltr, style: display(context, 28, color: pctColor(context, deal.pct))),
-        Text('הנחה', style: TextStyle(fontSize: 11, color: pctColor(context, deal.pct), fontWeight: FontWeight.w600)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('${deal.pct.round()}%',
+              textDirection: TextDirection.ltr,
+              style: display(context, 26, weight: FontWeight.w700, color: pctColor(context, deal.pct))),
+        ),
+        Text('הנחה', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w500)),
         const SizedBox(height: 6),
-        Text('₪${money(deal.best.save * deal.buyQty)}',
+        Text('${nis(deal.best.save * deal.buyQty)}',
             textDirection: TextDirection.ltr,
             style: display(context, 14, weight: FontWeight.w700, color: cs.onSurface)),
         Text('חיסכון', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
@@ -285,13 +294,13 @@ class _ItemRow extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final pu = unitLabel(item.unit);
     final lines = <String>[
-      if (!item.complex) '₪${money(item.regular)} ← ₪${money(item.promo)} ליחידה (${pctText(item.pct)})'
-      else 'מחיר רגיל ₪${money(item.regular)}',
+      if (!item.complex) '${nis(item.regular)} ← ${nis(item.promo)} ליחידה (${pctText(item.pct)})'
+      else 'מחיר רגיל ${nis(item.regular)}',
       if (pu != null && item.regPU != null && item.regPU != item.regular)
         item.promoPU != null
-            ? '₪${money(item.regPU!)} ← ₪${money(item.promoPU!)} $pu'
-            : '₪${money(item.regPU!)} $pu',
-      if (item.min30 != null) 'המחיר הרגיל היה ₪${money(item.min30!)} בחודש האחרון',
+            ? '${nis(item.regPU!)} ← ${nis(item.promoPU!)} $pu'
+            : '${nis(item.regPU!)} $pu',
+      if (item.min30 != null) 'המחיר הרגיל היה ${nis(item.min30!)} בחודש האחרון',
     ];
     final wl = Watchlist.instance;
     final sl = ShoppingList.instance;

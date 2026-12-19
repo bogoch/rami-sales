@@ -113,6 +113,11 @@ class _PricesScreenState extends State<PricesScreen> {
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
               hintText: 'שם מוצר, חברה או ברקוד',
+              filled: true,
+              fillColor: Theme.of(context).colorScheme.surfaceContainerHigh,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
               suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(tooltip: 'חיפוש קולי', icon: const Icon(Icons.mic_none_rounded), onPressed: _voice),
                 IconButton(
@@ -247,7 +252,7 @@ class _PricesScreenState extends State<PricesScreen> {
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
         if (p.manuf.isNotEmpty) p.manuf,
-        if (p.perUnit != null && ul != null) '₪${money(p.perUnit!)} $ul',
+        if (p.perUnit != null && ul != null) '${nis(p.perUnit!)} $ul',
         if (p.shrink != null) 'האריזה קטנה, יקר ב־${pctText(p.shrink!.pct)}',
         if (p.newSince != null)
           'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
@@ -256,10 +261,10 @@ class _PricesScreenState extends State<PricesScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text('₪${money(ep.price)}',
+          Text('${nis(ep.price)}',
               style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
           if (ep.item != null)
-            Text('₪${money(p.price)}',
+            Text('${nis(p.price)}',
                 style: TextStyle(
                   fontSize: 12,
                   decoration: TextDecoration.lineThrough,
@@ -357,7 +362,7 @@ class _ProductSheetState extends State<ProductSheet> {
     final h = _history;
     if (!_historyLoaded) return const SizedBox(height: 8);
     if (h == null || h.chartDays < 2) {
-      return p.min30 != null ? _line('הכי זול ב־30 יום', '₪${money(p.min30!)}') : const SizedBox.shrink();
+      return p.min30 != null ? _line('הכי זול ב־30 יום', '${nis(p.min30!)}') : const SizedBox.shrink();
     }
     final now = plainPrice(p, widget.dealsById, skipTags: widget.settings.hiddenTags).price;
     final lo = h.lowest, day = h.lowestDay;
@@ -388,7 +393,7 @@ class _ProductSheetState extends State<ProductSheet> {
       if (lo != null && h.knownDays >= 2)
         _line(
           'הכי זול בתקופה',
-          '₪${money(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',
+          '${nis(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',
         ),
     ]);
   }
@@ -412,7 +417,7 @@ class _ProductSheetState extends State<ProductSheet> {
         fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
       ),
       title: Text(q.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('₪${money(a.perUnit)} ${perUnitLabel(q.unit)} · זול ב־${pctText(a.pctCheaper)}',
+      subtitle: Text('${nis(a.perUnit)} ${perUnitLabel(q.unit)} · זול ב־${pctText(a.pctCheaper)}',
           style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w600)),
       trailing: widget.onReplace != null
           ? TextButton(
@@ -423,7 +428,7 @@ class _ProductSheetState extends State<ProductSheet> {
               },
               child: const Text('החלף'),
             )
-          : Text('₪${money(ep.price)}',
+          : Text('${nis(ep.price)}',
               style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
       // opens on top of this sheet; replacing from there closes both
       onTap: () => showProductSheet(context, q,
@@ -480,9 +485,9 @@ class _ProductSheetState extends State<ProductSheet> {
             ),
           ]),
           const SizedBox(height: 16),
-          _line('מחיר רגיל', '₪${money(p.price)}'),
-          if (ep.item != null) _line('במבצע', '₪${money(ep.price)} ליחידה', color: cs.primary),
-          if (p.perUnit != null && ul != null) _line('מחיר ליחידת מידה', '₪${money(p.perUnit!)} $ul'),
+          _line('מחיר רגיל', '${nis(p.price)}'),
+          if (ep.item != null) _line('במבצע', '${nis(ep.price)} ליחידה', color: cs.primary),
+          if (p.perUnit != null && ul != null) _line('מחיר ליחידת מידה', '${nis(p.perUnit!)} $ul'),
           if (p.shrink != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -530,7 +535,7 @@ class _ProductSheetState extends State<ProductSheet> {
                     rows.map((r) => r.$2).whereType<double>().fold<double?>(null, (a, b) => a == null || b < a ? b : a);
                 return Column(children: [
                   for (final r in rows)
-                    _line(r.$1, r.$2 == null ? 'לא נמכר / אין נתונים' : '₪${money(r.$2!)}',
+                    _line(r.$1, r.$2 == null ? 'לא נמכר / אין נתונים' : '${nis(r.$2!)}',
                         color: r.$2 != null && r.$2 == cheapest && rows.length > 1 ? Colors.green.shade700 : null),
                 ]);
               },

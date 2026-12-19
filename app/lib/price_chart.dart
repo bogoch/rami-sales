@@ -47,8 +47,8 @@ class _PriceChartState extends State<PriceChart> {
                 _legend(cs.outline, 'מחיר רגיל', dashed: true),
               ])
             : Text(
-                '${h.days[hv].day}.${h.days[hv].month} · ₪${money(eff)}'
-                '${reg != null && reg - eff > 0.005 ? ' (רגיל ₪${money(reg)})' : ''}',
+                '${h.days[hv].day}.${h.days[hv].month} · ${nis(eff)}'
+                '${reg != null && reg - eff > 0.005 ? ' (רגיל ${nis(reg)})' : ''}',
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
       ),
@@ -156,7 +156,7 @@ class _ChartPainter extends CustomPainter {
     final lowest = h.lowest, highest = h.highest;
     for (final v in {if (highest != null) highest, if (lowest != null) lowest}) {
       canvas.drawLine(Offset(0, y(v)), Offset(w, y(v)), gp);
-      final tp = TextPainter(text: TextSpan(text: '₪${money(v)}', style: label), textDirection: TextDirection.ltr)
+      final tp = TextPainter(text: TextSpan(text: '${nis(v)}', style: label), textDirection: TextDirection.ltr)
         ..layout();
       final ty = (y(v) - tp.height - 1).clamp(0.0, ht - tp.height);
       tp.paint(canvas, Offset(w - tp.width, ty));

@@ -3,6 +3,7 @@
 // meaningful-only haptics, and respect for reduced-motion settings.
 import 'dart:ui';
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/physics.dart';
@@ -14,6 +15,9 @@ final SpringDescription kSpring = SpringDescription.withDampingRatio(
   stiffness: 320, // (2π / 0.35)² ≈ 322
   ratio: 1.0,
 );
+
+/// Press-in is faster than release (response ~0.16s): the finger should feel the press at once.
+final SpringDescription kPressSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 1500, ratio: 1.0);
 
 /// Shared app-wide scroll feel: soft rubber-band at the edges.
 const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
@@ -55,6 +59,7 @@ class Pressable extends StatefulWidget {
 
 class _PressableState extends State<Pressable> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController.unbounded(vsync: this, value: 1);
+  Offset? _down;
 
   void _to(double target) {
     if (reduceMotion(context)) {
@@ -62,7 +67,7 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
       return;
     }
     // Start from the live (presentation) value and current velocity.
-    _c.animateWith(SpringSimulation(kSpring, _c.value, target, _c.velocity));
+    _c.animateWith(SpringSimulation(target < 1 ? kPressSpring : kSpring, _c.value, target, _c.velocity));
   }
 
   @override
@@ -78,9 +83,25 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
       checked: widget.checked,
       selected: widget.selected,
       child: Listener(
-      onPointerDown: (_) => _to(widget.pressedScale),
-      onPointerUp: (_) => _to(1),
-      onPointerCancel: (_) => _to(1),
+      onPointerDown: (e) {
+        _down = e.position;
+        _to(widget.pressedScale);
+      },
+      // a scroll that starts on a card is not a press: let go as soon as the finger travels
+      onPointerMove: (e) {
+        if (_down != null && (e.position - _down!).distance > kTouchSlop) {
+          _down = null;
+          _to(1);
+        }
+      },
+      onPointerUp: (_) {
+        _down = null;
+        _to(1);
+      },
+      onPointerCancel: (_) {
+        _down = null;
+        _to(1);
+      },
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
@@ -162,15 +183,20 @@ class Appear extends StatefulWidget {
 
 class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
   late final AnimationController _c =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 420));
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 280));
   bool _started = false;
+  // a lazy list rebuilds rows scrolled back into view: they should just be there, not enter again
+  static final Set<Key> _seen = {};
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    if (reduceMotion(context) || widget.index > 8) {
+    final k = widget.key;
+    final seen = k != null && !_seen.add(k);
+    if (_seen.length > 2000) _seen.clear();
+    if (seen || reduceMotion(context) || widget.index > 6) {
       _c.value = 1;
     } else {
       Future.delayed(Duration(milliseconds: 40 * widget.index), () {
@@ -187,12 +213,12 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final curve = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
+    final curve = CurvedAnimation(parent: _c, curve: const Cubic(0.23, 1, 0.32, 1));
     return FadeTransition(
       opacity: curve,
       child: AnimatedBuilder(
         animation: curve,
-        builder: (_, child) => Transform.translate(offset: Offset(0, 14 * (1 - curve.value)), child: child),
+        builder: (_, child) => Transform.translate(offset: Offset(0, 8 * (1 - curve.value)), child: child),
         child: widget.child,
       ),
     );
@@ -248,7 +274,6 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
       _armed = armed;
       if (armed) Haptics.select();
     }
-    setState(() {});
   }
 
   void _end(DragEndDetails e) {
@@ -286,9 +311,17 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
         CustomSemanticsAction(label: widget.startLabel): widget.onStart,
       },
       child: GestureDetector(
+      // grabbing the card while it springs back continues from where it is
+      onHorizontalDragStart: (_) {
+        _x.stop();
+        _raw = _x.value;
+      },
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _end,
-      onHorizontalDragCancel: () => _end(DragEndDetails()),
+      onHorizontalDragCancel: () {
+        _armed = false; // a cancelled gesture never commits
+        _end(DragEndDetails());
+      },
       child: AnimatedBuilder(
         animation: _x,
         builder: (context, child) {

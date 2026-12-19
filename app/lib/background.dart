@@ -171,7 +171,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
   if (onDeal.isEmpty && newThisWeek.length < 3) return null;
   final save = onDeal.fold<double>(0, (a, e) => a + e.item.save * e.qty);
   final title = onDeal.isNotEmpty
-      ? '${onDeal.length == 1 ? 'פריט אחד' : '${onDeal.length} פריטים'} מהרשימה במבצע${save >= 1 ? ', חוסכים ₪${money(save)}' : ''}'
+      ? '${onDeal.length == 1 ? 'פריט אחד' : '${onDeal.length} פריטים'} מהרשימה במבצע${save >= 1 ? ', חוסכים ${nis(save)}' : ''}'
       : '${newThisWeek.length} מבצעים טובים חדשים השבוע';
   final lines = <String>[
     if (onDeal.isNotEmpty) onDeal.take(4).map((e) => e.name).join(' · '),
@@ -292,7 +292,7 @@ Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, 
   await prefs.setString('priceSeen', jsonEncode(seen));
   await prefs.setString('lastPriceCheck', now.toIso8601String());
   if (drops.isEmpty) return;
-  final body = drops.take(4).map((d) => '${d.name}: מ־₪${money(d.from)} ל־₪${money(d.to)}').join('\n');
+  final body = drops.take(4).map((d) => '${d.name}: מ־${nis(d.from)} ל־${nis(d.to)}').join('\n');
   await _notifs.show(
     id: 3,
     title: drops.length == 1 ? 'ירד המחיר של ${drops.first.name}' : 'ירד המחיר של ${drops.length} מוצרים שאתה עוקב אחריהם',

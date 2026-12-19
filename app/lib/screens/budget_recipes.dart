@@ -95,13 +95,13 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 ),
               ]),
               const SizedBox(height: 12),
-              Text('₪${money(spent)}', style: display(context, 40)),
+              Text('${nis(spent)}', style: display(context, 40)),
               Text(
                 budget == null
                     ? (trips.isEmpty ? 'עוד אין קניות בחודש הזה' : trips.length == 1 ? 'בקנייה אחת' : 'ב־${trips.length} קניות')
                     : spent <= budget
-                        ? 'נשארו ₪${money(budget - spent)} מתוך ₪${money(budget)}'
-                        : 'חרגת ב־₪${money(spent - budget)} מתקציב של ₪${money(budget)}',
+                        ? 'נשארו ${nis(budget - spent)} מתוך ${nis(budget)}'
+                        : 'חרגת ב־${nis(spent - budget)} מתקציב של ${nis(budget)}',
                 style: tt.bodyLarge?.copyWith(color: budget != null && spent > budget ? cs.error : cs.onSurfaceVariant),
               ),
               if (budget != null) ...[
@@ -118,10 +118,10 @@ class _BudgetSheetState extends State<_BudgetSheet> {
               ],
               if (saved > 0.5) ...[
                 const SizedBox(height: 10),
-                Text('חסכת ₪${money(saved)} במבצעים', style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w700)),
+                Text('חסכת ${nis(saved)} במבצעים', style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w700)),
               ],
               if (b.savedTotal > saved + 0.5)
-                Text('ומאז שהתחלת: ₪${money(b.savedTotal)}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                Text('ומאז שהתחלת: ${nis(b.savedTotal)}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               const SizedBox(height: 8),
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -150,9 +150,9 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   onDismissed: (_) => b.removeTrip(t),
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text('${t.at.day}.${t.at.month} · ${t.items} פריטים'),
-                    subtitle: t.saved > 0.5 ? Text('חסכת ₪${money(t.saved)}') : null,
-                    trailing: Text('₪${money(t.total)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    title: Text('${t.at.day}.${t.at.month} · ${t.items == 1 ? 'פריט אחד' : '${t.items} פריטים'}'),
+                    subtitle: t.saved > 0.5 ? Text('חסכת ${nis(t.saved)}') : null,
+                    trailing: Text('${nis(t.total)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                   ),
                 ),
             ],
@@ -256,7 +256,7 @@ class _RecipesSheet extends StatelessWidget {
                     title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text([
                       '${r.items.length} מצרכים',
-                      if (_total(r) case final t? when t > 0) 'בערך ₪${money(t)}',
+                      if (_total(r) case final t? when t > 0) 'בערך ${nis(t)}',
                     ].join(' · ')),
                     onTap: () => _edit(context, r),
                     trailing: FilledButton(

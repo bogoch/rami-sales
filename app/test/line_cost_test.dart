@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/catalog.dart';
+import 'package:rami_sales/logic.dart';
 import 'package:rami_sales/models.dart';
 
 Deal _deal({double buy = 1, int? limit}) => Deal.fromJson({
@@ -35,5 +36,20 @@ void main() {
     final d = _deal(buy: 2);
     expect(lineCost(ep(d), 0.5, byWeight: true).cost, 2.5);
     expect(lineCost((price: 7, deal: null, item: null), 2).cost, 14);
+  });
+
+  test('"3 for 20" stays 20, not 20.01, and money groups thousands', () {
+    final d = Deal.fromJson({
+      'id': '1', 'desc': 'x', 'pct': 30, 'save': 3, 'buyQty': 3,
+      'items': [
+        {'code': 'c', 'name': 'n', 'regular': 9.9, 'promo': 6.67, 'pct': 30, 'save': 3}
+      ],
+    });
+    expect(dealTotal(d), 20);
+    expect(offerText(d), contains('20'));
+    expect(offerText(d), isNot(contains('20.01')));
+    expect(lineCost((price: 6.67, deal: d, item: d.items.first), 3).cost, 20);
+    expect(money(12345.6), '12,345.60');
+    expect(money(999), '999');
   });
 }
