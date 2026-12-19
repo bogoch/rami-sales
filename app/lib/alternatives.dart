@@ -95,7 +95,11 @@ List<Deal> dealsMatchingText(String text, Iterable<Deal> deals, {Set<String> hid
   final words = text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length >= 2).toList();
   if (words.isEmpty) return const [];
   final hits = deals
-      .where((d) => !d.isComplex && !d.tags.any(hiddenTags.contains) && words.every(d.searchText.contains))
+      .where((d) =>
+          !d.isComplex &&
+          !d.tags.any(hiddenTags.contains) &&
+          !(hiddenTags.contains('inflated') && d.inflated) &&
+          words.every(d.searchText.contains))
       .toList()
     ..sort((a, b) => b.pct.compareTo(a.pct));
   return hits.take(limit).toList();

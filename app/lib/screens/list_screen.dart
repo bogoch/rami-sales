@@ -82,15 +82,6 @@ class _ListScreenState extends State<ListScreen> {
       : _dealsForText.putIfAbsent(
           i.name, () => dealsMatchingText(i.name, _dealsById.values, hiddenTags: _skip));
 
-  /// Pill text for a free-text item's matching deals: the best saving ("עד 40%"), or "מבצע" without a %.
-  static String _bestPctText(List<Deal> deals) {
-    var best = 0.0;
-    for (final d in deals) {
-      if (d.pct > best) best = d.pct;
-    }
-    return best >= 1 ? 'עד ${pctText(best)}' : 'מבצע';
-  }
-
   /// Store department of an item: its product's category group, or the best catalog match for free text.
   String _dept(ListItem i) => _deptOf.putIfAbsent(i.code ?? 'name:${i.name}', () {
         final c = _catalog;
@@ -745,7 +736,8 @@ class _ListScreenState extends State<ListScreen> {
                                 alignment: PlaceholderAlignment.middle,
                                 child: ep?.item != null
                                     ? _DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
-                                    : _DealPill(text: _bestPctText(textDeals)),
+                                    // free text matches by substring ("חלב" hits chocolate), so no % claim here
+                                    : const _DealPill(text: 'מבצע'),
                               ),
                             TextSpan(
                               text: [
@@ -1130,7 +1122,7 @@ class _ListScreenState extends State<ListScreen> {
   Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
     final lines = totalBarLines(
-        total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null);
+        total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null && _loadingCatalog);
     return Glass(
       child: SafeArea(
         top: false,

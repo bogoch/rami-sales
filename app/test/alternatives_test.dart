@@ -63,4 +63,20 @@ void main() {
     final deals = [d('a', 'חלב תנובה', 20), d('b', 'חלב טרה', 35), d('c', 'לחם', 40), d('d', 'חלב', 50, ['complex'])];
     expect(dealsMatchingText('חלב', deals).map((x) => x.id), ['b', 'a']);
   });
+
+  test('free-text deals skip inflated ones when the user hides them', () {
+    // regular went 7.2 -> 10 this month, promo 7: only ~3% under the month's low
+    final inflated = Deal.fromJson({
+      'id': 'x',
+      'desc': 'חלב עמק',
+      'pct': 30,
+      'save': 3,
+      'items': [
+        {'code': 'x', 'name': 'חלב עמק', 'regular': 10, 'promo': 7, 'pct': 30, 'save': 3, 'min30': 7.2},
+      ],
+    });
+    expect(inflated.inflated, isTrue);
+    expect(dealsMatchingText('חלב', [inflated]).length, 1);
+    expect(dealsMatchingText('חלב', [inflated], hiddenTags: {'inflated'}), isEmpty);
+  });
 }
