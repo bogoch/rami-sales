@@ -395,10 +395,14 @@ class _ProductSheetState extends State<ProductSheet> {
     final h = _history;
     if (!_historyLoaded) return const SizedBox(height: 8);
     if (h == null || h.chartDays < 2) {
-      return p.min30 != null ? _line('הכי זול ב־30 יום', '${nis(p.min30!)}') : const SizedBox.shrink();
+      // min30 is the lowest *regular* price of the month (that series goes back the full 30 days)
+      return p.min30 != null ? _line('מחיר רגיל הכי נמוך ב־30 יום', '${nis(p.min30!)}') : const SizedBox.shrink();
     }
     final now = plainPrice(p, widget.dealsById, skipTags: widget.settings.hiddenTags).price;
     final lo = h.lowest, day = h.lowestDay;
+    final today = DateTime.now();
+    // "lowest" claims use deal prices, which are only known since dealSince: name the real window
+    final note = h.fillingNote(today);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 12),
       Row(children: [
@@ -407,14 +411,19 @@ class _ProductSheetState extends State<ProductSheet> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
-            child: Text('הכי זול ב־30 יום',
+            child: Text(h.lowestLabel(today),
                 style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
           ),
       ]),
       const SizedBox(height: 8),
       PriceChart(history: h),
+      if (note != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(note, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        ),
       const SizedBox(height: 6),
-      if (h.waitHint(onDealNow: now < p.price - 0.005, today: DateTime.now()) case final hint?)
+      if (h.waitHint(onDealNow: now < p.price - 0.005, today: today) case final hint?)
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 4),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -425,7 +434,7 @@ class _ProductSheetState extends State<ProductSheet> {
         ),
       if (lo != null && h.knownDays >= 2)
         _line(
-          'הכי זול בתקופה',
+          h.lowestLabel(today, full: 'הכי זול בתקופה'),
           '${nis(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',
         ),
     ]);

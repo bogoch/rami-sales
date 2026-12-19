@@ -61,7 +61,7 @@ class PriceHistory {
         from++;
       }
     }
-    return ProductHistory(days, regular, effective, from);
+    return ProductHistory(days, regular, effective, from, since);
   }
 }
 
@@ -74,7 +74,39 @@ class ProductHistory {
   /// First day whose deal price is known. "Lowest" claims only use days from here on, so a deal that ran
   /// before deal prices were recorded doesn't make today's deal look like a record.
   final int dealsFrom;
-  const ProductHistory(this.days, this.regular, this.effective, [this.dealsFrom = 0]);
+
+  /// The day the pipeline started recording deal prices (null = for the whole history).
+  final DateTime? dealSince;
+  const ProductHistory(this.days, this.regular, this.effective, [this.dealsFrom = 0, this.dealSince]);
+
+  /// Days of deal prices a "lowest in 30 days" or "worth waiting" claim needs.
+  static const fullWindowDays = 30;
+
+  /// Days of deal prices still missing for a full 30-day picture on [today]; 0 once it is full.
+  /// Regular prices go further back, so the chart itself can be longer than this window.
+  int dealDaysMissing(DateTime today) {
+    final since = dealSince;
+    if (since == null) return 0;
+    return math.max(0, fullWindowDays - calendarDays(since, today));
+  }
+
+  /// True when deal prices cover the full 30-day window on [today].
+  bool dealWindowFull(DateTime today) => dealDaysMissing(today) == 0;
+
+  /// "19.12": when deal prices started being recorded.
+  String get dealSinceLabel => dealSince == null ? '' : '${dealSince!.day}.${dealSince!.month}';
+
+  /// Quiet note under the chart while the deal window fills, else null.
+  String? fillingNote(DateTime today) {
+    final n = dealDaysMissing(today);
+    if (n == 0) return null;
+    final left = n == 1 ? 'עוד יום' : n == 2 ? 'עוד יומיים' : 'עוד $n ימים';
+    return 'מחירי מבצע נאספים מ־$dealSinceLabel · $left לתמונה מלאה';
+  }
+
+  /// Name of the window the "lowest" claims cover: the full 30 days, or only since deal prices are known.
+  String lowestLabel(DateTime today, {String full = 'הכי זול ב־30 יום'}) =>
+      dealWindowFull(today) ? full : 'הכי זול מאז $dealSinceLabel';
 
   Iterable<double> get _known => effective.skip(dealsFrom).whereType<double>();
 
@@ -135,6 +167,15 @@ class ProductHistory {
     final ago = calendarDays(days[last.to], t);
     if (ago <= 0) return null;
     final when = ago == 1 ? 'אתמול' : 'לפני $ago ימים';
+    if (!dealWindowFull(t)) {
+      // too few days of deal prices to say how often it comes back, or to advise waiting
+      final times = switch (runs.length) {
+        1 => '',
+        2 => ' (פעמיים מאז $dealSinceLabel)',
+        final n => ' ($n פעמים מאז $dealSinceLabel)',
+      };
+      return 'היה במבצע $when ב־₪${_m(last.price)}$times. ייתכן שהמבצע יחזור.';
+    }
     if (runs.length >= 2) {
       final gaps = [for (var k = 1; k < runs.length; k++) calendarDays(days[runs[k - 1].from], days[runs[k].from])];
       final every = (gaps.reduce((a, b) => a + b) / gaps.length).round();

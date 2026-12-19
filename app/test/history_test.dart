@@ -46,9 +46,17 @@ void main() {
       ],
     }).of('1')!;
     expect(w.dealRuns.map((r) => (r.from, r.to, r.price)), [(2, 3, 7.0), (10, 11, 7.5)]);
-    expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 20)), contains('לפני 8 ימים'));
-    expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 20)), contains('כל 8 ימים'));
+    // 19 days of deal prices: say what happened, but no "every N days, worth waiting" verdict yet
+    final short = w.waitHint(onDealNow: false, today: DateTime(2026, 12, 20))!;
+    expect(short, contains('לפני 8 ימים'));
+    expect(short, contains('פעמיים מאז 1.12'));
+    expect(short, isNot(contains('כל 8 ימים')));
+    expect(short, isNot(contains('כדאי לחכות')));
     expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 13)), contains('אתמול'));
+    // once deal prices cover 30 days the verdict is allowed
+    final full = ProductHistory(w.days, w.regular, w.effective, 0, DateTime(2026, 11, 1));
+    expect(full.waitHint(onDealNow: false, today: DateTime(2026, 12, 20)), contains('כל 8 ימים'));
+    expect(full.waitHint(onDealNow: false, today: DateTime(2026, 12, 20)), contains('כדאי לחכות'));
     expect(w.waitHint(onDealNow: true), isNull);
   });
 
@@ -56,5 +64,45 @@ void main() {
     final h = ProductHistory([DateTime(2026, 11, 20), DateTime(2026, 12, 19)], [4.6, 5.2], [4.6, 5.2]);
     expect(h.chartDays, 30);
     expect(const ProductHistory([], [], []).chartDays, 0);
+  });
+
+  group('deal-price window while it fills', () {
+    final today = DateTime(2026, 12, 19);
+    ProductHistory since(DateTime? d) => ProductHistory([today], [5.0], [4.0], 0, d);
+
+    test('deal prices since today', () {
+      final p = since(today);
+      expect(p.dealDaysMissing(today), 30);
+      expect(p.dealWindowFull(today), isFalse);
+      expect(p.fillingNote(today), 'מחירי מבצע נאספים מ־19.12 · עוד 30 ימים לתמונה מלאה');
+      expect(p.lowestLabel(today), 'הכי זול מאז 19.12');
+    });
+
+    test('deal prices since 10 days ago', () {
+      final p = since(DateTime(2026, 12, 9));
+      expect(p.dealDaysMissing(today), 20);
+      expect(p.fillingNote(today), 'מחירי מבצע נאספים מ־9.12 · עוד 20 ימים לתמונה מלאה');
+      expect(p.lowestLabel(today), 'הכי זול מאז 9.12');
+    });
+
+    test('deal prices since 40 days ago: full window, no note', () {
+      final p = since(DateTime(2026, 11, 9));
+      expect(p.dealDaysMissing(today), 0);
+      expect(p.dealWindowFull(today), isTrue);
+      expect(p.fillingNote(today), isNull);
+      expect(p.lowestLabel(today), 'הכי זול ב־30 יום');
+      expect(p.lowestLabel(today, full: 'הכי זול בתקופה'), 'הכי זול בתקופה');
+    });
+
+    test('one and two days left read naturally; no dealSince means full', () {
+      expect(since(DateTime(2026, 11, 20)).fillingNote(today), endsWith('עוד יום לתמונה מלאה'));
+      expect(since(DateTime(2026, 11, 21)).fillingNote(today), endsWith('עוד יומיים לתמונה מלאה'));
+      expect(since(null).fillingNote(today), isNull);
+      expect(since(null).lowestLabel(today), 'הכי זול ב־30 יום');
+    });
+
+    test('fromJson passes dealSince through', () {
+      expect(h.of('1')!.dealSince, DateTime(2026, 12, 3));
+    });
   });
 }
