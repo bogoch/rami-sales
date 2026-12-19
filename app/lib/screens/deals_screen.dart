@@ -67,7 +67,10 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _openWatch();
   }
 
-  void _openWatch() => _goTab(3);
+  void _openWatch() {
+    Navigator.of(context).popUntil((r) => r.isFirst); // settings, a sheet or the scanner may be on top
+    _goTab(3);
+  }
 
   void _goTab(int i) {
     if (i == _tab) {
@@ -80,6 +83,13 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     }
     Haptics.select();
     FocusManager.instance.primaryFocus?.unfocus();
+    // Household list changes are polled only while the list is on screen.
+    if (i == 2) {
+      ShoppingList.instance.pull();
+      ShoppingList.instance.startPolling();
+    } else {
+      ShoppingList.instance.stopPolling();
+    }
     setState(() {
       _tab = i;
       _visited.add(i);
@@ -89,7 +99,12 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Android keeps the app alive in the background for days: look for a new version when it comes back.
-    if (state == AppLifecycleState.resumed) widget.updater.check();
+    if (state == AppLifecycleState.resumed) {
+      widget.updater.check();
+      if (_tab == 2) ShoppingList.instance.startPolling();
+    } else if (state == AppLifecycleState.paused) {
+      ShoppingList.instance.stopPolling();
+    }
   }
 
   @override
@@ -131,6 +146,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       CategoryStyles.load(cats);
       _maybeTip();
+      if (_file != null && r.data.generated != _file!.generated) invalidateCatalogs(); // new data published
       setState(() {
         _file = r.data;
         _fromCache = r.fromCache;
@@ -367,8 +383,6 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
     final watchCount = file == null ? 0 : Watchlist.instance.matches(file.deals, hiddenTags: s.hiddenTags).length;
     final listCount = ShoppingList.instance.openCount;
-    // Screens that read today's deals start fresh when the store or the data changes.
-    final dataKey = '${s.storeId}|${file?.generated.toIso8601String()}';
     Widget tab(int i, Widget Function() build) => _visited.contains(i) ? build() : const SizedBox.shrink();
 
     return PopScope(
@@ -379,9 +393,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       child: Scaffold(
         body: IndexedStack(index: _tab, children: [
           deals,
-          tab(1, () => PricesScreen(key: ValueKey('p$dataKey'), settings: s, api: widget.api, file: file)),
-          tab(2, () => ListScreen(key: ValueKey('l$dataKey'), settings: s, api: widget.api, file: file)),
-          tab(3, () => WatchScreen(key: ValueKey('w$dataKey'), settings: s, file: file, categories: _cats)),
+          tab(1, () => PricesScreen(settings: s, api: widget.api, file: file)),
+          tab(2, () => ListScreen(settings: s, api: widget.api, file: file)),
+          tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
         ]),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,

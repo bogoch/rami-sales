@@ -29,7 +29,8 @@ class _PricesScreenState extends State<PricesScreen> {
   String? _error;
   String _q = '';
   bool _promoOnly = false;
-  late final Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+  late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+  late String _store = widget.settings.storeId;
 
   @override
   void initState() {
@@ -37,11 +38,27 @@ class _PricesScreenState extends State<PricesScreen> {
     _load();
   }
 
+  /// Kept alive in a tab: when the store or the day's data changes, refresh what depends on it (keeping the search).
+  @override
+  void didUpdateWidget(covariant PricesScreen old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.file, widget.file)) {
+      _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+    }
+    final g0 = old.file?.generated, g1 = widget.file?.generated;
+    if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
+      if (_store != widget.settings.storeId) _catalog = null; // don't show the old store's prices meanwhile
+      _store = widget.settings.storeId;
+      _load();
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
+    final store = widget.settings.storeId;
     try {
-      final c = await widget.api.catalog(widget.settings.storeId);
-      if (mounted) setState(() => _catalog = c);
+      final c = await widget.api.catalog(store);
+      if (mounted && store == widget.settings.storeId) setState(() => _catalog = c);
     } catch (_) {
       if (mounted) setState(() => _error = 'לא הצלחתי לטעון את המחירים. בדוק את החיבור ונסה שוב.');
     }
