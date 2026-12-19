@@ -112,21 +112,26 @@ CONDITIONAL_TAGS = {"coupon", "club", "credit", "insurance", "minBasket", "compl
 
 UPCOMING_DAYS = 3  # promos published ahead of time that start within this many days (Israel date)
 UPCOMING_MAX = 60  # cap: the list is a heads-up, not a second catalog
+UPCOMING_MAX_ITEMS = 1500  # ... and on items in all, so a few huge "any flavour" promos can't bloat the file
 
 
 def upcoming_deals(future: list, items: dict, cat, live: list[dict], iso_today: str) -> list[dict]:
     """Deals that start in the next UPCOMING_DAYS days, built like today's deals (same math, threshold and gift
     rule), each with its "start" date.
 
-    Only plain price deals are kept (gifts, coupons and other complex promos aren't worth waiting for), and only
-    when at least one item will be cheaper than it already is on a live deal: Rami Levy often publishes the next
-    run of a promo that is still going, and "starts tomorrow" for a price you already get today is noise.
+    Complex promos (gifts, purchase thresholds, prices that don't compute) are dropped; priced conditional ones
+    (coupon, club, credit...) are kept with their tags, as in "deals", so the app can hide them the same way.
+    A promo is kept only when at least one item will be cheaper than today's plain price: the regular price, or a
+    live deal anyone gets at the register (CONDITIONAL_TAGS don't count, same rule as the price history). Rami Levy
+    often publishes the next run of a promo that is still going, and "starts tomorrow" for a price you already get
+    today is noise. Soonest first, then the biggest discount; capped at UPCOMING_MAX promos and about
+    UPCOMING_MAX_ITEMS items.
     """
     if not future:
         return []
     live_best: dict[str, float] = {}
     for d in live:
-        if "complex" in d["tags"]:
+        if set(d["tags"]) & CONDITIONAL_TAGS:  # includes "complex"
             continue
         for it in d["items"]:
             if not it.get("complex"):
@@ -140,9 +145,15 @@ def upcoming_deals(future: list, items: dict, cat, live: list[dict], iso_today: 
             continue
         d["firstSeen"] = d["start"]  # it becomes "new" on the day it starts, not today
         out.append(d)
-    # soonest first, then the biggest discount; the cap drops the furthest / weakest
+    # soonest first, then the biggest discount; the caps drop the furthest / weakest
     out.sort(key=lambda d: (d["start"], -d["pct"], -d["save"]))
-    return out[:UPCOMING_MAX]
+    kept, total = [], 0
+    for d in out[:UPCOMING_MAX]:
+        if kept and total + len(d["items"]) > UPCOMING_MAX_ITEMS:
+            break
+        kept.append(d)
+        total += len(d["items"])
+    return kept
 
 
 def load_config() -> dict:

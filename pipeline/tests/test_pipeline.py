@@ -399,7 +399,9 @@ def test_upcoming_promos():
         promo("T", "חומוס מחר ב5", [("6", "3", "1", "5.00", "54.13")], start="2026-10-14"),
         promo("U", "עוגיות גולון ב12", [("2", "3", "1", "12.00", "32.96")], start="2026-10-16"),
         promo("V", "שמיר בעוד 5 ימים ב2", [("5", "3", "1", "2.00", "59.18")], start="2026-10-18"),
-        promo("W", "חלב מחר ב4", [("1", "3", "1", "4.00", "44.44")], start="2026-10-14"),  # A already gives 1
+        promo("W", "חלב מחר ב4", [("1", "3", "1", "4.00", "44.44")], start="2026-10-14"),  # A's coupon doesn't count
+        promo("C", "מלפפון ב3.9", [("3", "3", "0.010", "3.90", "43.48")]),  # live, plain
+        promo("Z", "מלפפון מחר ב3.9", [("3", "3", "0.010", "3.90", "43.48")], start="2026-10-14"),  # same price: noise
         promo("X", "קנה 2 חומוס קבל כוס מתנה", [("6", "1", "2", "10.90", "0")], start="2026-10-14"),  # gift rule
         promo("Y", "מלפפון מחר ב6.5", [("3", "3", "0.010", "6.50", "5.8")], start="2026-10-14"),  # under 10%
     ]) + "</Promotions></Root>"
@@ -414,13 +416,14 @@ def test_upcoming_promos():
         j = json.loads((out / "deals/23.json").read_text())
         live = {x["id"]: x for x in j["deals"]}
         up = {x["id"]: x for x in j["upcoming"]}
-        assert set(live) == {"A"}, set(live)  # started promos as before; future ones never leak into "deals"
-        assert list(up) == ["T", "U"], list(up)  # soonest first; V (5 days), W (no better), X (gift), Y (<10%) out
+        assert set(live) == {"A", "C"}, set(live)  # started promos as before; future ones never leak into "deals"
+        # soonest first, then pct; V (5 days), Z (a plain live deal already gives 3.90), X (gift), Y (<10%) out
+        assert list(up) == ["T", "W", "U"], list(up)
         t = up["T"]
         assert t["start"] == "2026-10-14" and t["firstSeen"] == "2026-10-14", t
         assert t["pct"] == 54.1 and t["items"][0]["promo"] == 5.0 and t["items"][0]["regular"] == 10.9, t
         assert up["U"]["start"] == "2026-10-16"
-        assert r["upcoming"] == 2 and r["deals"] == 1, r
+        assert r["upcoming"] == 3 and r["deals"] == 2, r
         for x in j["upcoming"]:  # same shape as "deals"
             assert MCP_DEAL <= set(x) and all(MCP_DEAL_ITEM <= set(it) for it in x["items"])
         check_mcp_contract(out, "23")
@@ -435,7 +438,7 @@ def test_upcoming_promos():
         j = json.loads((out / "deals/23.json").read_text())
         live = {x["id"]: x for x in j["deals"]}
         assert "T" in live and live["T"]["firstSeen"] == "2026-10-14", live.get("T")
-        assert [x["id"] for x in j["upcoming"]] == ["U"]
+        assert [x["id"] for x in j["upcoming"]] == ["U"]  # W started too
 
 
 def test_upcoming_cap():
@@ -445,6 +448,20 @@ def test_upcoming_cap():
     ) + "</Promotions></Root>"
     up = build.upcoming_deals(parse_promos(xml.encode()), parse_prices(PRICES.encode()), lambda n: [], [], "2026-10-13")
     assert len(up) == build.UPCOMING_MAX
+    # ... and on items in all (a lowered cap: one item per promo here)
+    big = "<Root><Promotions>" + "".join(
+        promo(f"B{k}", "חומוס ב5", [("6", "3", "1", "5.00", "54.13")], start="2026-10-14") for k in range(3)
+    ) + "</Promotions></Root>"
+    old = build.UPCOMING_MAX_ITEMS
+    try:
+        build.UPCOMING_MAX_ITEMS = 2
+        up = build.upcoming_deals(parse_promos(big.encode()), parse_prices(PRICES.encode()), lambda n: [], [], "2026-10-13")
+        assert len(up) == 2, len(up)
+        build.UPCOMING_MAX_ITEMS = 0
+        up = build.upcoming_deals(parse_promos(big.encode()), parse_prices(PRICES.encode()), lambda n: [], [], "2026-10-13")
+        assert len(up) == 1, "the first promo is always kept"
+    finally:
+        build.UPCOMING_MAX_ITEMS = old
     assert build.upcoming_deals([], {}, None, [], "2026-10-13") == []
 
 
