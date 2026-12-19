@@ -280,7 +280,7 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
               const SizedBox(width: 8),
               IconButton.filledTonal(
                 tooltip: 'שתף בוואטסאפ',
-                icon: const Icon(Icons.send_rounded),
+                icon: const Icon(Icons.share_rounded),
                 onPressed: () {
                   Haptics.commit();
                   launchUrl(
