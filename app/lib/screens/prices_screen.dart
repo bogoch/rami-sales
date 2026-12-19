@@ -261,12 +261,16 @@ class _PricesScreenState extends State<PricesScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Text('${nis(ep.price)}',
-              style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
+          Text(nis(ep.price),
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  color: ep.item != null ? cs.primary : cs.onSurface)),
           if (ep.item != null)
-            Text('${nis(p.price)}',
+            Text(nis(p.price),
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   decoration: TextDecoration.lineThrough,
                   color: cs.onSurfaceVariant,
                 )),

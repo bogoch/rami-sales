@@ -141,12 +141,12 @@ class Glass extends StatelessWidget {
 }
 
 /// Size-specific tracking: tighten large display text, leave body alone.
-TextStyle display(BuildContext context, double size, {Color? color, FontWeight weight = FontWeight.w800}) =>
+TextStyle display(BuildContext context, double size, {Color? color, FontWeight weight = FontWeight.w700}) =>
     TextStyle(
       fontSize: size,
       fontWeight: weight,
       height: 1.05,
-      letterSpacing: -0.02 * size,
+      letterSpacing: size >= 20 ? -0.02 * size : 0,
       color: color ?? Theme.of(context).colorScheme.onSurface,
     );
 
