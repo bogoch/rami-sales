@@ -10,3 +10,4 @@
 - 22:53 setup. Defaults used while setup cards are open.
 - 23:14 04 gift promos + decompress cap + carry_over ids → main 76c920e (review: FIX once, then SHIP)
 - 23:20 01 one true price → main c5d4203 (review: FIX once, then SHIP)
+- 23:35 02 backup safety + household code validation → main (review SHIP)
