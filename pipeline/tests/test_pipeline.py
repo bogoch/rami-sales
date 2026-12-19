@@ -267,6 +267,26 @@ def test_categories():
     assert "alcohol" in c("יין אמירים רזרב רוזה")
     assert "hygiene" in c("שמפו דאב חדש")
     assert "cleaning" in c("נייר טואלט לילי")
+    # one product, one category: the word that comes first says what it is
+    for name, want in [
+        ("לחם פרו 500 גר", "bread"),
+        ("פיתות 500גר פרו", "bread"),
+        ("יוגטה גומי דובונים מ", "sweets"),
+        ("חטיף חלבון גו טעם קר", "snacks"),
+        ("אשכולית צהובה", "fruit"),
+        ("מקרוני עם גבינה 156", "rice_pasta"),
+        ("מאגדת שלגונים הקוסם", "ice_cream"),  # שלגון (final nun) still finds שלגונים
+        ("בקרדי לבן 1 ליטר", "alcohol"),
+        ("עגלת מגירות פלסטיק ל", "home_textile"),
+        ("שניצל עוף טרי ארוז מ", "chicken"),
+        ("שניצל דק מהצומח 564", "frozen_meals"),
+        ("מעדן פרי תפוז 320 גר", "spreads"),
+        ("קוטג' תנובה 5% שומן", "cheese"),
+        ("*מבצע* נעם מוצרלה 23", "cheese"),
+    ]:
+        assert c(name) == (want,), (name, c(name))
+    assert c("פרו מלבינה 75 מ") == ()  # better no category than yogurt
+    assert c("חלב נטול לקטוז מועשר") == ("milk",)
 
 def test_insurance_regex():
     from deals import INSURANCE_RE
