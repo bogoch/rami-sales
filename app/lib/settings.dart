@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'safe_load.dart';
+
 enum SortBy { pct, save, perUnit, newest, ending }
 
 const sortLabels = {
@@ -54,27 +56,27 @@ class Settings extends ChangeNotifier {
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
-    storeId = _p.getString('storeId') ?? storeId;
-    storeName = _p.getString('storeName') ?? storeName;
-    final ids = _p.getStringList('myStoreIds');
-    final names = _p.getStringList('myStoreNames');
+    storeId = loadOr('storeId', null, () => _p.getString('storeId')) ?? storeId;
+    storeName = loadOr('storeName', null, () => _p.getString('storeName')) ?? storeName;
+    final ids = loadOr('myStoreIds', null, () => _p.getStringList('myStoreIds'));
+    final names = loadOr('myStoreNames', null, () => _p.getStringList('myStoreNames'));
     if (ids != null && names != null && ids.length == names.length && ids.isNotEmpty) {
       myStores = [for (var i = 0; i < ids.length; i++) MyStore(ids[i], names[i])];
     }
     if (!myStores.any((m) => m.id == storeId)) myStores.insert(0, MyStore(storeId, storeName));
-    minPct = _p.getDouble('minPct') ?? minPct;
-    minSave = _p.getDouble('minSave') ?? minSave;
-    hiddenTags = (_p.getStringList('hiddenTags') ?? []).toSet();
+    minPct = loadOr('minPct', null, () => _p.getDouble('minPct')) ?? minPct;
+    minSave = loadOr('minSave', null, () => _p.getDouble('minSave')) ?? minSave;
+    hiddenTags = (loadOr('hiddenTags', null, () => _p.getStringList('hiddenTags')) ?? []).toSet();
     // Rami Levy insurance perks (mostly "₪1 coupon") flooded the top of the list; hidden by default (Dec 2026).
     // One-time, so a user who turns them back on in settings keeps them.
-    if (_p.getBool('insuranceDefaultApplied') != true) {
+    if (loadOr('insuranceDefaultApplied', null, () => _p.getBool('insuranceDefaultApplied')) != true) {
       hiddenTags.add('insurance');
       await _p.setStringList('hiddenTags', hiddenTags.toList());
       await _p.setBool('insuranceDefaultApplied', true);
     }
-    hiddenCats = (_p.getStringList('hiddenCats') ?? []).toSet();
-    hiddenDeals = (_p.getStringList('hiddenDeals') ?? []).toSet();
-    sort = SortBy.values[(_p.getInt('sort') ?? 0).clamp(0, SortBy.values.length - 1)];
+    hiddenCats = (loadOr('hiddenCats', null, () => _p.getStringList('hiddenCats')) ?? []).toSet();
+    hiddenDeals = (loadOr('hiddenDeals', null, () => _p.getStringList('hiddenDeals')) ?? []).toSet();
+    sort = SortBy.values[(loadOr('sort', null, () => _p.getInt('sort')) ?? 0).clamp(0, SortBy.values.length - 1)];
   }
 
   void _save() {

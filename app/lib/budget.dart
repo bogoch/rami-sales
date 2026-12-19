@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'safe_load.dart';
+
 /// One finished shopping trip (saved when the cart items are cleared from the list).
 class Trip {
   final DateTime at;
@@ -37,9 +39,8 @@ class Budget extends ChangeNotifier {
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
-    final raw = _p!.getString('trips');
-    trips = raw == null ? [] : (jsonDecode(raw) as List).map((e) => Trip.fromJson(e as Map<String, dynamic>)).toList();
-    monthly = _p!.getDouble('monthlyBudget');
+    trips = decodeListOr('trips', loadOr('trips', null, () => _p!.getString('trips')), Trip.fromJson);
+    monthly = loadOr('monthlyBudget', null, () => _p!.getDouble('monthlyBudget'));
   }
 
   Future<void> _save() async {

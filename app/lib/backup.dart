@@ -2,15 +2,21 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_state.dart';
+import 'budget.dart';
+import 'recipes.dart';
 import 'settings.dart';
 import 'shopping.dart';
 import 'watch.dart';
 
 /// Backup of everything the app keeps on the phone (settings, my stores, watch list, shopping list,
-/// household code) as one JSON text the user can paste anywhere and paste back after reinstalling.
+/// budget, recipes) as one JSON text the user can paste anywhere and paste back after reinstalling.
 ///
 /// It copies every stored preference except the ones below, so keys added later are backed up too.
 const _skipKeys = {
+  // The shared-list code works like a password and the backup is meant to be pasted in a chat.
+  // Ignored on import too (older backups have it); joining again takes one paste of the code.
+  'household',
   'notifiedDeals', // which deals were already notified: per install, re-notifying is better than missing
   'endingNotified',
   'lastDigest',
@@ -22,6 +28,72 @@ const _skipKeys = {
 const _maxValueChars = 200000; // large caches don't belong in a text backup
 
 const _marker = 'rami-sales-backup';
+
+enum _Kind { boolean, integer, decimal, text, textList }
+
+/// The stored keys the app reads, with their type and, for JSON text, a check that the app can read it.
+/// A backup whose value for one of these is the wrong type or doesn't parse is rejected as a whole,
+/// so a cut or edited paste never half-replaces the user's data.
+final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
+  'storeId': (_Kind.text, null),
+  'storeName': (_Kind.text, null),
+  'memberName': (_Kind.text, null),
+  'myStoreIds': (_Kind.textList, null),
+  'myStoreNames': (_Kind.textList, null),
+  'hiddenTags': (_Kind.textList, null),
+  'hiddenCats': (_Kind.textList, null),
+  'hiddenDeals': (_Kind.textList, null),
+  'minPct': (_Kind.decimal, null),
+  'minSave': (_Kind.decimal, null),
+  'monthlyBudget': (_Kind.decimal, null),
+  'sort': (_Kind.integer, null),
+  'notifyMode': (_Kind.integer, null),
+  'insuranceDefaultApplied': (_Kind.boolean, null),
+  'listByDepartment': (_Kind.boolean, null),
+  'swipeTipShown': (_Kind.boolean, null),
+  'weeklySummary': (_Kind.boolean, null),
+  'watchlist': (_Kind.text, _jsonList(WatchItem.fromJson)),
+  'shoppingList': (_Kind.text, _jsonList(ListItem.fromJson)),
+  'staples': (_Kind.text, _jsonList(Staple.fromJson)),
+  'recipes': (_Kind.text, _jsonList(Recipe.fromJson)),
+  'trips': (_Kind.text, _jsonList(Trip.fromJson)),
+  'boughtCounts': (_Kind.text, _checkBoughtCounts),
+};
+
+void Function(String) _jsonList(Object Function(Map<String, dynamic>) parse) => (raw) {
+      for (final e in jsonDecode(raw) as List) {
+        parse(e as Map<String, dynamic>);
+      }
+    };
+
+void _checkBoughtCounts(String raw) {
+  for (final v in (jsonDecode(raw) as Map<String, dynamic>).values) {
+    Staple.fromJson(v as Map<String, dynamic>);
+  }
+}
+
+/// [v] as the type the app stores under a known key, or throws [FormatException].
+/// Numbers are coerced both ways: on the web 35.0 is an int, so a web backup tags it 'i'.
+Object _checkKnown(String key, Object v) {
+  final (kind, check) = _knownKeys[key]!;
+  final Object? out = switch (kind) {
+    _Kind.boolean when v is bool => v,
+    _Kind.integer when v is num && v == v.roundToDouble() => v.toInt(),
+    _Kind.decimal when v is num => v.toDouble(),
+    _Kind.text when v is String => v,
+    _Kind.textList when v is List<String> => v,
+    _ => null,
+  };
+  if (out == null) throw FormatException('bad value for $key');
+  if (check != null) {
+    try {
+      check(out as String);
+    } catch (_) {
+      throw FormatException('bad value for $key');
+    }
+  }
+  return out;
+}
 
 /// Encodes [values] (preference key → value) as backup text.
 String encodeBackup(Map<String, Object> values, DateTime at) {
@@ -72,7 +144,13 @@ Map<String, Object> decodeBackup(String text) {
       'l' when v is List => v.map((x) => '$x').toList(),
       _ => null,
     };
-    if (value != null) out[k] = value;
+    if (_knownKeys.containsKey(k)) {
+      if (value == null) throw FormatException('bad value for $k');
+      // 'i' already truncated a fraction; check the original number for whole-number keys
+      out[k] = _checkKnown(k, e['t'] == 'i' && v is num ? v : value);
+    } else if (value != null) {
+      out[k] = value;
+    }
   });
   if (out.isEmpty) throw const FormatException('empty backup');
   return out;
@@ -97,7 +175,6 @@ String backupSummary(Map<String, Object> values) {
   final w = count('watchlist'), l = count('shoppingList');
   if (w > 0) parts.add('$w מעקבים');
   if (l > 0) parts.add('$l פריטים ברשימה');
-  if (values['household'] is String) parts.add('רשימה משותפת');
   parts.add('הגדרות');
   return parts.join(' · ');
 }
@@ -126,14 +203,6 @@ Future<void> restoreBackup(Map<String, Object> values, Settings settings) async 
       await p.setStringList(e.key, v);
     }
   }
-  await settings.load();
-  await Watchlist.instance.load();
-  await ShoppingList.instance.load();
-  // load() reads state without notifying; the screens listen to these objects.
-  // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-  settings.notifyListeners();
-  // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-  Watchlist.instance.notifyListeners();
-  // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
-  ShoppingList.instance.notifyListeners();
+  // Every model with stored state is re-read, or its next save would write the old state back over the restore.
+  await loadAll(settings, notify: true);
 }

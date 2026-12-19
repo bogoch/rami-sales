@@ -2,24 +2,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'app_state.dart';
 import 'background.dart';
-import 'budget.dart';
 import 'data.dart';
-import 'recipes.dart';
 import 'screens/deals_screen.dart';
 import 'settings.dart';
-import 'shopping.dart';
 import 'updater.dart';
-import 'watch.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = Settings();
-  await settings.load();
-  await Watchlist.instance.load();
-  await ShoppingList.instance.load();
-  await Budget.instance.load();
-  await Recipes.instance.load();
+  await loadAll(settings);
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     try {
       await initNotifications(foreground: true);

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'safe_load.dart';
+
 class Ingredient {
   final String name;
   final String? code;
@@ -56,8 +58,7 @@ class Recipes extends ChangeNotifier {
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
-    final raw = _p!.getString('recipes');
-    items = raw == null ? [] : (jsonDecode(raw) as List).map((e) => Recipe.fromJson(e as Map<String, dynamic>)).toList();
+    items = decodeListOr('recipes', loadOr('recipes', null, () => _p!.getString('recipes')), Recipe.fromJson);
   }
 
   Future<void> _save() async {

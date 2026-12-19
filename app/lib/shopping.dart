@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'safe_load.dart';
+
 /// Firebase project used for the shared household list. Empty = local-only list.
 const String kFirebaseProject = String.fromEnvironment('FIREBASE_PROJECT');
 
@@ -76,10 +78,24 @@ String kgText(double kg) {
 
 typedef ListOp = void Function(List<ListItem> items);
 
+const _ridAlphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+const _householdCodeLength = 12;
+
 String _rid(int n) {
-  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';
   final r = Random.secure();
-  return List.generate(n, (_) => abc[r.nextInt(abc.length)]).join();
+  return List.generate(n, (_) => _ridAlphabet[r.nextInt(_ridAlphabet.length)]).join();
+}
+
+final _householdCode = RegExp('^[$_ridAlphabet]{$_householdCodeLength}\$');
+
+/// True for a code [ShoppingList.createHousehold] could have made. Anything else must never reach the
+/// Firestore URL (a code like "x/../other" would address another document).
+bool isHouseholdCode(String code) => _householdCode.hasMatch(code);
+
+/// The household code as typed or pasted ("ABCD efgh 2345" → "abcdefgh2345"), or null if it can't be one.
+String? normalizeHouseholdCode(String input) {
+  final code = input.replaceAll(RegExp(r'\s'), '').toLowerCase();
+  return isHouseholdCode(code) ? code : null;
 }
 
 /// Shopping list: local-first, optionally synced to a household document in Firestore.
@@ -113,22 +129,27 @@ class ShoppingList extends ChangeNotifier {
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
-    final raw = _p!.getString('shoppingList');
-    items = raw == null
-        ? []
-        : (jsonDecode(raw) as List).map((e) => ListItem.fromJson(e as Map<String, dynamic>)).toList();
-    household = _p!.getString('household');
-    me = _p!.getString('memberName') ?? '';
-    final st = _p!.getString('staples');
-    staples = st == null ? [] : (jsonDecode(st) as List).map((e) => Staple.fromJson(e as Map<String, dynamic>)).toList();
-    final b = _p!.getString('boughtCounts');
+    String? str(String key) => loadOr(key, null, () => _p!.getString(key));
+    items = decodeListOr('shoppingList', str('shoppingList'), ListItem.fromJson);
+    final h = str('household');
+    household = h != null && isHouseholdCode(h) ? h : null;
+    me = str('memberName') ?? '';
+    staples = decodeListOr('staples', str('staples'), Staple.fromJson);
+    final b = str('boughtCounts');
     bought = b == null
         ? {}
-        : {
-            for (final e in (jsonDecode(b) as Map<String, dynamic>).entries)
-              e.key: Staple.fromJson(e.value as Map<String, dynamic>)
-          };
-    byDepartment = _p!.getBool('listByDepartment') ?? false;
+        : loadOr('boughtCounts', <String, Staple>{}, () {
+            final out = <String, Staple>{};
+            for (final e in (jsonDecode(b) as Map<String, dynamic>).entries) {
+              try {
+                out[e.key] = Staple.fromJson(e.value as Map<String, dynamic>);
+              } catch (_) {
+                // one broken count shouldn't drop the rest
+              }
+            }
+            return out;
+          });
+    byDepartment = loadOr('listByDepartment', null, () => _p!.getBool('listByDepartment')) ?? false;
     if (household != null) unawaited(pull());
   }
 
@@ -283,8 +304,10 @@ class ShoppingList extends ChangeNotifier {
       });
 
   // ------------------------------------------------------------------ household
-  String _docUrl(String code) =>
-      'https://firestore.googleapis.com/v1/projects/$kFirebaseProject/databases/(default)/documents/households/$code';
+  String _docUrl(String code) {
+    if (!isHouseholdCode(code)) throw 'קוד הבית לא תקין';
+    return 'https://firestore.googleapis.com/v1/projects/$kFirebaseProject/databases/(default)/documents/households/$code';
+  }
 
   Future<({List<ListItem> items, String? updateTime})?> _fetch(String code) async {
     final res = await http.get(Uri.parse(_docUrl(code))).timeout(const Duration(seconds: 15));
@@ -388,7 +411,7 @@ class ShoppingList extends ChangeNotifier {
 
   /// Creates a new household from the current list; returns its code.
   Future<String> createHousehold() async {
-    final code = _rid(12);
+    final code = _rid(_householdCodeLength);
     if (!await _write(code, items, null)) throw 'קוד תפוס, נסה שוב';
     household = code;
     await _p?.setString('household', code);
@@ -399,7 +422,9 @@ class ShoppingList extends ChangeNotifier {
 
   /// Joins an existing household; local items are merged into it.
   Future<void> joinHousehold(String code) async {
-    code = code.trim().toLowerCase();
+    final valid = normalizeHouseholdCode(code);
+    if (valid == null) throw 'הקוד לא נראה נכון: 12 אותיות ומספרים באנגלית';
+    code = valid;
     final remote = await _fetch(code);
     if (remote == null) throw 'לא מצאתי רשימה עם הקוד הזה';
     household = code;

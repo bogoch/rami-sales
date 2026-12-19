@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
+import 'safe_load.dart';
 
 /// Something the user follows: a specific product (barcode), a category, or free text.
 class WatchItem {
@@ -48,11 +49,9 @@ class Watchlist extends ChangeNotifier {
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     await _p!.reload();
-    final raw = _p!.getString('watchlist');
-    items = raw == null
-        ? []
-        : (jsonDecode(raw) as List).map((e) => WatchItem.fromJson(e as Map<String, dynamic>)).toList();
-    mode = NotifyMode.values[(_p!.getInt('notifyMode') ?? NotifyMode.daily.index).clamp(0, 2)];
+    items = decodeListOr('watchlist', loadOr('watchlist', null, () => _p!.getString('watchlist')), WatchItem.fromJson);
+    mode = NotifyMode
+        .values[(loadOr('notifyMode', null, () => _p!.getInt('notifyMode')) ?? NotifyMode.daily.index).clamp(0, 2)];
   }
 
   Future<void> _save() async {
