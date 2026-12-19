@@ -214,15 +214,16 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 alignment: AlignmentDirectional.centerStart,
                 child: TextButton.icon(
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: Text(budget == null ? 'קבע תקציב חודשי' : 'שנה תקציב'),
+                  label: Text(budget == null ? 'קבעו תקציב חודשי' : 'שנו תקציב'),
                   onPressed: _editBudget,
+                  style: TextButton.styleFrom(padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8)),
                 ),
               ),
               if (widget.history != null) _BasketChange(history: widget.history!),
               const Divider(height: 24),
               if (trips.isEmpty)
                 Text(
-                  'כאן יופיעו הקניות שלך. בסוף קנייה לחץ על "סיימתי" ברשימה, והסכום של מה שבעגלה יישמר.',
+                  'כאן יופיעו הקניות. בסוף קנייה לחצו "סיימתי" ברשימה, והסכום יישמר',
                   style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
               if (trips.isNotEmpty)

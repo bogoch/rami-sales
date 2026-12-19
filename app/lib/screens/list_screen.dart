@@ -596,7 +596,7 @@ class _ListScreenState extends State<ListScreen> {
             Text('הרשימה ריקה', style: tt.titleMedium),
             const SizedBox(height: 6),
             Text(
-              'כתבו מוצר למעלה, או הוסיפו מבצע מסל הקניות שבכרטיס.',
+              'כתבו מוצר למעלה או הוסיפו מהמבצעים',
               textAlign: TextAlign.center,
               style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
@@ -728,7 +728,7 @@ class _ListScreenState extends State<ListScreen> {
             duration: const Duration(milliseconds: 200),
             opacity: i.done ? 0.5 : 1,
             child: Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 0, 8),
               decoration: BoxDecoration(
                 color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(16),
@@ -742,7 +742,7 @@ class _ListScreenState extends State<ListScreen> {
                   child: Icon(i.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
                       key: ValueKey(i.done), color: i.done ? cs.primary : cs.outline),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 // free-text items get a category tile too, so every name starts in the same column
                 if (i.code != null)
                   ProductImage(
@@ -753,7 +753,7 @@ class _ListScreenState extends State<ListScreen> {
                   )
                 else
                   CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(i.name,
@@ -990,7 +990,7 @@ class _ListScreenState extends State<ListScreen> {
   Widget _dealBanner(int n) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
+      margin: const EdgeInsets.fromLTRB(0, 2, 0, 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       // quiet frame, not a pink slab: the rows' pills already carry the red
       decoration: BoxDecoration(

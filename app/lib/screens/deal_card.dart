@@ -222,7 +222,7 @@ class _Tag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color ?? cs.surfaceContainerHigh,
+        color: color ?? (cs.brightness == Brightness.dark ? cs.surfaceContainerHighest : cs.surfaceContainerHigh),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(text,

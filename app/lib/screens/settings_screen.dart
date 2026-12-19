@@ -50,7 +50,7 @@ class SettingsScreen extends StatelessWidget {
                 leading: const Icon(Icons.credit_card_rounded),
                 title: const Text('מספר מועדון'),
                 subtitle: s.clubNumber.isEmpty
-                    ? const Text('לא חובה. יופיע במצב סופר, כדי שלא תחפשו בקופה')
+                    ? const Text('לא חובה · יוצג בקופה במצב סופר')
                     : Text(groupDigits(s.clubNumber),
                         textDirection: TextDirection.ltr,
                         textAlign: TextAlign.right,
@@ -273,6 +273,7 @@ class _ClubNumberDialogState extends State<_ClubNumberDialog> {
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(20)],
           textDirection: TextDirection.ltr,
+          textAlign: TextAlign.right,
           style: const TextStyle(fontSize: 22, letterSpacing: 1, fontFeatures: [FontFeature.tabularFigures()]),
           decoration: const InputDecoration(
             hintText: 'טלפון או מספר כרטיס',
@@ -282,7 +283,7 @@ class _ClubNumberDialogState extends State<_ClubNumberDialog> {
           onSubmitted: (v) => Navigator.pop(context, v),
         ),
         const SizedBox(height: 8),
-        Text('נשמר רק בטלפון הזה (ובגיבוי).', style: Theme.of(context).textTheme.bodySmall),
+        Text('נשמר רק בטלפון הזה ובגיבוי', style: Theme.of(context).textTheme.bodySmall),
       ]),
       actions: [
         if (widget.initial.isNotEmpty)
