@@ -17,6 +17,7 @@ const _skipKeys = {
   'updateCheckedAt',
   'lastPriceCheck', // price-drop alert state
   'priceSeen',
+  'lastWeeklySummary',
 };
 const _maxValueChars = 200000; // large caches don't belong in a text backup
 

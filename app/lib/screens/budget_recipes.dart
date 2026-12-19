@@ -120,6 +120,8 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 const SizedBox(height: 10),
                 Text('חסכת ₪${money(saved)} במבצעים', style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w700)),
               ],
+              if (b.savedTotal > saved + 0.5)
+                Text('ומאז שהתחלת: ₪${money(b.savedTotal)}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               const SizedBox(height: 8),
               Align(
                 alignment: AlignmentDirectional.centerStart,

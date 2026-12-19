@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../backup.dart';
 
@@ -118,6 +119,13 @@ class SettingsScreen extends StatelessWidget {
                       ),
                   ],
                 ),
+              const Divider(),
+              _Section('התראות'),
+              const _PrefSwitch(
+                prefKey: 'weeklySummary',
+                title: 'סיכום ביום חמישי',
+                subtitle: 'לפני הקנייה של סוף השבוע: מה מהרשימה במבצע, ומה חדש השבוע',
+              ),
               const Divider(),
               _Section('גיבוי'),
               ListTile(
@@ -295,4 +303,39 @@ class _RestoreDialogState extends State<_RestoreDialog> {
       ],
     );
   }
+}
+
+/// On/off switch stored straight in preferences (read by the background check). Default on.
+class _PrefSwitch extends StatefulWidget {
+  final String prefKey;
+  final String title;
+  final String subtitle;
+  const _PrefSwitch({required this.prefKey, required this.title, required this.subtitle});
+
+  @override
+  State<_PrefSwitch> createState() => _PrefSwitchState();
+}
+
+class _PrefSwitchState extends State<_PrefSwitch> {
+  bool _on = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SharedPreferences.getInstance().then((p) {
+      if (mounted) setState(() => _on = p.getBool(widget.prefKey) ?? true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => SwitchListTile(
+        title: Text(widget.title),
+        subtitle: Text(widget.subtitle),
+        value: _on,
+        onChanged: (v) async {
+          Haptics.select();
+          setState(() => _on = v);
+          await (await SharedPreferences.getInstance()).setBool(widget.prefKey, v);
+        },
+      );
 }

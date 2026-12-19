@@ -209,7 +209,9 @@ class _ListScreenState extends State<ListScreen> {
     }
     final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
     final trip = total > 0 ? Trip(DateTime.now(), total, saved, done.length) : null;
+    final savedBefore = Budget.instance.savedTotal;
     if (trip != null) await Budget.instance.addTrip(trip);
+    final milestone = crossedMilestone(savedBefore, Budget.instance.savedTotal);
     await sl.clearDone();
     if (!mounted) return;
     final b = Budget.instance;
@@ -218,9 +220,12 @@ class _ListScreenState extends State<ListScreen> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
+        duration: Duration(seconds: milestone != null ? 6 : 4),
         content: Text(trip == null
             ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
-            : 'נשמרה קנייה של ₪${money(total)}${left == null ? '' : left >= 0 ? ' · נשארו ₪${money(left)} החודש' : ' · חריגה של ₪${money(-left)}'}'),
+            : milestone != null
+                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ₪${money(total)} נשמרה'
+                : 'נשמרה קנייה של ₪${money(total)}${saved >= 1 ? ', חסכתם ₪${money(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ₪${money(left)} החודש' : ' · חריגה של ₪${money(-left)}'}'),
         action: SnackBarAction(
           label: 'בטל',
           onPressed: () {
