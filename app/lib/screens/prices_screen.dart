@@ -173,16 +173,28 @@ class _PricesScreenState extends State<PricesScreen> {
                         ]),
                 )
               : _q.length < 2 && !showNew
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(32),
-                        child: Text(
-                          'חפש כל מוצר בסניף וראה את המחיר הרגיל, המחיר במבצע ומחיר לק״ג או לליטר.',
-                          textAlign: TextAlign.center,
-                          style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ),
-                    )
+                  ? _ourProducts(cat).isNotEmpty
+                      ? ListView(
+                          physics: kScrollPhysics,
+                          padding: const EdgeInsets.only(bottom: 24),
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                              child: Text('המוצרים שלכם', style: tt.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
+                            ),
+                            for (final p in _ourProducts(cat)) _row(p),
+                          ],
+                        )
+                      : Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Text(
+                              'חפש כל מוצר בסניף וראה את המחיר הרגיל, המחיר במבצע ומחיר לק״ג או לליטר.',
+                              textAlign: TextAlign.center,
+                              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ),
+                        )
                   : hits.isEmpty
                       ? Center(
                           child: Padding(
@@ -236,6 +248,22 @@ class _PricesScreenState extends State<PricesScreen> {
             : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
       ));
     }
+  }
+
+  /// Before a search: the products this household pins or buys most, with today's price at this branch.
+  List<Product> _ourProducts(Catalog cat) {
+    final sl = ShoppingList.instance;
+    final codes = <String>{
+      for (final st in sl.staples)
+        if (st.code != null) st.code!,
+      for (final b in (sl.bought.values.where((b) => b.code != null && b.count >= 2).toList()
+        ..sort((a, b) => b.count.compareTo(a.count))))
+        b.code!,
+    };
+    return [
+      for (final c in codes)
+        if (cat.byCode[c] case final p?) p,
+    ].take(15).toList();
   }
 
   Widget _row(Product p) {
