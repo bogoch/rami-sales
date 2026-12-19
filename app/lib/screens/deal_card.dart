@@ -257,21 +257,39 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
             for (final n in dealNotes(deal)) _Note(n),
             if (_stockUp(deal) case final n?) _Note(n),
             const SizedBox(height: 12),
+            // adding to the list is what a shopper does most here; sharing moves to the icons beside it
             Row(children: [
               Expanded(
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.send),
-                  label: const Text('שתף בוואטסאפ'),
-                  onPressed: () {
-                    Haptics.commit();
-                    launchUrl(
-                    Uri.parse('https://wa.me/?text=${Uri.encodeComponent(shareText(deal, storeName))}'),
-                    mode: LaunchMode.externalApplication,
+                child: ListenableBuilder(
+                  listenable: ShoppingList.instance,
+                  builder: (ctx, _) {
+                    final it = deal.best;
+                    final qty = deal.buyQty > 1 ? deal.buyQty.round() : 1;
+                    final on = ShoppingList.instance.isOpen(it.name, it.code);
+                    return FilledButton.icon(
+                      icon: Icon(on ? Icons.playlist_add_check_rounded : Icons.add_shopping_cart_rounded),
+                      label: Text(on ? 'ברשימה · הוסף עוד' : qty > 1 ? 'הוסף $qty לרשימה' : 'הוסף לרשימה'),
+                      onPressed: () {
+                        Haptics.commit();
+                        ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
+                      },
                     );
                   },
                 ),
               ),
               const SizedBox(width: 8),
+              IconButton.filledTonal(
+                tooltip: 'שתף בוואטסאפ',
+                icon: const Icon(Icons.send_rounded),
+                onPressed: () {
+                  Haptics.commit();
+                  launchUrl(
+                    Uri.parse('https://wa.me/?text=${Uri.encodeComponent(shareText(deal, storeName))}'),
+                    mode: LaunchMode.externalApplication,
+                  );
+                },
+              ),
+              const SizedBox(width: 4),
               _CopyButton(text: shareText(deal, storeName)),
             ]),
             const SizedBox(height: 16),
