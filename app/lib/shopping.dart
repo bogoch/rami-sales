@@ -32,8 +32,13 @@ class ListItem {
       this.by = '',
       int? ts,
       this.note = '',
-      this.kg})
-      : ts = ts ?? DateTime.now().millisecondsSinceEpoch;
+      this.kg,
+      int? added})
+      : ts = ts ?? DateTime.now().millisecondsSinceEpoch,
+        added = added ?? ts ?? DateTime.now().millisecondsSinceEpoch;
+
+  /// When it was first put on the list ([ts] moves on every change); for "cheaper since you added it".
+  int added;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -45,6 +50,7 @@ class ListItem {
         'ts': ts,
         if (note.isNotEmpty) 'note': note,
         if (kg != null) 'kg': kg,
+        'added': added,
       };
 
   factory ListItem.fromJson(Map<String, dynamic> j) => ListItem(
@@ -57,6 +63,7 @@ class ListItem {
         ts: (j['ts'] as num?)?.toInt(),
         note: (j['note'] ?? '') as String,
         kg: (j['kg'] as num?)?.toDouble(),
+        added: (j['added'] as num?)?.toInt(),
       );
 }
 
@@ -272,6 +279,7 @@ class ShoppingList extends ChangeNotifier {
         x.name = name;
         x.code = code;
         x.ts = DateTime.now().millisecondsSinceEpoch;
+        x.added = x.ts; // another product: its own "since added" starts now
       });
 
   // ------------------------------------------------------------------ household

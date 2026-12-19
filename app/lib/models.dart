@@ -172,8 +172,12 @@ int calendarDays(DateTime from, DateTime to) =>
 
 /// The total a "N ב־X" deal asks for. The pipeline stores the unit price rounded to agorot, so 20/3 comes back
 /// as 6.67 and ×3 would show "₪20.01": snap to the nearest 10 agorot when that is clearly what was meant.
-double dealTotal(Deal d) {
-  final t = d.best.promo * d.buyQty;
+double dealTotal(Deal d) => snapDealTotal(d.best.promo, d.buyQty);
+
+/// [unitPrice] × [buyQty], minus only the agorot lost when the pipeline rounded the unit price
+/// (6.67 × 3 → 20, but 4.99 × 2 stays 9.98).
+double snapDealTotal(double unitPrice, double buyQty) {
+  final t = unitPrice * buyQty;
   final r = (t * 10).round() / 10;
-  return (t - r).abs() < 0.05 ? r : t;
+  return (t - r).abs() <= 0.005 * buyQty + 1e-9 ? r : t;
 }

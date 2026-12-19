@@ -34,6 +34,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
     sl.removeListener(_changed);
+    _flushLeaving();
     super.dispose();
   }
 
@@ -45,7 +46,16 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Ticks still in their half-second "leaving" moment count as in the cart.
+  void _flushLeaving() {
+    for (final id in _leaving.toList()) {
+      if (sl.items.any((x) => x.id == id && !x.done)) sl.toggleDone(id);
+    }
+    _leaving.clear();
+  }
+
   void _finish() {
+    _flushLeaving();
     Navigator.of(context).pop();
     widget.onFinish?.call();
   }
