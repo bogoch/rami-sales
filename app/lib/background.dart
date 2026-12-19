@@ -76,6 +76,13 @@ Future<void> refreshWidget() async {
   } catch (_) {}
 }
 
+/// [day] is a "y-m-d" key written by [runWatchCheck]; unreadable keys count as old.
+bool _olderThan(String day, DateTime now, int days) {
+  final p = day.split('-').map(int.tryParse).toList();
+  if (p.length != 3 || p.contains(null)) return true;
+  return now.difference(DateTime(p[0]!, p[1]!, p[2]!)).inDays > days;
+}
+
 bool _quietHours(DateTime t) => t.hour >= 22 || t.hour < 8;
 
 /// Fetches today's deals and notifies about watched items. Safe to call from UI or background.
@@ -91,15 +98,18 @@ Future<void> runWatchCheck({DateTime? now}) async {
   final hidden = (prefs.getStringList('hiddenTags') ?? []).toSet();
   final loaded = await Api().deals(storeId);
   final file = loaded.data;
-  final matches = wl.matches(file.deals, hiddenTags: hidden);
+  // offline with an old saved copy: its deals may be over, so don't notify about them
+  if (loaded.fromCache && now.difference(file.generated) > const Duration(hours: 12)) return;
+  final live = liveDeals(file.deals, now);
+  final matches = wl.matches(live, hiddenTags: hidden);
 
   final today = '${now.year}-${now.month}-${now.day}';
   final notified = Map<String, String>.from(jsonDecode(prefs.getString('notifiedDeals') ?? '{}') as Map);
   final ending = Map<String, String>.from(jsonDecode(prefs.getString('endingNotified') ?? '{}') as Map);
-  // forget entries for deals that no longer exist
-  final ids = file.deals.map((d) => d.id).toSet();
-  notified.removeWhere((k, _) => !ids.contains(k));
-  ending.removeWhere((k, _) => !ids.contains(k.startsWith('list:') ? k.substring(5) : k));
+  // Forget entries after two weeks, not when a deal is missing from one file: a deal that drops out of
+  // a single build (discount dipped under 10%, a store carried over) would otherwise be notified again.
+  notified.removeWhere((_, day) => _olderThan(day, now!, 14));
+  ending.removeWhere((_, day) => _olderThan(day, now!, 14));
 
   final fresh = matches.where((d) => !notified.containsKey(d.id)).toList();
   final digestDue = prefs.getString('lastDigest') != today;
@@ -164,7 +174,7 @@ Future<void> _listEndingSoon(SharedPreferences prefs, DealsFile file, Set<String
       .toList();
   if (open.isEmpty) return;
   final names = <String>[];
-  for (final d in file.deals) {
+  for (final d in liveDeals(file.deals, now)) {
     if (d.isComplex || d.tags.any(hidden.contains) || daysLeft(d, now) != 1) continue;
     final key = 'list:${d.id}';
     if (ending.containsKey(key)) continue;

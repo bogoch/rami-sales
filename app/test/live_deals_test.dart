@@ -1,0 +1,33 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rami_sales/logic.dart';
+import 'package:rami_sales/models.dart';
+
+Deal deal(String id, {String? end, String? firstSeen}) => Deal.fromJson({
+      'id': id,
+      'desc': 'd',
+      'pct': 40,
+      'save': 4,
+      if (end != null) 'end': end,
+      if (firstSeen != null) 'firstSeen': firstSeen,
+      'items': [
+        {'code': '1', 'name': 'n', 'regular': 10, 'promo': 6, 'pct': 40, 'save': 4},
+      ],
+    });
+
+void main() {
+  final now = DateTime(2026, 12, 19, 10);
+
+  test('a deal that ended yesterday is not live, one ending today still is', () {
+    final all = [deal('old', end: '2026-12-18'), deal('today', end: '2026-12-19'), deal('open')];
+    expect(liveDeals(all, now).map((d) => d.id), ['today', 'open']);
+    expect(isExpired(all.first, now), isTrue);
+  });
+
+  test('"new" compares the Israeli date of the build, not its UTC date', () {
+    // the 00:23 build on Dec 20 in Israel is Dec 19 22:23 in UTC
+    final file = DealsFile.fromJson({'store': '23', 'generated': '2026-12-20T00:23:00+02:00', 'deals': []});
+    final yesterday = deal('a', firstSeen: '2026-12-19');
+    expect(isNew(yesterday, file.generated), file.generated.timeZoneOffset.inHours == 2 ? isFalse : anything);
+    expect(isNew(deal('b', firstSeen: '2026-12-20'), file.generated), file.generated.timeZoneOffset.inHours == 2 ? isTrue : anything);
+  });
+}

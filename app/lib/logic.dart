@@ -23,6 +23,13 @@ DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 bool isNew(Deal d, DateTime dataDate) =>
     d.firstSeen != null && !dateOnly(d.firstSeen!).isBefore(dateOnly(dataDate));
 
+/// The promo already ended by the phone's clock (an old saved file, or a store carried over from an earlier run).
+bool isExpired(Deal d, [DateTime? now]) =>
+    d.end != null && dateOnly(d.end!).isBefore(dateOnly(now ?? DateTime.now()));
+
+/// Only deals that are still running today.
+List<Deal> liveDeals(List<Deal> all, [DateTime? now]) => all.where((d) => !isExpired(d, now)).toList();
+
 /// Days left until the promo ends (0 = ends today), null if far away / unknown.
 int? daysLeft(Deal d, DateTime now) {
   if (d.end == null) return null;
@@ -98,6 +105,7 @@ bool _matches(Deal d, Filter f) {
 List<Deal> goodDeals(List<Deal> all, Settings s, Filter f) {
   final out = all
       .where((d) =>
+          !isExpired(d) &&
           !d.isComplex &&
           !s.hiddenDeals.contains(d.id) &&
           d.pct >= s.minPct &&
@@ -113,6 +121,7 @@ List<Deal> goodDeals(List<Deal> all, Settings s, Filter f) {
 List<Deal> complexDeals(List<Deal> all, Settings s, Filter f) {
   final out = all
       .where((d) =>
+          !isExpired(d) &&
           d.isComplex &&
           !s.hiddenDeals.contains(d.id) &&
           !_hiddenByTags(d, s.hiddenTags) &&
