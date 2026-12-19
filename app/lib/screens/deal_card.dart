@@ -140,9 +140,11 @@ class _AddButton extends StatelessWidget {
         final on = sl.isOpen(deal.best.name, deal.best.code);
         return IconButton(
           tooltip: on ? 'כבר ברשימה' : 'הוסף לרשימה',
-          visualDensity: VisualDensity.compact,
+          // looks 36 like before (44 with compact density), but always takes a 48 tap target
+          visualDensity: VisualDensity.standard,
           style: IconButton.styleFrom(
-            minimumSize: const Size(44, 44),
+            minimumSize: const Size(36, 36),
+            tapTargetSize: MaterialTapTargetSize.padded,
             backgroundColor: on ? null : cs.secondaryContainer,
             foregroundColor: cs.onSecondaryContainer,
             disabledForegroundColor: saveGreen(context),
@@ -225,6 +227,9 @@ class _Tag extends StatelessWidget {
     );
   }
 }
+
+// the sheet's row icons get a 48 tap target on every platform (desktop/web default to 32-ish)
+final _rowIconStyle = IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.padded);
 
 void showDealSheet(BuildContext context, Deal deal, String storeName) {
   showModalBottomSheet(
@@ -342,6 +347,8 @@ class _ItemRow extends StatelessWidget {
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
               tooltip: inList ? 'ברשימה. לחיצה מוסיפה עוד' : 'הוסף לרשימת הקניות',
+              visualDensity: VisualDensity.standard,
+              style: _rowIconStyle,
               icon: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 180),
                 child: Icon(inList ? Icons.playlist_add_check_rounded : Icons.add_shopping_cart_rounded,
@@ -354,6 +361,8 @@ class _ItemRow extends StatelessWidget {
             ),
             IconButton(
               tooltip: on ? 'הפסק לעקוב' : 'עקוב אחרי המוצר',
+              visualDensity: VisualDensity.standard,
+              style: _rowIconStyle,
               icon: Icon(on ? Icons.star_rounded : Icons.star_outline_rounded,
                   color: on ? const Color(0xFFF2A900) : null),
               onPressed: () {
