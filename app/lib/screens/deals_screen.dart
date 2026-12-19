@@ -132,20 +132,23 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool manual = false}) async {
+    final store = s.storeId;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final r = await widget.api.deals(s.storeId);
+      final r = await widget.api.deals(store);
       var cats = _cats;
       if (cats.isEmpty) {
         try {
           cats = await widget.api.categories();
         } catch (_) {}
       }
-      if (!mounted) return;
+      // the store changed while this was loading: a newer _load owns the screen
+      if (!mounted || store != s.storeId) return;
+      if (manual && r.fromCache && _file != null) _refreshFailed();
       CategoryStyles.load(cats);
       _maybeTip();
       if (_file != null && r.data.generated != _file!.generated) invalidateCatalogs(); // new data published
@@ -158,13 +161,21 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       updateHomeWidget(r.data, s);
       _onOpenWatch();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || store != s.storeId) return;
+      if (_file != null) _refreshFailed(); // the error text only shows when there's nothing on screen
       setState(() {
         _error = 'לא הצלחתי לטעון את המבצעים.\nבדוק את החיבור לאינטרנט.';
         _loading = false;
       });
       _onOpenWatch();
     }
+  }
+
+  void _refreshFailed() {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: const Text('לא הצלחתי לרענן. מוצגים המבצעים שנשמרו.'),
+      action: SnackBarAction(label: 'נסה שוב', onPressed: () => _load(manual: true)),
+    ));
   }
 
   Map<String, Set<String>> get _groups {
@@ -222,7 +233,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final shown = _segment == 0 ? good : complex;
 
     final deals = RefreshIndicator(
-        onRefresh: _load,
+        onRefresh: () => _load(manual: true),
         edgeOffset: 160,
         child: CustomScrollView(
           controller: _dealsScroll,

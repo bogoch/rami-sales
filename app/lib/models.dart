@@ -95,7 +95,7 @@ class DealsFile {
 
   DealsFile.fromJson(Map<String, dynamic> j)
       : store = j['store'] as String,
-        generated = DateTime.parse(j['generated'] as String),
+        generated = DateTime.parse(j['generated'] as String).toLocal(), // parse() gives UTC; badges compare local dates
         deals = (j['deals'] as List)
             .map((e) => Deal.fromJson(e as Map<String, dynamic>))
             .toList();
