@@ -3,6 +3,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../alternatives.dart';
 import '../category_style.dart';
+import '../logic.dart';
 import '../shopping.dart';
 import '../ui.dart';
 
@@ -13,8 +14,10 @@ class StoreModeScreen extends StatefulWidget {
   final bool Function(ListItem) onDeal;
   /// "סיימתי": save what is in the cart as a trip and clear it (runs after this screen closes).
   final VoidCallback? onFinish;
+  /// Estimated cost of one list line, for the running cart total; null when unknown.
+  final double? Function(ListItem)? cost;
   const StoreModeScreen(
-      {super.key, required this.department, required this.priceText, required this.onDeal, this.onFinish});
+      {super.key, required this.department, required this.priceText, required this.onDeal, this.onFinish, this.cost});
 
   @override
   State<StoreModeScreen> createState() => _StoreModeScreenState();
@@ -103,9 +106,27 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final inCart = sl.items.where((i) => i.done).toList();
     final done = inCart.length;
     final total = open.length + done;
+    // running total of what is already in the cart (rows still in their "leaving" moment count too)
+    var cartSum = 0.0, unknown = 0;
+    if (widget.cost != null) {
+      for (final i in sl.items.where((i) => i.done || _leaving.contains(i.id))) {
+        final c = widget.cost!(i);
+        if (c == null) {
+          unknown++;
+        } else {
+          cartSum += c;
+        }
+      }
+    }
     return Scaffold(
       appBar: AppBar(
-        title: const Text('אני בסופר'),
+        title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          const Text('אני בסופר'),
+          if (cartSum > 0)
+            Text('בעגלה: ${nis(cartSum)}${unknown > 0 ? ' + $unknown בלי מחיר' : ''}',
+                style: tt.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()])),
+        ]),
         actions: [
           if (done > 0 && widget.onFinish != null)
             TextButton(onPressed: _finish, child: const Text('סיימתי')),
