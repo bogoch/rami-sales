@@ -104,15 +104,25 @@ class ShoppingList extends ChangeNotifier {
     if (household != null) await _push(op);
   }
 
-  Future<void> addItem(String name, {String? code, int qty = 1}) => _apply((list) {
-        final existing = list.where((i) => !i.done && ((code != null && i.code == code) || (code == null && i.name == name)));
-        if (existing.isNotEmpty) {
-          existing.first.qty += qty;
-          existing.first.ts = DateTime.now().millisecondsSinceEpoch;
-        } else {
-          list.add(ListItem(id: _rid(10), name: name, code: code, qty: qty, by: me));
+  Future<void> addItem(String name, {String? code, int qty = 1}) =>
+      _apply((list) => _addTo(list, name, code: code, qty: qty));
+
+  /// Adds several products in one change (one sync write, so a shared list never drops any of them).
+  Future<void> addItems(List<({String name, String? code})> all) => _apply((list) {
+        for (final a in all) {
+          _addTo(list, a.name, code: a.code);
         }
       });
+
+  void _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
+    final existing = list.where((i) => !i.done && ((code != null && i.code == code) || (code == null && i.name == name)));
+    if (existing.isNotEmpty) {
+      existing.first.qty += qty;
+      existing.first.ts = DateTime.now().millisecondsSinceEpoch;
+    } else {
+      list.add(ListItem(id: _rid(10), name: name, code: code, qty: qty, by: me));
+    }
+  }
 
   Future<void> setQty(String id, int qty) => _apply((list) {
         final i = list.where((x) => x.id == id);
@@ -184,12 +194,20 @@ class ShoppingList extends ChangeNotifier {
   }
 
   /// Replaces an item with another product (a cheaper alternative, or a deal for free text), keeping its quantity.
+  /// When that product is already open on the list, the quantities are merged into one row.
   Future<void> replaceItem(String id, String name, String code) => _apply((list) {
-        for (final x in list.where((x) => x.id == id)) {
-          x.name = name;
-          x.code = code;
-          x.ts = DateTime.now().millisecondsSinceEpoch;
+        final x = list.where((x) => x.id == id).firstOrNull;
+        if (x == null) return;
+        final same = list.where((o) => o.id != id && !o.done && o.code == code).firstOrNull;
+        if (same != null && !x.done) {
+          same.qty += x.qty;
+          same.ts = DateTime.now().millisecondsSinceEpoch;
+          list.removeWhere((o) => o.id == id);
+          return;
         }
+        x.name = name;
+        x.code = code;
+        x.ts = DateTime.now().millisecondsSinceEpoch;
       });
 
   // ------------------------------------------------------------------ household

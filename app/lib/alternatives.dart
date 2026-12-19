@@ -5,7 +5,7 @@ import 'models.dart';
 double? effectivePerUnit(Product p, Map<String, Deal> dealsById, {Set<String> skipTags = const {}}) {
   if (p.perUnit == null || p.unit == null) return null;
   final ep = effectivePrice(p, dealsById, skipTags: skipTags);
-  if (ep.item == null) return p.perUnit;
+  if (ep.item == null || p.price <= 0) return p.perUnit;
   return ep.item!.promoPU ?? p.perUnit! * ep.price / p.price;
 }
 
@@ -55,7 +55,7 @@ List<Alternative> cheaperAlternatives(
 }) {
   final base = effectivePerUnit(p, dealsById, skipTags: skipTags);
   final kind = kindWord(p.name);
-  if (base == null || base <= 0 || kind == null) return const [];
+  if (base == null || !base.isFinite || base <= 0 || kind == null) return const [];
   final cats = p.cats.toSet();
   String two(String n) => n.split(RegExp(r'\s+')).take(2).join(' ');
   final out = <Alternative>[];
@@ -63,7 +63,7 @@ List<Alternative> cheaperAlternatives(
     if (q.code == p.code || q.unit != p.unit) continue;
     if (cats.isNotEmpty ? !q.cats.any(cats.contains) : (q.cats.isNotEmpty || two(q.name) != two(p.name))) continue;
     final pu = effectivePerUnit(q, dealsById, skipTags: skipTags);
-    if (pu == null || pu <= 0) continue;
+    if (pu == null || !pu.isFinite || pu <= 0) continue;
     final pct = (1 - pu / base) * 100;
     if (pct >= minPct) out.add(Alternative(q, pu, pct));
   }

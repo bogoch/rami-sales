@@ -35,6 +35,9 @@ class _ListScreenState extends State<ListScreen> {
   String _q = '';
   late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
   late String _store = widget.settings.storeId;
+  late String _hiddenKey = _skipKey;
+
+  String get _skipKey => (_skip.toList()..sort()).join(',');
 
   ShoppingList get sl => ShoppingList.instance;
 
@@ -65,7 +68,7 @@ class _ListScreenState extends State<ListScreen> {
   List<Deal> _textDeals(ListItem i) => i.code != null
       ? const []
       : _dealsForText.putIfAbsent(
-          i.name, () => dealsMatchingText(i.name, _dealsById.values, hiddenTags: widget.settings.hiddenTags));
+          i.name, () => dealsMatchingText(i.name, _dealsById.values, hiddenTags: _skip));
 
   /// Store department of an item: its product's category group, or the best catalog match for free text.
   String _dept(ListItem i) => _deptOf.putIfAbsent(i.code ?? 'name:${i.name}', () {
@@ -90,8 +93,11 @@ class _ListScreenState extends State<ListScreen> {
     _loadCatalog();
   }
 
+  bool _loadingCatalog = false;
+
   void _loadCatalog() {
     final store = widget.settings.storeId;
+    _loadingCatalog = true;
     widget.api.catalog(store).then((c) {
       if (mounted && store == widget.settings.storeId) {
         setState(() {
@@ -99,7 +105,7 @@ class _ListScreenState extends State<ListScreen> {
           _resetCaches();
         });
       }
-    }).catchError((_) {});
+    }).catchError((_) {}).whenComplete(() => _loadingCatalog = false);
   }
 
   /// Kept alive in a tab: when the store or the day's data changes, refresh what depends on it (keeping the search).
@@ -108,6 +114,13 @@ class _ListScreenState extends State<ListScreen> {
     super.didUpdateWidget(old);
     if (!identical(old.file, widget.file)) {
       _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+      _resetCaches();
+    }
+    if (_catalog == null && !_loadingCatalog && _store == widget.settings.storeId) {
+      _loadCatalog(); // an earlier load failed (offline): try again when the tab is rebuilt
+    }
+    if (_hiddenKey != _skipKey) {
+      _hiddenKey = _skipKey; // hidden deal types changed in settings: alternatives and deal marks depend on them
       _resetCaches();
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
@@ -539,9 +552,7 @@ class _ListScreenState extends State<ListScreen> {
             onTap: () {
               if (pinned.length > 1) {
                 Haptics.commit();
-                for (final s in pinned) {
-                  sl.addItem(s.name, code: s.code);
-                }
+                sl.addItems([for (final s in pinned) (name: s.name, code: s.code)]);
               } else {
                 _staplesSheet();
               }
