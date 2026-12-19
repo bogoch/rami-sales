@@ -21,3 +21,4 @@
 - 23:45 CI: app-build for 25abbd6 passed (tests, analyze, signed APK) → release v0.1.70
 - 23:47 21 "תמיד במבצע" badge + new-member coupons hidden by default → main (review SHIP)
 - 23:47 27 free-text list items match deals by whole word, product first (+cuts: כנפיים עוף) → main (review FIX once)
+- 23:55 MOONSHOT 'מתחיל מחר' → draft PR #48 (review SHIP + caps + conditional-tag fix; not in main: pipeline change can't be tested against the real portal)
