@@ -53,9 +53,11 @@ RegExp _wordPattern(String w) {
     core = RegExp.escape(w);
   } else if (w.endsWith('ה')) {
     final stem = RegExp.escape(w.substring(0, w.length - 1));
-    core = '(?:${RegExp.escape(w)}|$stem(?:ות|ת))';
+    // Too short to swap the ending: תה must not become תות.
+    core = w.length < 3 ? RegExp.escape(w) : '(?:${RegExp.escape(w)}|$stem(?:ות|ת))';
   } else if (w.endsWith('ים')) {
-    core = '${RegExp.escape(w.substring(0, w.length - 1))}(?:ם)?';
+    // Too short to drop the ם: מים must not become מי (מי פה).
+    core = w.length < 4 ? RegExp.escape(w) : '${RegExp.escape(w.substring(0, w.length - 1))}(?:ם)?';
   } else {
     // Final letters take their regular form before an ending: יין→יינות.
     final last = w[w.length - 1];

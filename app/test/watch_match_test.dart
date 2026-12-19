@@ -32,6 +32,11 @@ void main() {
     expect(m('ביצים', 'ביצים L 12 יח'), isTrue);
     expect(m('ביצים', 'ביצי חופש 30יח L'), isTrue);
     expect(m('ביצים', '12ביצים'), isTrue);
+    expect(m('תה', 'תה ויסוצקי'), isTrue);
+    expect(m('תה', 'תות שדה'), isFalse);
+    expect(m('מים', 'מים מינרליים'), isTrue);
+    expect(m('מים', 'מי פה'), isFalse);
+    expect(m('דג', 'אצבעות דגים'), isTrue);
   });
 
   test('prefixes ה/ו count, ב/ל do not', () {
