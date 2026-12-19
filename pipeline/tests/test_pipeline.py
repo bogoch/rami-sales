@@ -159,6 +159,14 @@ def test_main_keeps_other_stores():
         sys.argv = argv
         portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config = saved
 
+def test_looks_like_xml():
+    import portal
+    assert portal.looks_like_xml(b'<?xml version="1.0"?><Root/>')
+    assert portal.looks_like_xml(b'\xef\xbb\xbf\r\n<Root/>')
+    assert portal.looks_like_xml('<Root/>'.encode('utf-16'))
+    assert not portal.looks_like_xml(b'')
+    assert not portal.looks_like_xml(b'\x00\x13garbage<Root/>')
+
 def test_config():
     cfg = build.load_config()
     assert "23" in cfg["stores"] and "all" not in cfg["stores"], cfg
@@ -180,4 +188,4 @@ def test_categories():
     assert "cleaning" in c("נייר טואלט לילי")
 
 if __name__ == "__main__":
-    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_config(); print("ok")
+    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_config(); print("ok")

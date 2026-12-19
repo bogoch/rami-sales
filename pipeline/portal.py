@@ -99,6 +99,13 @@ def decompress(data: bytes) -> bytes:
     return data
 
 
+def looks_like_xml(data: bytes) -> bool:
+    """True when decompressed file content starts like an XML document (UTF-8 with or without BOM, or UTF-16)."""
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return True
+    return data.lstrip(b"\xef\xbb\xbf \t\r\n")[:1] == b"<"
+
+
 class Downloader:
     """One FTPS connection per thread, reconnecting on failure."""
 
@@ -127,7 +134,12 @@ class Downloader:
             try:
                 buf = io.BytesIO()
                 self._ftp().retrbinary("RETR " + name, buf.write)
-                return decompress(buf.getvalue())
+                raw = buf.getvalue()
+                data = decompress(raw)
+                if not looks_like_xml(data):
+                    # Seen on CI with many parallel connections: the transfer returns bytes that are not the file.
+                    raise ValueError(f"not XML ({len(raw)} bytes, starts {raw[:24]!r})")
+                return data
             except Exception as e:  # noqa: BLE001
                 last = e
                 self._drop()

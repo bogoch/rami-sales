@@ -284,10 +284,22 @@ def main() -> int:
                 r = fut.result()
                 results[sid] = r
                 print(f"  store {sid}: {r}")
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 failures.append(sid)
-                print(f"  store {sid} FAILED")
-                traceback.print_exc()
+                print(f"  store {sid} failed, will retry: {e!r}")
+
+    # second chance, one store at a time (parallel downloads sometimes come back corrupted)
+    by_id = {s.id: s for s in targets}
+    for sid in sorted(failures, key=int):
+        s = by_id[sid]
+        try:
+            r = process_store(s.id, price_files[s.id], promo_files.get(s.id), dl, cat, out, hist_dir, today, generated, files)
+            results[sid] = r
+            print(f"  store {sid} (retry): {r}")
+        except Exception:  # noqa: BLE001
+            print(f"  store {sid} FAILED")
+            traceback.print_exc()
+    failures = [sid for sid in failures if sid not in results]
 
     carried = carry_over(args.carry_from.rstrip("/"), out, set(results)) if args.carry_from else {}
 

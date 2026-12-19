@@ -31,15 +31,21 @@ class Updater extends ChangeNotifier {
 
   bool get supported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// Checks GitHub for a newer release. With [force] = false it runs at most every 6 hours.
+  int _lastCheck = 0; // this run of the app only, so a cold start always checks
+
+  /// Checks GitHub for a newer release: always on the first call after the app starts, then at most hourly
+  /// (the app calls it again when it comes back to the foreground). [force] skips the hourly limit.
+  ///
+  /// The limit used to be 6 hours and persisted across restarts, while [available] lives only in memory:
+  /// after a restart the app skipped the check and showed nothing until "check for update" was pressed.
   Future<Release?> check({bool force = false}) async {
-    if (!supported) return null;
-    final prefs = await SharedPreferences.getInstance();
-    final last = prefs.getInt('updateCheckedAt') ?? 0;
+    if (!supported || checking) return available;
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (!force && now - last < const Duration(hours: 6).inMilliseconds) {
+    if (!force && _lastCheck != 0 && now - _lastCheck < const Duration(hours: 1).inMilliseconds) {
       return available;
     }
+    _lastCheck = now;
+    final prefs = await SharedPreferences.getInstance();
     checking = true;
     lastError = null;
     notifyListeners();
