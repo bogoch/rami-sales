@@ -204,8 +204,8 @@ class _ListScreenState extends State<ListScreen> {
     for (final i in done) {
       final p = _priceOf(i);
       if (p == null) continue;
-      total += p.price * i.qty;
-      if (p.item != null) saved += (p.item!.regular - p.price) * i.qty;
+      total += p.price * i.amount;
+      if (p.item != null) saved += (p.item!.regular - p.price) * i.amount;
     }
     final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
     final trip = total > 0 ? Trip(DateTime.now(), total, saved, done.length) : null;
@@ -247,7 +247,7 @@ class _ListScreenState extends State<ListScreen> {
         priceText: (i) {
           final p = _priceOf(i);
           if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
-          return '₪${money(p.price * i.qty)}${p.item != null ? ' · במבצע' : ''}';
+          return '₪${money(p.price * i.amount)}${p.item != null ? ' · במבצע' : ''}';
         },
       ),
     ));
@@ -266,8 +266,8 @@ class _ListScreenState extends State<ListScreen> {
         b.write('\n*$dept*\n');
       }
       final p = _priceOf(i);
-      if (p != null) total += p.price * i.qty;
-      b.write('• ${i.name}${i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
+      if (p != null) total += p.price * i.amount;
+      b.write('• ${i.name}${i.kg != null ? ' ${_kgText(i.kg!)}' : i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
     }
     if (total > 0) b.write('\nהערכה: ₪${money(total)}');
     launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(b.toString().trim())}'),
@@ -330,7 +330,7 @@ class _ListScreenState extends State<ListScreen> {
     var inCart = 0.0;
     for (final i in done) {
       final p = _priceOf(i);
-      if (p != null) inCart += p.price * i.qty;
+      if (p != null) inCart += p.price * i.amount;
     }
     final coupons = _couponItems(open);
     var total = 0.0, saved = 0.0;
@@ -341,8 +341,8 @@ class _ListScreenState extends State<ListScreen> {
         unpriced++;
         continue;
       }
-      total += p.price * i.qty;
-      if (p.item != null) saved += (p.item!.regular - p.price) * i.qty;
+      total += p.price * i.amount;
+      if (p.item != null) saved += (p.item!.regular - p.price) * i.amount;
     }
 
     return Scaffold(
@@ -580,7 +580,7 @@ class _ListScreenState extends State<ListScreen> {
                     if (ep != null || i.by.isNotEmpty || textDeals.isNotEmpty)
                       Text(
                         [
-                          if (ep != null) '₪${money(ep.price * i.qty)}',
+                          if (ep != null) '₪${money(ep.price * i.amount)}',
                           if (ep?.item != null) 'במבצע${ep!.deal!.buyQty > 1 ? ' (${offerText(ep.deal!)})' : ''}',
                           if (textDeals.isNotEmpty)
                             textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
@@ -632,7 +632,7 @@ class _ListScreenState extends State<ListScreen> {
 
   Widget _couponBanner(List<({ListItem item, Deal deal})> list) {
     final cs = Theme.of(context).colorScheme;
-    final save = list.fold<double>(0, (a, e) => a + e.deal.save * e.item.qty);
+    final save = list.fold<double>(0, (a, e) => a + e.deal.save * e.item.amount);
     return Pressable(
       onTap: () => showModalBottomSheet(
         context: context,
@@ -789,7 +789,41 @@ class _ListScreenState extends State<ListScreen> {
       ));
   }
 
-  Widget _qty(ListItem i) => Row(mainAxisSize: MainAxisSize.min, children: [
+  bool _weighted(ListItem i) => i.code != null && (_catalog?.byCode[i.code]?.weighted ?? false);
+
+  static String _kgText(double kg) => kgText(kg);
+
+  /// Weight stepper for products sold by weight: 250 g steps up to 1 kg, then 500 g.
+  Widget _kgStepper(ListItem i) {
+    final kg = i.amount;
+    double step(bool up) => up ? (kg < 1 ? 0.25 : 0.5) : (kg <= 1 ? 0.25 : 0.5);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      IconButton(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+        padding: EdgeInsets.zero,
+        tooltip: kg <= 0.25 ? 'מחק' : 'פחות',
+        icon: Icon(kg <= 0.25 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
+        onPressed: () {
+          if (kg <= 0.25) return _removeWithUndo(i);
+          Haptics.select();
+          sl.setKg(i.id, kg - step(false));
+        },
+      ),
+      Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+      IconButton(
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+        padding: EdgeInsets.zero,
+        tooltip: 'עוד',
+        icon: const Icon(Icons.add_rounded, size: 20),
+        onPressed: () {
+          Haptics.select();
+          sl.setKg(i.id, kg + step(true));
+        },
+      ),
+    ]);
+  }
+
+  Widget _qty(ListItem i) => _weighted(i) ? _kgStepper(i) : Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
           constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
           padding: EdgeInsets.zero,

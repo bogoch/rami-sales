@@ -30,11 +30,12 @@ PROMOS = "<Root><Promotions>" + "".join([
 DELTA_PROMO = "<Root><Promotions>" + promo("E", "חומוס ב5.90", [("6", "3", "1", "5.90", "45.87")]) + "</Promotions></Root>"
 DELTA_PRICE = """<Root><Items><Item><ItemCode>5</ItemCode><ItemName>שמיר רמי לוי</ItemName><Quantity>1</Quantity><UnitOfMeasure>יחידות</UnitOfMeasure><bIsWeighted>0</bIsWeighted><ItemPrice>5.50</ItemPrice></Item></Items></Root>"""
 
+PRICES_SHRUNK = PRICES.replace("<Quantity>210</Quantity>", "<Quantity>190</Quantity>")
 PRICES_NEW = PRICES.replace("</Items>", "<Item><ItemCode>7</ItemCode><ItemName>במבה חדשה</ItemName><Quantity>1</Quantity><UnitOfMeasure>יחידות</UnitOfMeasure><bIsWeighted>0</bIsWeighted><ItemPrice>5.00</ItemPrice></Item></Items>")
 
 class FakeDL:
     def get(self, name):
-        return {"p": PRICES, "p2": PRICES_NEW, "q": PROMOS, "dq": DELTA_PROMO, "dp": DELTA_PRICE}[name].encode()
+        return {"p": PRICES, "p2": PRICES_NEW, "p3": PRICES_SHRUNK, "q": PROMOS, "dq": DELTA_PROMO, "dp": DELTA_PRICE}[name].encode()
 
 class F:
     def __init__(self, n, ts="20261013000000"): self.name = n; self.ts = ts
@@ -61,6 +62,8 @@ def test_build():
         cat = json.loads((out / "catalog/23.json").read_text())
         rows = {row[0]: row for row in cat["rows"]}
         assert rows["6"][4] == "kg" and rows["6"][5] == 10.9, rows["6"]
+        iw = cat["cols"].index("w")
+        assert rows["3"][iw] == 1 and rows["1"][iw] == 0, "cucumber is sold by weight"
         assert rows["2"][5] == 85.24, rows["2"]
         assert rows["1"][8] == "A" or rows["1"][8] == "F"
         check_mcp_contract(out, "23")
@@ -94,6 +97,19 @@ def test_new_products():
         later = rows("20261030", "p2")
         assert later["7"] is None, "no longer new after two weeks"
         check_mcp_contract(out, "23")
+
+def test_shrinkflation():
+    with tempfile.TemporaryDirectory() as d:
+        out, hist = Path(d) / "site", Path(d) / "hist"
+        def shrink(day, price_file):
+            build.process_store("23", F(price_file), F("q"), FakeDL(), Categorizer(), out, hist, day, "x", [])
+            cat = json.loads((out / "catalog/23.json").read_text())
+            i = cat["cols"].index("shrink")
+            return {r[0]: r[i] for r in cat["rows"]}
+        shrink("20261013", "p")
+        s = shrink("20261014", "p3")  # cookies 210 g -> 190 g at the same 17.90
+        assert s["2"][:3] == [210, 190, 10.5] and s["1"] is None, s
+        assert shrink("20261120", "p3")["2"] is None, "forgotten after 30 days"
 
 # Fields that bogoch/yonatan-mcp (src/apps/rami.ts) reads. Adding fields is fine; renaming or removing breaks it.
 MCP_DEAL = {"id", "desc", "pct", "save", "cats", "tags", "items"}
@@ -261,4 +277,4 @@ def test_insurance_regex():
         assert not INSURANCE_RE.search(d), d
 
 if __name__ == "__main__":
-    test_build(); test_new_products(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")
+    test_build(); test_new_products(); test_shrinkflation(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")

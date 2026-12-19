@@ -12,10 +12,13 @@ class Product {
   final String? promoId;
   final double? min30; // lowest regular price in the last 30 days, when lower than today's
   final String? newSince; // "2026-12-17": first seen in this store in the last two weeks
+  final bool weighted; // sold by weight: price is per kg
+  /// Pack got smaller in the last 30 days at about the same price: (before, now, % dearer per unit, date).
+  final ({double from, double to, double pct, String at})? shrink;
   late final String _search = '$name $manuf $code'.toLowerCase(); // code: search by barcode too
 
   Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId,
-      [this.min30, this.newSince]);
+      [this.min30, this.newSince, this.weighted = false, this.shrink]);
 
   bool matches(List<String> words) => words.every(_search.contains);
 }
@@ -30,7 +33,7 @@ class Catalog {
     int ix(String c) => cols.indexOf(c);
     final iCode = ix('code'), iName = ix('name'), iManuf = ix('manuf'), iPrice = ix('price');
     final iUnit = ix('unit'), iPU = ix('perUnit'), iCats = ix('cats'), iPromo = ix('promoId');
-    final iMin30 = ix('min30'), iNew = ix('new');
+    final iMin30 = ix('min30'), iNew = ix('new'), iW = ix('w'), iShrink = ix('shrink');
     final out = <Product>[];
     for (final r in (j['rows'] as List)) {
       final row = r as List;
@@ -45,12 +48,19 @@ class Catalog {
         row[iPromo] as String?,
         iMin30 < 0 ? null : (row[iMin30] as num?)?.toDouble(),
         iNew < 0 || row.length <= iNew ? null : row[iNew] as String?,
+        iW >= 0 && row.length > iW && row[iW] == 1,
+        iShrink < 0 || row.length <= iShrink || row[iShrink] is! List ? null : _shrink(row[iShrink] as List),
       ));
     }
     return Catalog(out);
   }
 
   /// Search by words; products on promotion first, then shortest names (most generic).
+  static ({double from, double to, double pct, String at})? _shrink(List s) {
+    if (s.length < 4 || s[0] is! num || s[1] is! num || s[2] is! num) return null;
+    return (from: (s[0] as num).toDouble(), to: (s[1] as num).toDouble(), pct: (s[2] as num).toDouble(), at: '${s[3]}');
+  }
+
   /// Products that arrived in the store in the last two weeks, newest first.
   late final List<Product> newProducts = products.where((p) => p.newSince != null).toList()
     ..sort((a, b) => b.newSince!.compareTo(a.newSince!));

@@ -2,7 +2,7 @@ import 'catalog.dart';
 import 'models.dart';
 
 /// One line of a basket to price: a barcode and a quantity.
-typedef BasketLine = ({String code, int qty});
+typedef BasketLine = ({String code, double qty});
 
 /// What a basket costs in one store.
 class StoreBasket {
