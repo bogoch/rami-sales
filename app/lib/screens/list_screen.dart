@@ -7,6 +7,7 @@ import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
 import '../logic.dart';
+import '../history.dart';
 import '../models.dart';
 import '../product_image.dart';
 import '../settings.dart';
@@ -111,6 +112,7 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   bool _loadingCatalog = false;
+  PriceHistory? _history; // for "cheaper / dearer since you added it"
 
   void _loadCatalog() {
     final store = widget.settings.storeId;
@@ -123,6 +125,24 @@ class _ListScreenState extends State<ListScreen> {
         });
       }
     }).catchError((_) {}).whenComplete(() => _loadingCatalog = false);
+    widget.api.history(store).then((h) {
+      if (mounted && store == widget.settings.storeId) setState(() => _history = h);
+    }).catchError((_) {});
+  }
+
+  /// The unit price moved by 5%+ since the item was put on the list (a deal started or ended, a price change).
+  ({double then, bool cheaper})? _sinceAdded(ListItem i, ({double price, Deal? deal, DealItem? item})? ep) {
+    final h = _history, code = i.code;
+    if (h == null || code == null || ep == null || i.done) return null;
+    final added = DateTime.fromMillisecondsSinceEpoch(i.ts);
+    if (calendarDays(added, DateTime.now()) < 1) return null;
+    final ph = h.of(code);
+    final then = ph == null ? null : priceOn(ph, added);
+    if (then == null || then <= 0) return null;
+    final now = ep.price;
+    if (now <= then * 0.95) return (then: then, cheaper: true);
+    if (now >= then * 1.05) return (then: then, cheaper: false);
+    return null;
   }
 
   /// Kept alive in a tab: when the store or the day's data changes, refresh what depends on it (keeping the search).
@@ -579,6 +599,7 @@ class _ListScreenState extends State<ListScreen> {
     final textDeals = i.done ? const <Deal>[] : _textDeals(i);
     final alt = i.done ? null : _alt(i);
     final need = _missingForDeal(i, ep);
+    final moved = _sinceAdded(i, ep);
     final d = ep?.deal;
     final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
     final overLimit = !i.done && cap != null && i.qty > cap;
@@ -669,6 +690,18 @@ class _ListScreenState extends State<ListScreen> {
                             'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(alt.product.unit)} ‹',
                             style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
                           ),
+                        ),
+                      ),
+                    if (moved != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          moved.cheaper
+                              ? 'ירד מ־${nis(moved.then)} מאז שהוספת'
+                              : 'עלה מ־${nis(moved.then)} מאז שהוספת',
+                          style: tt.bodySmall?.copyWith(
+                              color: moved.cheaper ? saveGreen(context) : cs.onSurfaceVariant,
+                              fontWeight: FontWeight.w600),
                         ),
                       ),
                     if (need > 0)

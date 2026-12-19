@@ -180,7 +180,11 @@ class _PctBadge extends StatelessWidget {
             color: cs.onSecondaryContainer),
       );
     }
-    return Column(
+    // one spoken phrase instead of four separate nodes
+    return Semantics(
+      label: 'הנחה ${deal.pct.round()} אחוז, חיסכון ${money(deal.best.save * deal.buyQty)} שקל',
+      excludeSemantics: true,
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         FittedBox(
@@ -196,6 +200,7 @@ class _PctBadge extends StatelessWidget {
             style: display(context, 14, weight: FontWeight.w700, color: cs.onSurface)),
         Text('חיסכון', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
       ],
+    ),
     );
   }
 }

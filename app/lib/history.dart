@@ -198,3 +198,14 @@ final _plainIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
   moves.sort((a, b) => b.pct.compareTo(a.pct));
   return (pct: (now / before - 1) * 100, up: moves.where((m) => m.pct > 0).take(3).toList());
 }
+
+/// What the product cost (deal included) on the day of [t], or null when that day isn't in the history.
+double? priceOn(ProductHistory h, DateTime t) {
+  final day = DateTime(t.year, t.month, t.day);
+  double? out;
+  for (var d = 0; d < h.days.length; d++) {
+    if (h.days[d].isAfter(day)) break;
+    out = h.effective[d] ?? out;
+  }
+  return h.days.isEmpty || h.days.first.isAfter(day) ? null : out;
+}

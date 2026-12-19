@@ -367,12 +367,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               ),
             ),
             SliverToBoxAdapter(child: _searchField(cs)),
-            if (_cats.isNotEmpty) SliverToBoxAdapter(child: SizedBox(height: 92, child: _groupTiles())),
+            if (_cats.isNotEmpty)
+              SliverToBoxAdapter(
+                  child: SizedBox(height: 70 + MediaQuery.textScalerOf(context).scale(22), child: _groupTiles())),
             if (_segment == 0 && _query.isEmpty && _group == null && good.length >= 3)
               SliverToBoxAdapter(child: _hero(good, file!)),
             SliverPersistentHeader(
               pinned: true,
               delegate: _HeaderDelegate(
+                height: MediaQuery.textScalerOf(context).scale(60).clamp(60.0, 84.0),
                 child: Glass(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -385,7 +388,10 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                             showSelectedIcon: false,
                             segments: [
                               ButtonSegment(value: 0, label: Text('מבצעים · ${good.length}')),
-                              ButtonSegment(value: 1, label: Text('מתנות ומורכבים · ${complex.length}')),
+                              ButtonSegment(
+                                  value: 1,
+                                  label: Text('מתנות ומורכבים · ${complex.length}',
+                                      maxLines: 1, overflow: TextOverflow.ellipsis)),
                             ],
                             selected: {_segment},
                             onSelectionChanged: (v) {
@@ -685,12 +691,13 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
 class _HeaderDelegate extends SliverPersistentHeaderDelegate {
   final Widget child;
-  _HeaderDelegate({required this.child});
+  final double height;
+  _HeaderDelegate({required this.child, this.height = 60});
 
   @override
-  double get minExtent => 60;
+  double get minExtent => height;
   @override
-  double get maxExtent => 60;
+  double get maxExtent => height;
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => SizedBox.expand(child: child);
@@ -761,7 +768,7 @@ class _GroupTile extends StatelessWidget {
       onTap: onTap,
       pressedScale: 0.94,
       child: SizedBox(
-        width: 74,
+        width: MediaQuery.textScalerOf(context).scale(74).clamp(74.0, 96.0),
         child: Column(children: [
           AnimatedContainer(
             duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 200),
