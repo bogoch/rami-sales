@@ -664,16 +664,31 @@ class _ListScreenState extends State<ListScreen> {
                         overflow: TextOverflow.ellipsis,
                         style: tt.bodyLarge?.copyWith(decoration: i.done ? TextDecoration.lineThrough : null)),
                     if (ep != null || i.by.isNotEmpty || textDeals.isNotEmpty)
-                      Text(
-                        [
-                          if (ep != null) '${nis(lineCost(ep, i.amount, byWeight: i.kg != null).cost)}',
-                          if (ep?.item != null) 'במבצע${ep!.deal!.buyQty > 1 ? ' (${offerText(ep.deal!)})' : ''}',
-                          if (textDeals.isNotEmpty)
-                            textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
-                          if (i.by.isNotEmpty && sl.household != null) 'הוסיף/ה: ${i.by}',
-                        ].join(' · '),
-                        style: tt.bodySmall?.copyWith(
-                            color: ep?.item != null || textDeals.isNotEmpty ? cs.primary : cs.onSurfaceVariant),
+                      // the deal pill sits inside the price line, so the name gets the row's width
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text.rich(
+                          TextSpan(children: [
+                            if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
+                              WidgetSpan(
+                                alignment: PlaceholderAlignment.middle,
+                                child: _DealPill(text: ep?.item != null ? '−${pctText(ep!.item!.pct)}' : 'מבצע'),
+                              ),
+                            TextSpan(
+                              text: [
+                                if (ep != null) nis(lineCost(ep, i.amount, byWeight: i.kg != null).cost),
+                                if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
+                                if (textDeals.isNotEmpty)
+                                  textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
+                                if (i.by.isNotEmpty && sl.household != null) 'הוסיף/ה: ${i.by}',
+                              ].join(' · '),
+                            ),
+                          ]),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodySmall?.copyWith(
+                              color: ep?.item != null || textDeals.isNotEmpty ? cs.primary : cs.onSurfaceVariant),
+                        ),
                       ),
                     if (i.note.isNotEmpty)
                       Text(i.note,
@@ -731,8 +746,6 @@ class _ListScreenState extends State<ListScreen> {
                       ),
                   ]),
                 ),
-                if (!i.done && i.kg == null && (ep?.item != null || textDeals.isNotEmpty))
-                  _DealPill(text: ep?.item != null ? '−${pctText(ep!.item!.pct)}' : 'מבצע'),
                 if (!i.done) _qty(i),
               ]),
             ),
@@ -779,7 +792,9 @@ class _ListScreenState extends State<ListScreen> {
       child: Container(
         margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(
+            color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(16)),
         child: Row(children: [
           Icon(Icons.content_cut_rounded, size: 18, color: cs.primary),
           const SizedBox(width: 10),
@@ -840,7 +855,9 @@ class _ListScreenState extends State<ListScreen> {
     return Container(
       margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(
+            color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(16)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Icon(Icons.lock_outline_rounded, size: 18, color: cs.onSurfaceVariant),
@@ -1011,7 +1028,7 @@ class _ListScreenState extends State<ListScreen> {
 
   Widget _qty(ListItem i) => _weighted(i) ? _kgStepper(i) : Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
           padding: EdgeInsets.zero,
           tooltip: i.qty <= 1 ? 'מחק' : 'פחות',
           icon: Icon(i.qty <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
@@ -1023,7 +1040,7 @@ class _ListScreenState extends State<ListScreen> {
         ),
         Text('${i.qty}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         IconButton(
-          constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+          constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
           padding: EdgeInsets.zero,
           tooltip: 'עוד אחד',
           icon: const Icon(Icons.add_rounded, size: 20),
@@ -1235,8 +1252,8 @@ class _DealPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Container(
-      margin: const EdgeInsetsDirectional.only(start: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      margin: const EdgeInsetsDirectional.only(end: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
       child: Text(text,
           textDirection: TextDirection.ltr,
