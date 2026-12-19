@@ -299,6 +299,7 @@ class _ListScreenState extends State<ListScreen> {
     Navigator.of(context).push(FluidRoute(
       builder: (_) => StoreModeScreen(
         department: _dept,
+        lookup: (code) => _catalog?.scanned(code),
         cost: (i) {
           // the cart total counts deal groups among what is already in the cart
           final p = _priceOf(i);
