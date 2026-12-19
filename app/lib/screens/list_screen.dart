@@ -265,8 +265,9 @@ class _ListScreenState extends State<ListScreen> {
     }
     // the estimate misses free-text and pasted items, so ask what the till said (one tap to skip)
     final ask = await askPaid(context, estimate: total, unpriced: unpriced, finishing: true);
-    if (!mounted) return;
-    final paid = ask?.paid;
+    // closed without a button (back, or a notification tap that pops to the first route): cancel, the cart stays
+    if (ask == null || !mounted) return;
+    final paid = ask.paid;
     final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
     final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
     final savedBefore = Budget.instance.savedTotal;

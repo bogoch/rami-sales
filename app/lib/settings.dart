@@ -40,6 +40,9 @@ const defaultMyStores = [
   MyStore('22', 'כנפי נשרים'),
 ];
 
+/// One-time "applied a default" flags; a restore of a backup without one makes the default apply again.
+const oneTimeDefaultFlags = ['insuranceDefaultApplied', 'newMemberDefaultApplied'];
+
 class Settings extends ChangeNotifier {
   late SharedPreferences _p;
 

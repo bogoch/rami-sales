@@ -197,6 +197,12 @@ Future<String> exportBackup() async {
 /// Writes [values] over the stored preferences and reloads the in-memory state.
 Future<void> restoreBackup(Map<String, Object> values, Settings settings) async {
   final p = await SharedPreferences.getInstance();
+  // A backup from before a one-time default (e.g. hidden newMember coupons) has no flag for it: clear this
+  // phone's flag so Settings.load applies the default again on top of the restored hiddenTags.
+  // A backup that has the flag keeps the user's choice, since its value is written below.
+  for (final k in oneTimeDefaultFlags) {
+    if (!values.containsKey(k)) await p.remove(k);
+  }
   for (final e in values.entries) {
     final v = e.value;
     if (v is bool) {
