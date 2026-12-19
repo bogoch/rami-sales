@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../backup.dart';
+import '../club_card.dart';
 
 import '../data.dart';
 import '../models.dart';
@@ -44,6 +45,18 @@ class SettingsScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(FluidRoute(
                   builder: (_) => StorePicker(settings: s, api: api),
                 )),
+              ),
+              ListTile(
+                leading: const Icon(Icons.credit_card_rounded),
+                title: const Text('מספר מועדון'),
+                subtitle: s.clubNumber.isEmpty
+                    ? const Text('לא חובה. יופיע במצב סופר, כדי שלא תחפשו בקופה')
+                    : Text(groupDigits(s.clubNumber),
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()])),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => _editClubNumber(context, s),
               ),
               const Divider(),
               _Section('מה נחשב "מבצע טוב"'),
@@ -175,6 +188,13 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _editClubNumber(BuildContext context, Settings s) async {
+    final v = await showDialog<String>(context: context, builder: (_) => _ClubNumberDialog(initial: s.clubNumber));
+    if (v == null) return;
+    Haptics.commit();
+    s.setClubNumber(v);
+  }
+
   Future<void> _copyBackup(BuildContext context) async {
     final text = await exportBackup();
     await Clipboard.setData(ClipboardData(text: text));
@@ -222,6 +242,56 @@ class _Section extends StatelessWidget {
                 .titleSmall
                 ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant, fontWeight: FontWeight.w600)),
       );
+}
+
+/// Digits-only box for the club number. Returns the new value ('' to remove) or null on cancel.
+class _ClubNumberDialog extends StatefulWidget {
+  final String initial;
+  const _ClubNumberDialog({required this.initial});
+
+  @override
+  State<_ClubNumberDialog> createState() => _ClubNumberDialogState();
+}
+
+class _ClubNumberDialogState extends State<_ClubNumberDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('מספר מועדון'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          controller: _ctrl,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(20)],
+          textDirection: TextDirection.ltr,
+          style: const TextStyle(fontSize: 22, letterSpacing: 1, fontFeatures: [FontFeature.tabularFigures()]),
+          decoration: const InputDecoration(
+            hintText: 'טלפון או מספר כרטיס',
+            hintTextDirection: TextDirection.rtl,
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        const SizedBox(height: 8),
+        Text('נשמר רק בטלפון הזה (ובגיבוי).', style: Theme.of(context).textTheme.bodySmall),
+      ]),
+      actions: [
+        if (widget.initial.isNotEmpty)
+          TextButton(onPressed: () => Navigator.pop(context, ''), child: const Text('מחק')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('ביטול')),
+        FilledButton(onPressed: () => Navigator.pop(context, _ctrl.text), child: const Text('שמור')),
+      ],
+    );
+  }
 }
 
 /// Paste box for a backup. Returns the decoded values when the user confirms.

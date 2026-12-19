@@ -55,6 +55,9 @@ class Settings extends ChangeNotifier {
   Set<String> hiddenDeals = {};
   SortBy sort = SortBy.pct;
 
+  /// Rami Levy club number (digits), shown big in store mode for the till. Empty when not set.
+  String clubNumber = '';
+
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     storeId = loadOr('storeId', null, () => _p.getString('storeId')) ?? storeId;
@@ -83,6 +86,7 @@ class Settings extends ChangeNotifier {
     }
     hiddenCats = (loadOr('hiddenCats', null, () => _p.getStringList('hiddenCats')) ?? []).toSet();
     hiddenDeals = (loadOr('hiddenDeals', null, () => _p.getStringList('hiddenDeals')) ?? []).toSet();
+    clubNumber = loadOr('clubNumber', null, () => _p.getString('clubNumber')) ?? '';
     sort = SortBy.values[(loadOr('sort', null, () => _p.getInt('sort')) ?? 0).clamp(0, SortBy.values.length - 1)];
   }
 
@@ -106,6 +110,13 @@ class Settings extends ChangeNotifier {
     storeName = name;
     if (!myStores.any((m) => m.id == id)) myStores.add(MyStore(id, name));
     _save();
+  }
+
+  /// Saves the club number, keeping only digits; empty removes it.
+  void setClubNumber(String value) {
+    clubNumber = value.replaceAll(RegExp(r'[^0-9]'), '');
+    clubNumber.isEmpty ? _p.remove('clubNumber') : _p.setString('clubNumber', clubNumber);
+    notifyListeners();
   }
 
   bool isMine(String id) => myStores.any((m) => m.id == id);

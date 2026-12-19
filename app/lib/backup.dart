@@ -39,6 +39,8 @@ final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
   'storeId': (_Kind.text, null),
   'storeName': (_Kind.text, null),
   'memberName': (_Kind.text, null),
+  // Personal like memberName, but not a secret: it's said aloud at every till. Kept so a reinstall doesn't lose it.
+  'clubNumber': (_Kind.text, _checkDigits),
   'myStoreIds': (_Kind.textList, null),
   'myStoreNames': (_Kind.textList, null),
   'hiddenTags': (_Kind.textList, null),
@@ -67,6 +69,10 @@ void Function(String) _jsonList(Object Function(Map<String, dynamic>) parse) => 
         parse(e as Map<String, dynamic>);
       }
     };
+
+void _checkDigits(String raw) {
+  if (!RegExp(r'^[0-9]*$').hasMatch(raw)) throw const FormatException('digits only');
+}
 
 void _checkBoughtCounts(String raw) {
   for (final v in (jsonDecode(raw) as Map<String, dynamic>).values) {

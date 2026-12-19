@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
+import '../club_card.dart';
 import '../logic.dart';
 import '../shopping.dart';
 import '../ui.dart';
@@ -91,7 +93,15 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     super.initState();
     WakelockPlus.enable().catchError((_) {});
     sl.addListener(_changed);
+    // set in settings; read straight from storage so this screen needs nothing new from the list
+    SharedPreferences.getInstance().then((p) {
+      final n = p.getString('clubNumber') ?? '';
+      if (mounted && n.isNotEmpty) setState(() => _club = n);
+    }).catchError((_) {});
   }
+
+  /// Club number from settings, for the till; null when not set.
+  String? _club;
 
   @override
   void dispose() {
@@ -287,6 +297,15 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                     color: cs.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()])),
         ]),
         actions: [
+          if (_club != null)
+            IconButton(
+              icon: const Icon(Icons.credit_card_rounded),
+              tooltip: 'כרטיס מועדון',
+              onPressed: () {
+                Haptics.select();
+                showClubCardSheet(context, _club!);
+              },
+            ),
           if (done > 0 && widget.onFinish != null)
             TextButton(onPressed: _finish, child: const Text('סיימתי')),
           const SizedBox(width: 4),
@@ -455,6 +474,78 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           ),
         ),
       ),
+      ),
+    );
+  }
+}
+
+/// Bottom sheet for the till: the club number big, and as a barcode on a white card.
+Future<void> showClubCardSheet(BuildContext context, String number) => showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (ctx) => _ClubCardSheet(number: number),
+    );
+
+class _ClubCardSheet extends StatelessWidget {
+  final String number;
+  const _ClubCardSheet({required this.number});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final modules = code128BWidths(number).fold<int>(0, (a, b) => a + b);
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('כרטיס מועדון', style: tt.titleLarge),
+          const SizedBox(height: 4),
+          Text('להקריא או להראות בקופה', style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 20),
+          Semantics(
+            label: 'מספר מועדון ${number.split('').join(' ')}',
+            excludeSemantics: true,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                groupDigits(number),
+                textDirection: TextDirection.ltr,
+                style: TextStyle(
+                  fontSize: 40,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.5,
+                  color: cs.onSurface,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          // scanners read dark bars on light; keep the card white in dark mode too
+          ExcludeSemantics(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: cs.brightness == Brightness.light ? Border.all(color: cs.outlineVariant) : null,
+              ),
+              child: LayoutBuilder(builder: (context, c) {
+                // at most 3 logical px per module, so short numbers don't become a wall of thick bars
+                final w = (modules * 3.0).clamp(0.0, c.maxWidth);
+                return Center(
+                  child: SizedBox(
+                    width: w,
+                    height: 96,
+                    child: CustomPaint(painter: Code128Painter(number)),
+                  ),
+                );
+              }),
+            ),
+          ),
+        ]),
       ),
     );
   }
