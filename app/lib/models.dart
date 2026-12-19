@@ -92,6 +92,8 @@ class Store {
   final double? lon;
   final bool hasData;
   final int deals;
+  final DateTime? updated; // when this store's data was built
+  final bool fixed; // refreshed every 3 hours (otherwise nightly)
 
   Store.fromJson(Map<String, dynamic> j)
       : id = j['id'] as String,
@@ -101,7 +103,9 @@ class Store {
         lat = _dn(j['lat']),
         lon = _dn(j['lon']),
         hasData = j['hasData'] == true,
-        deals = (j['deals'] as num?)?.toInt() ?? 0;
+        deals = (j['deals'] as num?)?.toInt() ?? 0,
+        updated = DateTime.tryParse((j['updated'] ?? '') as String),
+        fixed = j['fixed'] == true;
 }
 
 class ProductCategory {

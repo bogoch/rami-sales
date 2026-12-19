@@ -21,11 +21,29 @@ const hideableTags = {
   'limit': 'מוגבל בכמות',
 };
 
+/// A store the user keeps in "my stores" (id + display name).
+class MyStore {
+  final String id;
+  final String name;
+  const MyStore(this.id, this.name);
+}
+
+/// Seed for "my stores" on first run: the stores the pipeline refreshes every 3 hours.
+const defaultMyStores = [
+  MyStore('23', 'גוש עציון'),
+  MyStore('12', 'ביתר עלית'),
+  MyStore('1', 'תלפיות'),
+  MyStore('22', 'כנפי נשרים'),
+];
+
 class Settings extends ChangeNotifier {
   late SharedPreferences _p;
 
   String storeId = '23';
   String storeName = 'גוש עציון';
+
+  /// The user's stores, in their order. [storeId] (the store shown now) is always one of them.
+  List<MyStore> myStores = [...defaultMyStores];
   double minPct = 30;
   double minSave = 3;
   Set<String> hiddenTags = {};
@@ -37,6 +55,12 @@ class Settings extends ChangeNotifier {
     _p = await SharedPreferences.getInstance();
     storeId = _p.getString('storeId') ?? storeId;
     storeName = _p.getString('storeName') ?? storeName;
+    final ids = _p.getStringList('myStoreIds');
+    final names = _p.getStringList('myStoreNames');
+    if (ids != null && names != null && ids.length == names.length && ids.isNotEmpty) {
+      myStores = [for (var i = 0; i < ids.length; i++) MyStore(ids[i], names[i])];
+    }
+    if (!myStores.any((m) => m.id == storeId)) myStores.insert(0, MyStore(storeId, storeName));
     minPct = _p.getDouble('minPct') ?? minPct;
     minSave = _p.getDouble('minSave') ?? minSave;
     hiddenTags = (_p.getStringList('hiddenTags') ?? []).toSet();
@@ -48,6 +72,8 @@ class Settings extends ChangeNotifier {
   void _save() {
     _p.setString('storeId', storeId);
     _p.setString('storeName', storeName);
+    _p.setStringList('myStoreIds', [for (final m in myStores) m.id]);
+    _p.setStringList('myStoreNames', [for (final m in myStores) m.name]);
     _p.setDouble('minPct', minPct);
     _p.setDouble('minSave', minSave);
     _p.setStringList('hiddenTags', hiddenTags.toList());
@@ -57,9 +83,30 @@ class Settings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Show this store now (and keep it in "my stores").
   void setStore(String id, String name) {
     storeId = id;
     storeName = name;
+    if (!myStores.any((m) => m.id == id)) myStores.add(MyStore(id, name));
+    _save();
+  }
+
+  bool isMine(String id) => myStores.any((m) => m.id == id);
+
+  void addMyStore(String id, String name) {
+    if (isMine(id)) return;
+    myStores.add(MyStore(id, name));
+    _save();
+  }
+
+  /// Remove a store from "my stores". The last store can't be removed; removing the current one switches to the first.
+  void removeMyStore(String id) {
+    if (myStores.length <= 1) return;
+    myStores.removeWhere((m) => m.id == id);
+    if (id == storeId) {
+      storeId = myStores.first.id;
+      storeName = myStores.first.name;
+    }
     _save();
   }
 

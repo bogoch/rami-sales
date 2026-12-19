@@ -1,0 +1,300 @@
+import 'package:flutter/material.dart';
+
+import '../catalog.dart';
+import '../category_style.dart';
+import '../data.dart';
+import '../logic.dart';
+import '../models.dart';
+import '../product_image.dart';
+import '../settings.dart';
+import '../shopping.dart';
+import '../ui.dart';
+import '../watch.dart';
+import 'deal_card.dart';
+
+/// Every product in the store with its full price (from the PriceFull transparency file), not only deals.
+class PricesScreen extends StatefulWidget {
+  final Settings settings;
+  final Api api;
+  final DealsFile? file;
+  const PricesScreen({super.key, required this.settings, required this.api, required this.file});
+
+  @override
+  State<PricesScreen> createState() => _PricesScreenState();
+}
+
+class _PricesScreenState extends State<PricesScreen> {
+  Catalog? _catalog;
+  String? _error;
+  String _q = '';
+  bool _promoOnly = false;
+  late final Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final c = await widget.api.catalog(widget.settings.storeId);
+      if (mounted) setState(() => _catalog = c);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'לא הצלחתי לטעון את המחירים. בדוק את החיבור ונסה שוב.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final cat = _catalog;
+    final hits = cat == null || _q.length < 2 ? const <Product>[] : cat.search(_q, limit: 80, onPromoOnly: _promoOnly);
+    return Scaffold(
+      appBar: AppBar(title: Text('מחירים · ${widget.settings.storeName}')),
+      body: Column(children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: TextField(
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'שם מוצר, חברה או ברקוד',
+            ),
+            onChanged: (v) => setState(() => _q = v.trim()),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(children: [
+            FilterChip(
+              label: const Text('רק במבצע'),
+              selected: _promoOnly,
+              onSelected: (v) {
+                Haptics.select();
+                setState(() => _promoOnly = v);
+              },
+            ),
+            const Spacer(),
+            if (cat != null)
+              Text('${cat.products.length} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+          ]),
+        ),
+        Expanded(
+          child: cat == null
+              ? Center(
+                  child: _error == null
+                      ? const CircularProgressIndicator()
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)),
+                          FilledButton.tonal(onPressed: _load, child: const Text('נסה שוב')),
+                        ]),
+                )
+              : _q.length < 2
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          'חפש כל מוצר בסניף וראה את המחיר הרגיל, המחיר במבצע ומחיר לק״ג או לליטר.',
+                          textAlign: TextAlign.center,
+                          style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
+                    )
+                  : hits.isEmpty
+                      ? Center(child: Text('לא נמצאו מוצרים', style: tt.bodyMedium))
+                      : ListView.builder(
+                          physics: kScrollPhysics,
+                          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                          itemCount: hits.length,
+                          itemBuilder: (_, i) => _row(hits[i]),
+                        ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _row(Product p) {
+    final cs = Theme.of(context).colorScheme;
+    final ep = effectivePrice(p, _dealsById);
+    final c = p.cats.isEmpty ? null : p.cats.first;
+    final ul = unitLabel(p.unit);
+    return ListTile(
+      leading: ProductImage(
+        code: p.code,
+        size: 44,
+        fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
+      ),
+      title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text([
+        if (p.manuf.isNotEmpty) p.manuf,
+        if (p.perUnit != null && ul != null) '₪${money(p.perUnit!)} $ul',
+      ].join(' · ')),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text('₪${money(ep.price)}',
+              style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
+          if (ep.item != null)
+            Text('₪${money(p.price)}',
+                style: TextStyle(
+                  fontSize: 12,
+                  decoration: TextDecoration.lineThrough,
+                  color: cs.onSurfaceVariant,
+                )),
+        ],
+      ),
+      onTap: () => _sheet(p),
+    );
+  }
+
+  void _sheet(Product p) {
+    Haptics.select();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ProductSheet(product: p, settings: widget.settings, api: widget.api, dealsById: _dealsById),
+    );
+  }
+}
+
+class _ProductSheet extends StatefulWidget {
+  final Product product;
+  final Settings settings;
+  final Api api;
+  final Map<String, Deal> dealsById;
+  const _ProductSheet({required this.product, required this.settings, required this.api, required this.dealsById});
+
+  @override
+  State<_ProductSheet> createState() => _ProductSheetState();
+}
+
+class _ProductSheetState extends State<_ProductSheet> {
+  /// Regular price of this product in the user's other stores (null = not sold there / failed to load).
+  late final Future<Map<String, double?>> _others = _loadOthers();
+
+  Product get p => widget.product;
+
+  Future<Map<String, double?>> _loadOthers() async {
+    final s = widget.settings;
+    final out = <String, double?>{};
+    await Future.wait([
+      for (final m in s.myStores.where((m) => m.id != s.storeId))
+        widget.api.catalog(m.id).then((c) => out[m.id] = c.byCode[p.code]?.price).catchError((_) => out[m.id] = null),
+    ]);
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final s = widget.settings;
+    final ep = effectivePrice(p, widget.dealsById);
+    final ul = unitLabel(p.unit);
+    final c = p.cats.isEmpty ? null : p.cats.first;
+    return SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            ProductImage(
+              code: p.code,
+              size: 72,
+              large: true,
+              fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 72),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(p.name, style: tt.titleMedium),
+                if (p.manuf.isNotEmpty) Text(p.manuf, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                Text('ברקוד ${p.code}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ]),
+            ),
+          ]),
+          const SizedBox(height: 16),
+          _line('מחיר רגיל', '₪${money(p.price)}'),
+          if (ep.item != null) _line('במבצע', '₪${money(ep.price)} ליחידה', color: cs.primary),
+          if (p.perUnit != null && ul != null) _line('מחיר ליחידת מידה', '₪${money(p.perUnit!)} $ul'),
+          if (p.min30 != null) _line('הכי זול ב־30 יום', '₪${money(p.min30!)}'),
+          if (ep.deal != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: TextButton.icon(
+                icon: const Icon(Icons.local_offer_outlined),
+                label: Text(ep.deal!.desc, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onPressed: () => showDealSheet(context, ep.deal!, s.storeName),
+              ),
+            ),
+          if (s.myStores.length > 1) ...[
+            const SizedBox(height: 12),
+            Text('בסניפים שלך (מחיר רגיל)', style: tt.titleSmall),
+            FutureBuilder<Map<String, double?>>(
+              future: _others,
+              builder: (_, snap) {
+                if (!snap.hasData) {
+                  return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
+                }
+                final rows = [
+                  (s.storeName, p.price as double?),
+                  for (final m in s.myStores.where((m) => m.id != s.storeId)) (m.name, snap.data![m.id]),
+                ];
+                final cheapest = rows.map((r) => r.$2).whereType<double>().fold<double?>(null, (a, b) => a == null || b < a ? b : a);
+                return Column(children: [
+                  for (final r in rows)
+                    _line(r.$1, r.$2 == null ? 'לא נמכר / אין נתונים' : '₪${money(r.$2!)}',
+                        color: r.$2 != null && r.$2 == cheapest && rows.length > 1 ? Colors.green.shade700 : null),
+                ]);
+              },
+            ),
+          ],
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                icon: const Icon(Icons.add_shopping_cart),
+                label: const Text('לרשימת הקניות'),
+                onPressed: () {
+                  Haptics.commit();
+                  final messenger = ScaffoldMessenger.of(context);
+                  ShoppingList.instance.addItem(p.name, code: p.code);
+                  Navigator.of(context).pop();
+                  messenger.showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            ListenableBuilder(
+              listenable: Watchlist.instance,
+              builder: (_, __) {
+                final on = Watchlist.instance.has('product', p.code);
+                return IconButton.filledTonal(
+                  icon: Icon(on ? Icons.star_rounded : Icons.star_outline_rounded),
+                  tooltip: on ? 'הפסק מעקב' : 'עקוב אחרי מבצעים על המוצר',
+                  onPressed: () {
+                    Haptics.select();
+                    Watchlist.instance.toggle(WatchItem('product', p.code, p.name));
+                  },
+                );
+              },
+            ),
+          ]),
+        ]),
+      ),
+    );
+  }
+
+  Widget _line(String label, String value, {Color? color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(children: [
+          Expanded(child: Text(label)),
+          Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+        ]),
+      );
+}
