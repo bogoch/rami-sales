@@ -448,6 +448,9 @@ class _CopyButtonState extends State<_CopyButton> {
 String? _bestSeen(Deal d) {
   final store = shownDealsStore;
   if (d.isComplex || store == null) return null;
+  // the memory skips deals with hidden tags (perks, coupons the user hid): comparing one with it would mislead
+  final hidden = shownDealsSettings?.hiddenTags ?? const {'coupon', 'insurance', 'newMember'};
+  if (d.tags.any(hidden.contains)) return null;
   for (final it in d.items) {
     if (it.complex) continue;
     final perKg = it.unit == 'kg' && it.regPU == it.regular; // weighed: the prices are per kg

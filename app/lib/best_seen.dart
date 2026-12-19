@@ -16,15 +16,18 @@ class BestSeen {
   final DateTime day; // the latest day it was at [price]
   final DateTime since; // the first day this product was seen at all
   final DateTime last; // the latest day it was seen at any price (the cap drops the oldest)
-  const BestSeen(this.price, this.day, this.since, this.last);
+  final double high; // the highest price seen: a "best since" claim means nothing if the price never moved
+  const BestSeen(this.price, this.day, this.since, this.last, [double? high]) : high = high ?? price;
 
-  Map<String, dynamic> toJson() => {'p': price, 'd': _ymd(day), 's': _ymd(since), 'l': _ymd(last)};
+  Map<String, dynamic> toJson() => {'p': price, 'd': _ymd(day), 's': _ymd(since), 'l': _ymd(last), 'h': high};
 
   factory BestSeen.fromJson(Map<String, dynamic> j) {
     final p = (j['p'] as num).toDouble();
     if (!(p > 0)) throw const FormatException('bad price');
     DateTime day(String k) => DateTime.parse(j[k] as String);
-    return BestSeen(p, day('d'), day('s'), day('l'));
+    final h = (j['h'] as num?)?.toDouble(); // older entries have none: counted as never moved
+    if (h != null && !(h > 0)) throw const FormatException('bad high');
+    return BestSeen(p, day('d'), day('s'), day('l'), h == null || h < p ? p : h);
   }
 }
 
@@ -54,15 +57,17 @@ Map<String, BestSeen> updateBestSeen(
     if (!(price > 0)) return;
     final b = out[code];
     if (b == null) {
-      out[code] = BestSeen(price, d, d, d);
-    } else if (d.isBefore(b.last)) {
-      return; // an older saved file: memory only moves forward
-    } else if (price < b.price - 0.005) {
-      out[code] = BestSeen(price, d, b.since, d);
+      out[code] = BestSeen(price, d, d, d, price);
+      return;
+    }
+    if (d.isBefore(b.last)) return; // an older saved file: memory only moves forward
+    final high = price > b.high ? price : b.high;
+    if (price < b.price - 0.005) {
+      out[code] = BestSeen(price, d, b.since, d, high);
     } else if (price < b.price + 0.005) {
-      out[code] = BestSeen(b.price, d, b.since, d);
+      out[code] = BestSeen(b.price, d, b.since, d, high);
     } else {
-      out[code] = BestSeen(b.price, b.day, b.since, d);
+      out[code] = BestSeen(b.price, b.day, b.since, d, high);
     }
   });
   if (out.length > cap) {
@@ -93,7 +98,8 @@ Map<String, double> dealPricesFor(Set<String> codes, Map<String, Deal> dealsById
 }
 
 /// The quiet grey line for a product priced [current] today, or null when there's nothing honest to say.
-/// Dearer than the best: when and how cheap it was. As cheap as the best: only after [bestSeenMinDays] of memory.
+/// Dearer than the best: when and how cheap it was. As cheap as the best: only after [bestSeenMinDays] of memory,
+/// and only when it was seen dearer (a price that never moved has no "best").
 /// Prices of weighed products ([perKg]) are per kg, like the catalog's.
 String? bestSeenText(BestSeen? b, double current, DateTime today, {bool perKg = false}) {
   if (b == null || !(current > 0)) return null;
@@ -105,6 +111,7 @@ String? bestSeenText(BestSeen? b, double current, DateTime today, {bool perKg = 
     return 'הכי זול שראינו: ₪${_m(b.price)}$kg ב־${dm(b.day)}';
   }
   if (t.difference(b.since).inDays < bestSeenMinDays) return null;
+  if (!(b.high > current + 0.005)) return null; // the price never moved: "best" says nothing
   return 'המחיר הכי טוב שראינו מאז ${dm(b.since)}';
 }
 
@@ -155,26 +162,44 @@ String? bestSeenLine(String store, String code, double current, {bool perKg = fa
 }
 
 /// The codes worth remembering: products the family has bought (with a barcode) and watched products.
-Set<String> bestSeenCodes(SharedPreferences prefs) {
-  final out = <String>{};
-  try {
-    final b = prefs.getString('boughtCounts');
-    if (b != null) {
-      for (final v in (jsonDecode(b) as Map<String, dynamic>).values) {
-        final code = (v as Map<String, dynamic>)['code'];
-        if (code is String && code.isNotEmpty) out.add(code);
-      }
-    }
-  } catch (_) {}
+/// Watched first, then the most bought, at most [limit] (the memory's cap, so it doesn't churn).
+Set<String> bestSeenCodes(SharedPreferences prefs, {int limit = bestSeenCap}) {
+  final watched = <String>[];
   try {
     final w = prefs.getString('watchlist');
     if (w != null) {
       for (final v in jsonDecode(w) as List) {
         final m = v as Map<String, dynamic>;
-        if (m['type'] == 'product' && m['value'] is String) out.add(m['value'] as String);
+        if (m['type'] == 'product' && m['value'] is String) watched.add(m['value'] as String);
       }
     }
   } catch (_) {}
+  final bought = <({String code, int n})>[];
+  try {
+    final b = prefs.getString('boughtCounts');
+    if (b != null) {
+      for (final v in (jsonDecode(b) as Map<String, dynamic>).values) {
+        final m = v as Map<String, dynamic>;
+        final code = m['code'];
+        if (code is String && code.isNotEmpty) bought.add((code: code, n: (m['n'] as num?)?.toInt() ?? 0));
+      }
+    }
+  } catch (_) {}
+  return pickBestSeenCodes(watched, bought, limit: limit);
+}
+
+@visibleForTesting
+Set<String> pickBestSeenCodes(List<String> watched, List<({String code, int n})> bought, {int limit = bestSeenCap}) {
+  final out = <String>{};
+  for (final c in watched) {
+    if (out.length >= limit) return out;
+    out.add(c);
+  }
+  final sorted = [...bought]..sort((a, b) => b.n.compareTo(a.n));
+  for (final e in sorted) {
+    if (out.length >= limit) break;
+    out.add(e.code);
+  }
   return out;
 }
 
@@ -193,11 +218,16 @@ Future<void> recordBestSeen(
 /// The store of the deals file on screen, for sheets that show a deal without knowing the store.
 String? shownDealsStore;
 
+/// The settings of the deals on screen, so the deal sheet skips deals with tags the user hid.
+Settings? shownDealsSettings;
+
 /// After the deals file loads: remember today's deal prices of the products this family buys or follows.
 Future<void> recordBestSeenFromDeals(DealsFile file, Settings s) async {
   shownDealsStore = file.store;
+  shownDealsSettings = s;
   try {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.reload(); // the background check may have written since this isolate read the prefs
     final dealsById = liveDealsById(file.deals);
     await recordBestSeen(
         prefs, file.store, dealPricesFor(bestSeenCodes(prefs), dealsById, skipTags: s.hiddenTags), file.generated);
@@ -209,6 +239,7 @@ Future<void> recordBestSeenFromDeals(DealsFile file, Settings s) async {
 /// Loads the stored memory into [bestSeenMemory] (startup, after a restore).
 Future<void> loadBestSeen() async {
   final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
   bestSeenMemory.value = decodeBestSeen(prefs.getString(bestSeenKey));
 }
 

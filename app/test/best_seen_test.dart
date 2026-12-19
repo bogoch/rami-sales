@@ -83,7 +83,7 @@ void main() {
   });
 
   group('text', () {
-    final best = BestSeen(24.9, d2, d1, d3);
+    final best = BestSeen(24.9, d2, d1, d3, 29.9);
 
     test('dearer than the best: says when it was cheaper', () {
       expect(bestSeenText(best, 29.9, d3), 'הכי זול שראינו: ₪24.90 ב־5.11');
@@ -96,12 +96,28 @@ void main() {
     });
 
     test('a few days of memory make no record claims', () {
-      final young = BestSeen(9.9, DateTime(2026, 12, 10), DateTime(2026, 12, 10), d3);
+      final young = BestSeen(9.9, DateTime(2026, 12, 10), DateTime(2026, 12, 10), d3, 12.9);
       expect(bestSeenText(young, 9.9, d3), isNull);
       expect(bestSeenText(young, 9.9, DateTime(2026, 12, 23)), isNull); // 13 days
       expect(bestSeenText(young, 9.9, DateTime(2026, 12, 24)), isNotNull); // 14 days
       // but a dearer price can still say when it was cheaper
       expect(bestSeenText(young, 12.9, d3), 'הכי זול שראינו: ₪9.90 ב־10.12');
+    });
+
+    test('a price that never moved makes no record claim, however long the memory', () {
+      var m = updateBestSeen({}, {'1': 6.6}, d1);
+      m = updateBestSeen(m, {'1': 6.6}, d2);
+      expect(m['1']!.high, 6.6);
+      expect(bestSeenText(m['1'], 6.6, d3), isNull);
+      // once it was seen dearer, the same price is a real "best since"
+      m = updateBestSeen(m, {'1': 7.2}, DateTime(2026, 12, 1));
+      expect(m['1']!.high, 7.2);
+      expect(bestSeenText(m['1'], 6.6, d3), 'המחיר הכי טוב שראינו מאז 1.10');
+    });
+
+    test('an entry stored without a high price counts as never moved', () {
+      final b = BestSeen.fromJson({'p': 6.6, 'd': '2026-10-01', 's': '2026-10-01', 'l': '2026-12-18'});
+      expect(bestSeenText(b, 6.6, d3), isNull);
     });
 
     test('cheaper only earlier today: nothing to say yet', () {
@@ -111,6 +127,11 @@ void main() {
     test('no memory: nothing', () {
       expect(bestSeenText(null, 10, d3), isNull);
     });
+  });
+
+  test('codes to remember: watched first, then the most bought, up to the cap', () {
+    final picked = pickBestSeenCodes(['w'], [(code: 'rare', n: 1), (code: 'often', n: 9), (code: 'mid', n: 4)], limit: 3);
+    expect(picked, {'w', 'often', 'mid'});
   });
 
   group('storage and backup', () {
