@@ -585,6 +585,8 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
+  static const _emptyActionSize = Size(200, 44);
+
   Widget _empty(TextTheme tt, ColorScheme cs) => Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
@@ -599,14 +601,17 @@ class _ListScreenState extends State<ListScreen> {
               style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
             const SizedBox(height: 20),
-            // the fastest ways to fill an empty list, right where the eye is
+            // the fastest ways to fill an empty list, right where the eye is; one width, so stacked on a
+            // phone they read as a pair, side by side when there is room
             Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
               FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(minimumSize: _emptyActionSize),
                 icon: const Icon(Icons.content_paste_rounded, size: 18),
                 label: const Text('הדבקה מוואטסאפ'),
                 onPressed: _pasteList,
               ),
               OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: _emptyActionSize),
                 icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
                 label: const Text('סריקת ברקוד'),
                 onPressed: _scan,
