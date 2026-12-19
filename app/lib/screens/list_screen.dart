@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../alternatives.dart';
 import '../catalog.dart';
@@ -15,6 +16,7 @@ import 'compare_sheet.dart';
 import 'deal_card.dart';
 import 'prices_screen.dart';
 import 'scan_screen.dart';
+import 'store_mode_screen.dart';
 import '../voice.dart';
 
 /// Shared shopping list with catalog search, promo marks and an estimated total.
@@ -187,6 +189,42 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
+  void _storeMode() {
+    Haptics.select();
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => StoreModeScreen(
+        department: _dept,
+        onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
+        priceText: (i) {
+          final p = _priceOf(i);
+          if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
+          return '₪${money(p.price * i.qty)}${p.item != null ? ' · במבצע' : ''}';
+        },
+      ),
+    ));
+  }
+
+  /// The open list as WhatsApp text, in store order, with prices where known.
+  void _shareText(List<ListItem> open) {
+    Haptics.commit();
+    final items = [...open]..sort((a, b) => departmentRank(_dept(a)).compareTo(departmentRank(_dept(b))));
+    final b = StringBuffer('רשימת קניות · רמי לוי ${widget.settings.storeName}\n');
+    var total = 0.0;
+    String? dept;
+    for (final i in items) {
+      if (_catalog != null && _dept(i) != dept) {
+        dept = _dept(i);
+        b.write('\n*$dept*\n');
+      }
+      final p = _priceOf(i);
+      if (p != null) total += p.price * i.qty;
+      b.write('• ${i.name}${i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}\n');
+    }
+    if (total > 0) b.write('\nהערכה: ₪${money(total)}');
+    launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(b.toString().trim())}'),
+        mode: LaunchMode.externalApplication);
+  }
+
   Future<void> _scan() async {
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
@@ -266,6 +304,16 @@ class _ListScreenState extends State<ListScreen> {
                 Haptics.select();
                 sl.setByDepartment(!sl.byDepartment);
               },
+            ),
+          if (open.isNotEmpty)
+            PopupMenuButton<String>(
+              tooltip: 'עוד',
+              onSelected: (v) => v == 'store' ? _storeMode() : _shareText(open),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                    value: 'store', child: ListTile(leading: Icon(Icons.shopping_cart_checkout_rounded), title: Text('אני בסופר'))),
+                PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.send_rounded), title: Text('שלח בוואטסאפ'))),
+              ],
             ),
           if (sl.canShare)
             IconButton(

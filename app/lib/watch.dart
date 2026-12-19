@@ -92,7 +92,10 @@ class Watchlist extends ChangeNotifier {
   bool watched(Deal d) => items.any((w) => w.matches(d));
 
   List<Deal> matches(Iterable<Deal> deals, {Set<String> hiddenTags = const {}}) => deals
-      .where((d) => !d.tags.any(hiddenTags.contains) && items.any((w) => w.matches(d)))
+      .where((d) =>
+          !d.tags.any(hiddenTags.contains) &&
+          !(hiddenTags.contains('inflated') && d.inflated) &&
+          items.any((w) => w.matches(d)))
       .toList()
     ..sort((a, b) => b.pct.compareTo(a.pct));
 }

@@ -10,6 +10,7 @@ import 'data.dart';
 import 'history.dart';
 import 'home_widget.dart';
 import 'settings.dart';
+import 'shopping.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'watch.dart';
@@ -84,7 +85,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
   await prefs.reload();
   final wl = Watchlist();
   await wl.load();
-  if (wl.mode == NotifyMode.off || wl.items.isEmpty || _quietHours(now)) return;
+  if (wl.mode == NotifyMode.off || _quietHours(now)) return; // an empty watchlist still gets list alerts
 
   final storeId = prefs.getString('storeId') ?? '23';
   final hidden = (prefs.getStringList('hiddenTags') ?? []).toSet();
@@ -140,6 +141,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
       ending[d.id] = today;
     }
   }
+  await _listEndingSoon(prefs, file, hidden, now, ending, today);
   await prefs.setString('notifiedDeals', jsonEncode(notified));
   await prefs.setString('endingNotified', jsonEncode(ending));
 
@@ -149,6 +151,35 @@ Future<void> runWatchCheck({DateTime? now}) async {
   } catch (_) {
     // the catalog is big; a failed download just means no price-drop check this time
   }
+}
+
+/// "Ends tomorrow" for deals on products that are on the open shopping list (once per deal).
+Future<void> _listEndingSoon(SharedPreferences prefs, DealsFile file, Set<String> hidden, DateTime now,
+    Map<String, String> ending, String today) async {
+  final raw = prefs.getString('shoppingList');
+  if (raw == null) return;
+  final open = (jsonDecode(raw) as List)
+      .map((e) => ListItem.fromJson(e as Map<String, dynamic>))
+      .where((i) => !i.done && i.code != null)
+      .toList();
+  if (open.isEmpty) return;
+  final names = <String>[];
+  for (final d in file.deals) {
+    if (d.isComplex || d.tags.any(hidden.contains) || daysLeft(d, now) != 1) continue;
+    final key = 'list:${d.id}';
+    if (ending.containsKey(key)) continue;
+    final hit = open.where((i) => d.items.any((it) => it.code == i.code)).firstOrNull;
+    if (hit == null) continue;
+    names.add(hit.name);
+    ending[key] = today;
+  }
+  if (names.isEmpty) return;
+  await _notifs.show(
+    id: 4,
+    title: names.length == 1 ? 'המבצע על ${names.first} נגמר מחר' : '${names.length} מבצעים על דברים מהרשימה נגמרים מחר',
+    body: names.length == 1 ? 'הוא ברשימת הקניות שלך. כדאי לקנות היום או מחר.' : names.take(5).join('\n'),
+    notificationDetails: const NotificationDetails(android: _channel),
+  );
 }
 
 /// A watched product got at least this much cheaper (deal included) since the last check.

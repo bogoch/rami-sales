@@ -195,6 +195,7 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
               ].join(' · '),
               style: tt.bodySmall,
             ),
+            for (final n in dealNotes(deal)) _Note(n),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
@@ -284,6 +285,30 @@ class _ItemRow extends StatelessWidget {
           ]),
         );
       },
+    );
+  }
+}
+
+/// A short explanation box in the deal sheet (inflated deal, what "buy N" really costs).
+class _Note extends StatelessWidget {
+  final ({String title, String body, bool warn}) note;
+  const _Note(this.note);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bg = note.warn ? cs.errorContainer : cs.surfaceContainerHigh;
+    final fg = note.warn ? cs.onErrorContainer : cs.onSurface;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(note.title, style: TextStyle(color: fg, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 2),
+        Text(note.body, style: TextStyle(color: fg, fontSize: 13.5, height: 1.3)),
+      ]),
     );
   }
 }

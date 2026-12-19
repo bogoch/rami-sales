@@ -19,6 +19,7 @@ const hideableTags = {
   'insurance': 'הטבות ביטוח רמי לוי',
   'minBasket': 'מותנה בקנייה מינימלית',
   'limit': 'מוגבל בכמות',
+  'inflated': 'מבצעים מנופחים (המחיר הרגיל עלה לפני המבצע)',
 };
 
 /// A store the user keeps in "my stores" (id + display name).
