@@ -43,14 +43,22 @@ class Api {
       final body = utf8.decode(res.bodyBytes);
       final json = jsonDecode(body) as Map<String, dynamic>;
       if (cache != null) {
-        await cache.parent.create(recursive: true);
-        await cache.writeAsString(body);
+        // write aside and rename, so a kill mid-write (or the background task writing at the same time)
+        // never leaves a half file that breaks the offline fallback
+        try {
+          await cache.parent.create(recursive: true);
+          final tmp = File('${cache.path}.${DateTime.now().microsecondsSinceEpoch}.tmp');
+          await tmp.writeAsString(body, flush: true);
+          await tmp.rename(cache.path);
+        } catch (_) {}
       }
       return Loaded(json);
     } catch (e) {
       if (cache != null && await cache.exists()) {
-        final json = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
-        return Loaded(json, fromCache: true, error: e.toString());
+        try {
+          final json = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
+          return Loaded(json, fromCache: true, error: e.toString());
+        } catch (_) {}
       }
       rethrow;
     }
@@ -84,6 +92,9 @@ Catalog _parseCatalog(Map<String, dynamic> j) => Catalog.fromJson(j);
 /// read the same multi-megabyte file, so it is downloaded and parsed once instead of on every visit.
 final _catalogs = <String, ({DateTime at, Future<Catalog> catalog})>{};
 const _catalogTtl = Duration(minutes: 30);
+/// Stores whose cached catalog came from the offline copy: kept only briefly, so prices update once the signal is back.
+final _offlineCatalogs = <String>{};
+const _offlineTtl = Duration(minutes: 1);
 const _catalogMax = 3; // parsed catalogs are big; keep the current store and a couple of others
 
 /// Drops cached catalogs, e.g. when a newer deals file shows the pipeline published new data.
@@ -95,12 +106,14 @@ void invalidateCatalogs() {
 extension CatalogApi on Api {
   Future<Catalog> catalog(String storeId) {
     final now = DateTime.now();
-    _catalogs.removeWhere((_, v) => now.difference(v.at) >= _catalogTtl);
+    _catalogs.removeWhere((id, v) =>
+        now.difference(v.at) >= (_offlineCatalogs.contains(id) ? _offlineTtl : _catalogTtl));
     final hit = _catalogs.remove(storeId);
     if (hit != null) {
       _catalogs[storeId] = hit; // re-insert: the map's order doubles as least-recently-used
       return hit.catalog;
     }
+    _offlineCatalogs.remove(storeId);
     final f = _fetchCatalog(storeId);
     _catalogs[storeId] = (at: now, catalog: f);
     while (_catalogs.length > _catalogMax) {
@@ -121,6 +134,7 @@ extension CatalogApi on Api {
 
   Future<Catalog> _fetchCatalog(String storeId) async {
     final r = await _getJson('catalog/$storeId.json');
+    if (r.fromCache) _offlineCatalogs.add(storeId);
     return compute(_parseCatalog, r.data);
   }
 }

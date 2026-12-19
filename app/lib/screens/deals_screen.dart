@@ -34,6 +34,7 @@ class DealsScreen extends StatefulWidget {
 
 class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   DealsFile? _file;
+  DateTime? _loadedAt;
   List<ProductCategory> _cats = [];
   bool _loading = true;
   String? _error;
@@ -130,6 +131,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     // Android keeps the app alive in the background for days: look for a new version when it comes back.
     if (state == AppLifecycleState.resumed) {
       widget.updater.check();
+      // a file loaded days ago is still on screen: fetch the current one (the pipeline publishes every 3 hours)
+      final at = _loadedAt;
+      if (!_loading && at != null && DateTime.now().difference(at) >= const Duration(hours: 1)) _load();
       if (_tab == 2) ShoppingList.instance.startPolling();
     } else if (state == AppLifecycleState.paused) {
       ShoppingList.instance.stopPolling();
@@ -183,6 +187,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       if (_file != null && r.data.generated != _file!.generated) invalidateCatalogs(); // new data published
       setState(() {
         _file = r.data;
+        if (!r.fromCache) _loadedAt = DateTime.now();
         _fromCache = r.fromCache;
         _cats = cats;
         _loading = false;
@@ -632,7 +637,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final now = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
     final hm = '${two(l.hour)}:${two(l.minute)}';
-    final days = DateTime(now.year, now.month, now.day).difference(DateTime(l.year, l.month, l.day)).inDays;
+    final days = calendarDays(l, now);
     if (days == 0) return 'היום $hm';
     if (days == 1) return 'אתמול $hm';
     return '${l.day}.${l.month} $hm';

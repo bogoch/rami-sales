@@ -10,8 +10,8 @@ List<({String name, int qty})> parsePastedList(String text) {
         .trim();
     if (line.isEmpty) continue;
     var qty = 1;
-    final lead = RegExp(r'^(\d{1,2})\s*(?:[xX×*]\s*)?(?=\D)').firstMatch(line);
-    final trail = RegExp(r'\s*(?:[xX×*]\s*)?(\d{1,2})$').firstMatch(line);
+    final lead = RegExp(r'^(\d{1,2})(?![.,]\d)\s*(?:[xX×*]\s*)?(?=\D)').firstMatch(line);
+    final trail = RegExp(r'(?:\s+[xX×*]?|\s*[xX×*])\s*(\d{1,2})$').firstMatch(line);
     // a number glued to a unit ("1 ליטר", "3%") belongs to the product, so only take "2 לחם" / "לחם x2" / "לחם 2"
     if (lead != null && !RegExp(r'^\d{1,2}\s*(?:%|ק"ג|קג|ק״ג|גרם|ג\b|ליטר|ל\b|מ"ל|מל|יח)').hasMatch(line)) {
       qty = int.parse(lead.group(1)!);

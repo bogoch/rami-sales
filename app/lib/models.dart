@@ -164,3 +164,8 @@ String prettyDesc(String s) {
   }
   return t.replaceAll(RegExp(r'\s+'), ' ').trim();
 }
+
+/// Whole calendar days from [from] to [to] by their dates only. Safe across daylight-saving changes,
+/// where two local midnights can be 23 or 25 hours apart.
+int calendarDays(DateTime from, DateTime to) =>
+    DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
