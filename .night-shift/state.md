@@ -1,6 +1,6 @@
-## עכשיו (00:12)
-רץ: גילוי שני (עיצוב+באגים על שינויי הלילה)
-נכנסו: 19 · נכשלו: 0 · מחכים לך: 1 (PR 48)
+## עכשיו (00:17)
+רץ: 30 ביטול חלון "סיימתם" + שחזור גיבוי (בנייה), 31 מחיר מוצר בשני מבצעים (בנייה)
+נכנסו: 20 · נכשלו: 0 · מחכים לך: 1 (PR 48)
 בריאות: טסטים pass (138 app, 17 pipeline) · analyze 0 errors
 לעצירה: לכתוב כאן "עצור"
 
@@ -27,3 +27,5 @@
 - 00:06 23 "כמו בפעם הקודמת": trip lines back on the list, cart rows count as present, undo, lines kept on newest 30 trips → main 5ca2444 (review FIX once)
 - 00:09 19 prices idle state (our products chips, count), list empty buttons equal; stepper kept, padded 48 targets → main 029f1c1 (review FIX: StepperRow reverted)
 - 00:12 26 club number in store mode (big digits + Code128-B, set in Settings) → main 20abb6a (review FIX: quiet zone 32px; decoded by zxing). Till scan not tested.
+- 00:14 round 2 discovery (design+bugs on tonight's changes): 8 design, 3 bugs
+- 00:16 29 design polish round 2 (list rows fit, club dialog, dark tags, budget plural copy) → main 32f7255 (review SHIP)
