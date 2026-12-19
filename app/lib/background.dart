@@ -167,14 +167,21 @@ Future<void> runWatchCheck({DateTime? now}) async {
 /// What the Thursday summary says, or null when there's nothing worth a notification.
 @visibleForTesting
 ({String title, String body})? weeklySummaryText(
-    {required List<({String name, int qty, DealItem item})> onDeal, required List<Deal> newThisWeek}) {
-  if (onDeal.isEmpty && newThisWeek.length < 3) return null;
+    {required List<({String name, int qty, DealItem item})> onDeal,
+    required List<Deal> newThisWeek,
+    List<({String name, DealItem item})> usual = const []}) {
+  if (onDeal.isEmpty && usual.isEmpty && newThisWeek.length < 3) return null;
   final save = onDeal.fold<double>(0, (a, e) => a + e.item.save * e.qty);
   final title = onDeal.isNotEmpty
       ? '${onDeal.length == 1 ? 'פריט אחד' : '${onDeal.length} פריטים'} מהרשימה במבצע${save >= 1 ? ', חוסכים ${nis(save)}' : ''}'
-      : '${newThisWeek.length} מבצעים טובים חדשים השבוע';
+      : usual.isNotEmpty
+          ? '${usual.length == 1 ? 'מוצר אחד' : '${usual.length} מוצרים'} שאתם קונים במבצע השבוע'
+          : '${newThisWeek.length} מבצעים טובים חדשים השבוע';
   final lines = <String>[
     if (onDeal.isNotEmpty) onDeal.take(4).map((e) => e.name).join(' · '),
+    // what they buy regularly but haven't put on the list yet
+    if (usual.isNotEmpty)
+      '${onDeal.isNotEmpty ? 'וגם במבצע, ממה שאתם קונים: ' : ''}${usual.take(4).map((e) => '${e.name} ${pctText(e.item.pct)}').join(' · ')}',
     if (newThisWeek.isNotEmpty) ...[
       if (onDeal.isNotEmpty) 'חדש השבוע: ${newThisWeek.length} מבצעים',
       for (final d in newThisWeek.take(3)) '${pctText(d.pct)} · ${d.desc}',
@@ -211,7 +218,19 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
   final fresh = goodDeals(live, s, const Filter())
       .where((d) => d.firstSeen != null && now.difference(d.firstSeen!).inDays < 7)
       .toList();
-  final text = weeklySummaryText(onDeal: onDeal, newThisWeek: fresh);
+  // products bought at least 3 times that are on deal and not on the list: "for us"
+  final onList = {for (final i in open) if (i.code != null) i.code};
+  final b = prefs.getString('boughtCounts');
+  final usual = <({String name, DealItem item})>[];
+  if (b != null) {
+    final counts = (jsonDecode(b) as Map<String, dynamic>).values.map((e) => Staple.fromJson(e as Map<String, dynamic>));
+    for (final st in counts) {
+      final it = st.code == null ? null : byCode[st.code];
+      if (it != null && st.count >= 3 && !onList.contains(st.code)) usual.add((name: st.name, item: it));
+    }
+    usual.sort((x, y) => y.item.pct.compareTo(x.item.pct));
+  }
+  final text = weeklySummaryText(onDeal: onDeal, newThisWeek: fresh, usual: usual);
   await prefs.setString('lastWeeklySummary', today);
   if (text == null) return;
   await _notifs.show(
