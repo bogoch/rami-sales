@@ -33,6 +33,8 @@ Order: bugs+security → design → features → polish. v=value 1-5, effort, ri
 25 [v2 S-M low] Conditional download (ETag/If-None-Match) instead of forcing full 3.7MB. (ideas#6) — web can't verify 304; careful.
 26 [v2 S-M low] Club card number big in store mode. (outside#2)
 
+27 [v4 S-M low] Free-text list items match deals by whole word (reuse watch.dart textWatchMatches): "חלב" shouldn't match אמיצלי chocolate, "ביצים" not egg noodles. (review of 12)
+
 ## Moonshot
 M1 "מתחיל מחר": pipeline keeps promos starting in the next 1-3 days under new top-level key `upcoming` (additive), app shows "goes on deal tomorrow" on list items + deals section. Own draft PR. (ideas#7)
 
