@@ -247,12 +247,10 @@ class _ListScreenState extends State<ListScreen> {
     Haptics.commit();
     var total = 0.0, saved = 0.0, unpriced = 0;
     final lines = <TripLine>[]; // kept with the trip, to put it back on the list later
+    // only what is in the cart was bought: items left on the list don't complete a "2 ב־X" deal
+    final cart = _basket(done);
     for (final i in done) {
-      // only what is in the cart was bought: items left on the list don't complete a "2 ב־X" deal
-      final p = _priceOf(i);
-      final c = p == null
-          ? null
-          : lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal, among: done));
+      final c = cart[i.id];
       if (lines.length < Trip.maxLines) {
         lines.add(TripLine(i.name, code: i.code, qty: i.qty, kg: i.kg, cost: c?.cost));
       }
@@ -307,19 +305,14 @@ class _ListScreenState extends State<ListScreen> {
         lookup: (code) => _catalog?.scanned(code),
         cost: (i) {
           // the cart total counts deal groups among what is already in the cart
-          final p = _priceOf(i);
-          return p == null
-              ? null
-              : lineCost(p, i.amount,
-                      byWeight: i.kg != null, groupQty: _dealQty(p.deal, among: sl.items.where((x) => x.done)))
-                  .cost;
+          return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
         },
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
           final p = _priceOf(i);
           if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
-          final c = lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal));
+          final c = _costOf(i)!;
           return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
         },
       ),
@@ -378,18 +371,17 @@ class _ListScreenState extends State<ListScreen> {
 
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
   ({double cost, double saved})? _costOf(ListItem i) {
-    final p = _priceOf(i);
-    return p == null ? null : lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal));
+    final b = _basket()[i.id];
+    return b == null ? null : (cost: b.cost, saved: b.saved);
   }
 
   /// Units on the whole list (open and in the cart) that fall under the same deal: the till counts them together.
-  int? _dealQty(Deal? d, {Iterable<ListItem>? among}) {
+  int? _dealQty(Deal? d) {
     if (d == null || d.buyQty <= 1) return null;
-    var n = 0;
-    for (final x in among ?? sl.items) {
-      if (x.kg == null && x.code != null && _priceOf(x)?.deal?.id == d.id) n += x.qty;
+    for (final b in _basket().values) {
+      if (b.group != null && b.ep.deal?.id == d.id) return b.group;
     }
-    return n;
+    return 0;
   }
 
   /// Units to add so the whole quantity gets the deal price ("2 ב־10" with 1 on the list → 1), 0 when complete.
@@ -404,19 +396,25 @@ class _ListScreenState extends State<ListScreen> {
     return dealUnits(d, group + need) > dealUnits(d, group) ? need : 0;
   }
 
-  ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) {
-    final p = i.code == null ? null : _catalog?.byCode[i.code];
-    if (p == null) return null;
-    // by what this many units cost: a single unit gains nothing from "2 ב־22" when another deal sells it at 12
-    // "any flavour" deals count every list line they cover (by barcode, so no recursion through _priceOf)
-    return effectivePrice(p, _dealsById, skipTags: _skip, qty: i.kg == null ? i.qty.toDouble() : null, groupQty: (d) {
-      final codes = {for (final it in d.items) it.code};
-      var n = 0;
-      for (final x in sl.items) {
-        if (x.kg == null && x.code != null && codes.contains(x.code)) n += x.qty;
-      }
-      return n;
-    });
+  ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) => _basket()[i.id]?.ep;
+
+  final _basketCache = <String, Map<String, BasketPrice>>{};
+
+  /// Deal and cost of every priced line among [rows] (default: the whole list), picked and costed with one group
+  /// count, so a product on two deals is never charged more than its best price on its own.
+  Map<String, BasketPrice> _basket([Iterable<ListItem>? rows]) {
+    final c = _catalog;
+    if (c == null) return const {};
+    final items = [for (final x in rows ?? sl.items) if (x.code != null && c.byCode[x.code] != null) x];
+    final key = '${identityHashCode(c)}|${identityHashCode(_dealsById)}|$_skipKey|'
+        '${items.map((x) => '${x.id}:${x.code}:${x.qty}:${x.kg}').join(',')}';
+    final hit = _basketCache[key];
+    if (hit != null) return hit;
+    final priced = priceBasket([
+      for (final x in items) (p: c.byCode[x.code]!, amount: x.amount, byWeight: x.kg != null),
+    ], _dealsById, skipTags: _skip);
+    if (_basketCache.length > 8) _basketCache.clear();
+    return _basketCache[key] = {for (var k = 0; k < items.length; k++) items[k].id: priced[k]};
   }
 
   @override

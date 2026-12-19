@@ -187,3 +187,65 @@ List<({Deal deal, DealItem item})> dealsFor(String code, Map<String, Deal> deals
   }
   return best ?? (price: p.price, deal: null, item: null);
 }
+
+/// One priced line of a basket: the deal it takes, what it costs and saves, and for a "buy N" deal how many units
+/// of that deal the whole basket holds ([group], null when the deal isn't counted as a group).
+typedef BasketPrice = ({({double price, Deal? deal, DealItem? item}) ep, double cost, double saved, int? group});
+
+/// Prices every line of a basket so the deal each line takes and the group count it is charged by agree.
+/// [lines] are (product, amount, sold by weight). Each line first picks its deal counting every line the deal covers
+/// ("2 ב־10, any flavour"); then the groups are counted from what the lines actually picked, and a line whose group
+/// deal no longer pays on that count (its partner took another deal) falls back to its best price on its own.
+/// Repeats until nothing changes, so a line is never charged more than its best single-line price.
+List<BasketPrice> priceBasket(List<({Product p, double amount, bool byWeight})> lines, Map<String, Deal> dealsById,
+    {Set<String> skipTags = const {}}) {
+  bool grouped(({Product p, double amount, bool byWeight}) l, Deal? d) => !l.byWeight && d != null && d.buyQty > 1;
+  int units(({Product p, double amount, bool byWeight}) l) => l.byWeight ? 0 : l.amount.round();
+  // optimistic first pick: a deal's group is every unit in the basket it covers
+  final eps = [
+    for (final l in lines)
+      effectivePrice(l.p, dealsById, skipTags: skipTags, qty: l.byWeight ? null : l.amount, groupQty: (d) {
+        final codes = {for (final it in d.items) it.code};
+        var n = 0;
+        for (final x in lines) {
+          if (codes.contains(x.p.code)) n += units(x);
+        }
+        return n;
+      }),
+  ];
+  Map<String, int> groups() {
+    final g = <String, int>{};
+    for (var k = 0; k < lines.length; k++) {
+      final d = eps[k].deal;
+      if (grouped(lines[k], d)) g[d!.id] = (g[d.id] ?? 0) + units(lines[k]);
+    }
+    return g;
+  }
+
+  var g = groups();
+  for (var round = 0; round < 6; round++) {
+    var changed = false;
+    for (var k = 0; k < lines.length; k++) {
+      final l = lines[k], d = eps[k].deal;
+      if (!grouped(l, d)) continue;
+      final inGroup = lineCost(eps[k], l.amount, groupQty: g[d!.id]).cost;
+      final alone = effectivePrice(l.p, dealsById, skipTags: skipTags, qty: l.amount);
+      if (alone.deal?.id == d.id) continue; // same deal either way: the shared group count is what the till does
+      if (lineCost(alone, l.amount).cost < inGroup - 0.001) {
+        eps[k] = alone;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+    g = groups();
+  }
+  return [
+    for (var k = 0; k < lines.length; k++)
+      () {
+        final l = lines[k], ep = eps[k];
+        final group = grouped(l, ep.deal) ? g[ep.deal!.id] : null;
+        final c = lineCost(ep, l.amount, byWeight: l.byWeight, groupQty: group);
+        return (ep: ep, cost: c.cost, saved: c.saved, group: group);
+      }(),
+  ];
+}
