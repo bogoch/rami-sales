@@ -93,12 +93,30 @@ class DealsFile {
   final DateTime generated;
   final List<Deal> deals;
 
+  /// Promos that start in the next few days (published ahead of time). Same shape as [deals], each with its
+  /// start date. Missing in files from before it existed (and in saved copies of them): empty.
+  final List<Deal> upcoming;
+
   DealsFile.fromJson(Map<String, dynamic> j)
       : store = j['store'] as String,
         generated = DateTime.parse(j['generated'] as String).toLocal(), // parse() gives UTC; badges compare local dates
         deals = (j['deals'] as List)
             .map((e) => Deal.fromJson(e as Map<String, dynamic>))
-            .toList();
+            .toList(),
+        upcoming = _upcoming(j['upcoming']);
+
+  /// A broken entry is skipped: an extra this optional must never cost the whole file.
+  static List<Deal> _upcoming(dynamic v) {
+    if (v is! List) return const [];
+    final out = <Deal>[];
+    for (final e in v) {
+      try {
+        final d = Deal.fromJson(e as Map<String, dynamic>);
+        if (d.start != null && d.items.isNotEmpty) out.add(d);
+      } catch (_) {}
+    }
+    return out;
+  }
 }
 
 class Store {

@@ -389,3 +389,76 @@ def test_carry_over_skips_non_digit_ids():
         assert set(carried) == {"12"}, carried
         assert all(k == "stores.json" or k.endswith("/12.json") for k in asked), asked
         assert sorted(p.name for p in Path(d).rglob("*.json")) == sorted(["12.json"] * len(build.CARRIED_FILES))
+
+
+def test_upcoming_promos():
+    # today is 2026-10-13: promos starting tomorrow / in 3 days go to "upcoming", in 5 days are dropped
+    xml = "<Root><Promotions>" + "".join([
+        promo("E", "חומוס ב10.50", [("6", "3", "1", "10.50", "3.67")]),  # started: unchanged (under 10%, no deal)
+        promo("A", "קופון חלב תנובה קרטון 1לי ב1שח", [("1", "3", "1", "1.00", "86.11")], coupon="1"),  # live
+        promo("T", "חומוס מחר ב5", [("6", "3", "1", "5.00", "54.13")], start="2026-10-14"),
+        promo("U", "עוגיות גולון ב12", [("2", "3", "1", "12.00", "32.96")], start="2026-10-16"),
+        promo("V", "שמיר בעוד 5 ימים ב2", [("5", "3", "1", "2.00", "59.18")], start="2026-10-18"),
+        promo("W", "חלב מחר ב4", [("1", "3", "1", "4.00", "44.44")], start="2026-10-14"),  # A already gives 1
+        promo("X", "קנה 2 חומוס קבל כוס מתנה", [("6", "1", "2", "10.90", "0")], start="2026-10-14"),  # gift rule
+        promo("Y", "מלפפון מחר ב6.5", [("3", "3", "0.010", "6.50", "5.8")], start="2026-10-14"),  # under 10%
+    ]) + "</Promotions></Root>"
+
+    class DL(FakeDL):
+        def get(self, name):
+            return xml.encode() if name == "uq" else super().get(name)
+
+    with tempfile.TemporaryDirectory() as d:
+        out, hist = Path(d) / "site", Path(d) / "hist"
+        r = build.process_store("23", F("p"), F("uq"), DL(), Categorizer(), out, hist, "20261013", "x", [])
+        j = json.loads((out / "deals/23.json").read_text())
+        live = {x["id"]: x for x in j["deals"]}
+        up = {x["id"]: x for x in j["upcoming"]}
+        assert set(live) == {"A"}, set(live)  # started promos as before; future ones never leak into "deals"
+        assert list(up) == ["T", "U"], list(up)  # soonest first; V (5 days), W (no better), X (gift), Y (<10%) out
+        t = up["T"]
+        assert t["start"] == "2026-10-14" and t["firstSeen"] == "2026-10-14", t
+        assert t["pct"] == 54.1 and t["items"][0]["promo"] == 5.0 and t["items"][0]["regular"] == 10.9, t
+        assert up["U"]["start"] == "2026-10-16"
+        assert r["upcoming"] == 2 and r["deals"] == 1, r
+        for x in j["upcoming"]:  # same shape as "deals"
+            assert MCP_DEAL <= set(x) and all(MCP_DEAL_ITEM <= set(it) for it in x["items"])
+        check_mcp_contract(out, "23")
+        # upcoming promos don't touch the catalog's promoId or the price history
+        cat = json.loads((out / "catalog/23.json").read_text())
+        rows = {row[0]: row for row in cat["rows"]}
+        assert rows["6"][8] is None, rows["6"]
+        h = json.loads((out / "history/23.json").read_text())
+        assert {row[0]: row for row in h["rows"]}["6"][2] == []
+        # the next day T has started: it is a live deal and "new" that day, no longer upcoming
+        build.process_store("23", F("p"), F("uq"), DL(), Categorizer(), out, hist, "20261014", "x", [])
+        j = json.loads((out / "deals/23.json").read_text())
+        live = {x["id"]: x for x in j["deals"]}
+        assert "T" in live and live["T"]["firstSeen"] == "2026-10-14", live.get("T")
+        assert [x["id"] for x in j["upcoming"]] == ["U"]
+
+
+def test_upcoming_cap():
+    from parse import parse_prices, parse_promos
+    xml = "<Root><Promotions>" + "".join(
+        promo(f"P{k}", "חומוס ב5", [("6", "3", "1", "5.00", "54.13")], start="2026-10-14") for k in range(80)
+    ) + "</Promotions></Root>"
+    up = build.upcoming_deals(parse_promos(xml.encode()), parse_prices(PRICES.encode()), lambda n: [], [], "2026-10-13")
+    assert len(up) == build.UPCOMING_MAX
+    assert build.upcoming_deals([], {}, None, [], "2026-10-13") == []
+
+
+def test_carry_over_old_file_without_upcoming():
+    # a deals file published before "upcoming" existed is carried over as is
+    old = {"store": "23", "generated": "g", "deals": []}
+    live = {"stores.json": {"generated": "g", "stores": [{"id": "23", "hasData": True}]},
+            "deals/23.json": old, "catalog/23.json": {"rows": []}, "stats/23.json": {}}
+    def fetch(url, tries=3):
+        key = url.split("site/", 1)[1]
+        if key not in live:
+            raise FileNotFoundError(key)
+        return json.dumps(live[key]).encode()
+    with tempfile.TemporaryDirectory() as d:
+        carried = build.carry_over("https://x/site", Path(d), set(), fetch=fetch, threads=1)
+        assert set(carried) == {"23"}
+        assert json.loads((Path(d) / "deals/23.json").read_text()) == old

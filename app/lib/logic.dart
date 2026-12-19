@@ -233,7 +233,11 @@ String shareText(Deal d, String storeName) {
         : '${it.name}: ${nis(it.regular * (d.buyQty > 1 ? d.buyQty : 1))} ← ${offerText(d)} (${pctText(d.pct)} הנחה)');
   final tags = tagTexts(d);
   if (tags.isNotEmpty) b.writeln(tags.join(' · '));
-  if (d.end != null) b.writeln('עד ${d.end!.day}.${d.end!.month}');
+  // a promo that hasn't started yet (shared from "מתחיל בקרוב") says when it starts
+  final from = d.start != null && dateOnly(d.start!).isAfter(dateOnly(DateTime.now()))
+      ? 'מ־${d.start!.day}.${d.start!.month} '
+      : '';
+  if (d.end != null) b.writeln('$fromעד ${d.end!.day}.${d.end!.month}');
   b.write('רמי לוי $storeName');
   return b.toString();
 }

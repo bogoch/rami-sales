@@ -13,6 +13,7 @@ import '../product_image.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../ui.dart';
+import '../upcoming.dart';
 import '../budget.dart';
 import 'budget_recipes.dart';
 import 'compare_sheet.dart';
@@ -44,6 +45,7 @@ class _ListScreenState extends State<ListScreen> {
   bool _finishing = false;
   String _q = '';
   late Map<String, Deal> _dealsById = liveDealsById(widget.file?.deals ?? const []);
+  List<Deal> _pending = const []; // promos starting in the next days, refreshed every build (the date moves)
   late String _store = widget.settings.storeId;
   late String _hiddenKey = _skipKey;
 
@@ -307,7 +309,9 @@ class _ListScreenState extends State<ListScreen> {
           final p = _priceOf(i);
           if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
           final c = lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal));
-          return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
+          final soon = _soon(i, p);
+          return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}'
+              '${soon == null ? '' : ' · ${upcomingLine(soon).lead}${upcomingLine(soon).price}'}';
         },
       ),
     ));
@@ -391,6 +395,13 @@ class _ListScreenState extends State<ListScreen> {
     return dealUnits(d, group + need) > dealUnits(d, group) ? need : 0;
   }
 
+  /// A promo starting in the next days that will clearly beat today's price ("במבצע ממחר ב־₪5.90").
+  UpcomingHit? _soon(ListItem i, ({double price, Deal? deal, DealItem? item})? ep) {
+    final code = i.code;
+    if (i.done || ep == null || code == null || _pending.isEmpty) return null;
+    return betterUpcoming(code, ep.price, _pending);
+  }
+
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) {
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     if (p == null) return null;
@@ -410,6 +421,7 @@ class _ListScreenState extends State<ListScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    _pending = pendingUpcoming(widget.file?.upcoming ?? const [], skipTags: _skip);
     final open = sl.items.where((i) => !i.done).toList()..sort((a, b) => a.ts.compareTo(b.ts));
     final byDept = sl.byDepartment && _catalog != null;
     if (byDept) {
@@ -653,6 +665,7 @@ class _ListScreenState extends State<ListScreen> {
     final alt = i.done ? null : _alt(i);
     final need = _missingForDeal(i, ep);
     final moved = _sinceAdded(i, ep);
+    final soon = _soon(i, ep);
     final d = ep?.deal;
     final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
     final overLimit = !i.done && cap != null && i.qty > cap;
@@ -761,6 +774,20 @@ class _ListScreenState extends State<ListScreen> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: tt.bodySmall?.copyWith(color: cs.onSurface, fontStyle: FontStyle.italic)),
+                    if (soon != null)
+                      // a quiet heads-up: worth waiting a day? only the price carries the accent
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: upcomingLine(soon).lead),
+                            TextSpan(
+                                text: upcomingLine(soon).price,
+                                style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
+                          ]),
+                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                        ),
+                      ),
                     if (alt != null && !i.done)
                       GestureDetector(
                         behavior: HitTestBehavior.opaque, // a near miss opens the alternative instead of ticking the row

@@ -13,6 +13,7 @@ import 'settings.dart';
 import 'shopping.dart';
 import 'logic.dart';
 import 'models.dart';
+import 'upcoming.dart';
 import 'watch.dart';
 
 const _taskName = 'rami-sales-watch';
@@ -185,16 +186,23 @@ Future<void> runWatchCheck({DateTime? now}) async {
 ({String title, String body})? weeklySummaryText(
     {required List<({String name, int qty, DealItem item})> onDeal,
     required List<Deal> newThisWeek,
-    List<({String name, DealItem item})> usual = const []}) {
-  if (onDeal.isEmpty && usual.isEmpty && newThisWeek.length < 3) return null;
+    List<({String name, DealItem item})> usual = const [],
+    List<({String name, int days})> soon = const []}) {
+  if (onDeal.isEmpty && usual.isEmpty && soon.isEmpty && newThisWeek.length < 3) return null;
+  final tomorrow = soon.every((e) => e.days <= 1);
   final save = onDeal.fold<double>(0, (a, e) => a + e.item.save * e.qty);
   final title = onDeal.isNotEmpty
       ? '${onDeal.length == 1 ? 'פריט אחד' : '${onDeal.length} פריטים'} מהרשימה במבצע${save >= 1 ? ', חוסכים ${nis(save)}' : ''}'
+      : soon.isNotEmpty
+          ? '${soon.length == 1 ? 'פריט אחד מהרשימה נכנס' : '${soon.length} פריטים מהרשימה נכנסים'} למבצע ${tomorrow ? 'מחר' : 'בימים הקרובים'}'
       : usual.isNotEmpty
           ? '${usual.length == 1 ? 'מוצר אחד' : '${usual.length} מוצרים'} שאתם קונים במבצע השבוע'
           : '${newThisWeek.length} מבצעים טובים חדשים השבוע';
   final lines = <String>[
     if (onDeal.isNotEmpty) onDeal.take(4).map((e) => e.name).join(' · '),
+    // worth waiting for: on the list, and cheaper from tomorrow / in a day or two
+    if (soon.isNotEmpty)
+      '${onDeal.isNotEmpty ? (tomorrow ? 'וממחר במבצע: ' : 'ובקרוב במבצע: ') : ''}${soon.take(4).map((e) => e.name).join(' · ')}',
     // what they buy regularly but haven't put on the list yet
     if (usual.isNotEmpty)
       '${onDeal.isNotEmpty ? 'וגם במבצע, ממה שאתם קונים: ' : ''}${usual.take(4).map((e) => '${e.name} ${pctText(e.item.pct)}').join(' · ')}',
@@ -249,7 +257,16 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
     }
     usual.sort((x, y) => y.item.pct.compareTo(x.item.pct));
   }
-  final text = weeklySummaryText(onDeal: onDeal, newThisWeek: fresh, usual: usual);
+  final pending = pendingUpcoming(file.upcoming, now: now, skipTags: {...hidden, 'coupon'});
+  final soon = pending.isEmpty
+      ? const <({String name, int days})>[]
+      : [
+          for (final e in listItemsGoingOnDeal(
+              [for (final i in open) if (i.code != null && byCode[i.code] == null) (name: i.name, code: i.code!)],
+              const {}, pending, now: now))
+            (name: e.name, days: e.hit.days),
+        ];
+  final text = weeklySummaryText(onDeal: onDeal, newThisWeek: fresh, usual: usual, soon: soon);
   await prefs.setString('lastWeeklySummary', today);
   if (text == null) return;
   await _notifs.show(
@@ -257,7 +274,7 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
     title: text.title,
     body: text.body,
     // led by list items → the list; otherwise it's about deals they buy or new ones → the deals
-    payload: onDeal.isNotEmpty ? payloadList : payloadDeals,
+    payload: onDeal.isNotEmpty || soon.isNotEmpty ? payloadList : payloadDeals,
     notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
         _channel.channelId,

@@ -13,6 +13,7 @@ import '../product_image.dart';
 import '../settings.dart';
 import '../ui.dart';
 import '../updater.dart';
+import '../upcoming.dart';
 import '../shopping.dart';
 import '../watch.dart';
 import 'list_screen.dart';
@@ -21,6 +22,7 @@ import 'store_picker.dart';
 import 'watch_screen.dart';
 import 'deal_card.dart';
 import 'settings_screen.dart';
+import 'upcoming_section.dart';
 
 class DealsScreen extends StatefulWidget {
   final Settings settings;
@@ -311,6 +313,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       complex = complex.where((d) => _isOurs(d, codes)).toList();
     }
     final shown = _segment == 0 ? good : complex;
+    final soon = file == null || _segment != 0 || _query.isNotEmpty || _group != null
+        ? const <Deal>[]
+        : upcomingToShow(file.upcoming,
+            minPct: s.minPct,
+            minSave: s.minSave,
+            hiddenTags: s.hiddenTags,
+            hiddenCats: s.hiddenCats,
+            hiddenDeals: s.hiddenDeals,
+            ours: codes);
 
     final deals = RefreshIndicator(
         onRefresh: () => _load(manual: true),
@@ -368,6 +379,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                   child: SizedBox(height: 70 + MediaQuery.textScalerOf(context).scale(22), child: _groupTiles())),
             if (_segment == 0 && _query.isEmpty && _group == null && good.length >= 3)
               SliverToBoxAdapter(child: _hero(good, file!)),
+            if (soon.isNotEmpty)
+              SliverToBoxAdapter(
+                  child: UpcomingSection(deals: soon, dataDate: file!.generated, storeName: s.storeName, onAdd: _addToList)),
             SliverPersistentHeader(
               pinned: true,
               delegate: _HeaderDelegate(

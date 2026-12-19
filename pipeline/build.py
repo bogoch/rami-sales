@@ -4,7 +4,8 @@ Output (in --out):
   meta.json                 generation info
   categories.json           category list for the app
   stores.json               all stores with coordinates and deal counts
-  deals/<storeId>.json      ranked deals (>= MIN_EXPORT_PCT) for one store
+  deals/<storeId>.json      ranked deals (>= MIN_EXPORT_PCT) for one store, plus "upcoming": the ones that
+                            start in the next few days (published ahead of time)
   catalog/<storeId>.json    every product in the store (compact rows) for search / tracking / barcode
   history/<storeId>.json    daily regular and deal price per product over 30 days, for the price graph
 
@@ -107,6 +108,41 @@ OPTIONAL_CARRIED = ("history",)  # newer files: a store is still carried over wh
 # Deals anyone gets at the register. Coupons, club, credit card, insurance perks and basket minimums don't count
 # as "the price" in the history graph or for price-drop alerts.
 CONDITIONAL_TAGS = {"coupon", "club", "credit", "insurance", "minBasket", "complex", "gift"}
+
+
+UPCOMING_DAYS = 3  # promos published ahead of time that start within this many days (Israel date)
+UPCOMING_MAX = 60  # cap: the list is a heads-up, not a second catalog
+
+
+def upcoming_deals(future: list, items: dict, cat, live: list[dict], iso_today: str) -> list[dict]:
+    """Deals that start in the next UPCOMING_DAYS days, built like today's deals (same math, threshold and gift
+    rule), each with its "start" date.
+
+    Only plain price deals are kept (gifts, coupons and other complex promos aren't worth waiting for), and only
+    when at least one item will be cheaper than it already is on a live deal: Rami Levy often publishes the next
+    run of a promo that is still going, and "starts tomorrow" for a price you already get today is noise.
+    """
+    if not future:
+        return []
+    live_best: dict[str, float] = {}
+    for d in live:
+        if "complex" in d["tags"]:
+            continue
+        for it in d["items"]:
+            if not it.get("complex"):
+                live_best[it["code"]] = min(live_best.get(it["code"], it["promo"]), it["promo"])
+    out = []
+    for d in build_deals(future, items, cat, {}, iso_today):
+        if "complex" in d["tags"]:
+            continue
+        if not any(not it.get("complex") and it["promo"] < live_best.get(it["code"], it["regular"]) - 0.005
+                   for it in d["items"]):
+            continue
+        d["firstSeen"] = d["start"]  # it becomes "new" on the day it starts, not today
+        out.append(d)
+    # soonest first, then the biggest discount; the cap drops the furthest / weakest
+    out.sort(key=lambda d: (d["start"], -d["pct"], -d["save"]))
+    return out[:UPCOMING_MAX]
 
 
 def load_config() -> dict:
@@ -212,7 +248,10 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
     # drop promotions that already ended
     iso_now = f"{today[:4]}-{today[4:6]}-{today[6:]}"
     promos = [p for p in promos if not p.end or p.end[:10] >= iso_now]
-    # ... and those published ahead of time that haven't started yet: they'd show as live and "new" today
+    # ... and those published ahead of time that haven't started yet: they'd show as live and "new" today.
+    # The ones starting within UPCOMING_DAYS go to the separate "upcoming" list instead ("starts tomorrow").
+    soon = (datetime.strptime(today, "%Y%m%d") + timedelta(days=UPCOMING_DAYS)).strftime("%Y-%m-%d")
+    future = [p for p in promos if p.start and iso_now < p.start[:10] <= soon]
     promos = [p for p in promos if not p.start or p.start[:10] <= iso_now]
 
     # ---- history: daily regular price + first-seen date per promotion
@@ -306,6 +345,12 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
                 continue
             row = deal_h.setdefault(it["code"], {})
             row[today] = min(row.get(today, it["promo"]), it["promo"])
+    upcoming = upcoming_deals(future, items, cat, deals, iso_today)
+    for d in upcoming:
+        for it in d["items"]:
+            m = min30(it["code"])
+            if m is not None and m < it["regular"] - 0.01:
+                it["min30"] = m
     save_history(hpath, hist)
     dump(out / "history" / f"{store_id}.json", history_file(store_id, generated, prices_h, deal_h, items, deal_since))
     dump(out / "deals" / f"{store_id}.json", {
@@ -315,6 +360,8 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
         "source": {"prices": price_file.name, "promos": promo_file.name if promo_file else None, "deltas": applied},
         "minPct": MIN_EXPORT_PCT,
         "deals": deals,
+        # promos that start in the next few days, same item shape as "deals" (newer key: readers must allow it missing)
+        "upcoming": upcoming,
     })
 
     # ---- catalog (compact rows) + set of codes currently on promotion
@@ -366,6 +413,7 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
         "items": len(items),
         "promos": len(promos),
         "deals": len(deals),
+        "upcoming": len(upcoming),
         "good30": good30,
         "secs": round(time.time() - t0, 1),
     }

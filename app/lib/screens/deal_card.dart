@@ -16,15 +16,18 @@ class DealCard extends StatelessWidget {
   final String storeName;
   /// One visible tap from a deal to the list (the swipe stays as a shortcut).
   final VoidCallback? onAdd;
-  const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd});
+  /// For a promo that hasn't started yet: "מתחיל מחר", shown instead of the new / ending tags.
+  final String? startLabel;
+  const DealCard(
+      {super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd, this.startLabel});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final it = deal.best;
-    final ending = endingText(deal, DateTime.now());
-    final fresh = isNew(deal, dataDate);
+    final ending = startLabel != null ? null : endingText(deal, DateTime.now());
+    final fresh = startLabel == null && isNew(deal, dataDate);
     final pu = unitLabel(it.unit);
     final showPU = pu != null && it.promoPU != null && it.regPU != it.regular;
 
@@ -100,9 +103,10 @@ class DealCard extends StatelessWidget {
                               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                         ),
                     ],
-                    if (fresh || ending != null || deal.tags.isNotEmpty) ...[
+                    if (fresh || ending != null || startLabel != null || deal.tags.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Wrap(spacing: 6, runSpacing: 4, children: [
+                        if (startLabel != null) _Tag(startLabel!, color: cs.secondaryContainer, fg: cs.onSecondaryContainer),
                         if (fresh) _Tag('חדש היום', color: cs.tertiaryContainer, fg: cs.onTertiaryContainer),
                         if (ending != null) _Tag(ending, color: cs.errorContainer, fg: cs.onErrorContainer),
                         for (final t in tagTexts(deal)) _Tag(t),
@@ -254,6 +258,8 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
             const SizedBox(height: 4),
             Text(
               [
+                if (deal.start != null && dateOnly(deal.start!).isAfter(dateOnly(DateTime.now())))
+                  'מתחיל ב־${deal.start!.day}.${deal.start!.month}',
                 if (deal.end != null) 'בתוקף עד ${deal.end!.day}.${deal.end!.month}.${deal.end!.year}',
                 ...tagTexts(deal),
               ].join(' · '),
