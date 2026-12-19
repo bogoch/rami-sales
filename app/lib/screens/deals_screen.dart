@@ -37,6 +37,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   DateTime? _loadedAt;
   List<ProductCategory> _cats = [];
   bool _loading = true;
+  /// The first-run threshold notice, so the swipe tip waits for it instead of queueing behind it.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _thresholdSnack;
+  bool _tipPending = false;
   String? _error;
   bool _fromCache = false;
   String _query = '';
@@ -128,6 +131,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     }
     Haptics.select();
     FocusManager.instance.primaryFocus?.unfocus();
+    // snackbars belong to the tab that showed them: don't let a deals tip follow the user elsewhere
+    ScaffoldMessenger.of(context).clearSnackBars();
     // Household list changes are polled only while the list is on screen.
     if (i == 2) {
       ShoppingList.instance.pull();
@@ -198,7 +203,6 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       if (!mounted || store != s.storeId) return;
       if (manual && r.fromCache && _file != null) _refreshFailed();
       CategoryStyles.load(cats);
-      _maybeTip();
       if (_file != null && r.data.generated != _file!.generated) invalidateCatalogs(); // new data published
       setState(() {
         _file = r.data;
@@ -208,6 +212,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _loading = false;
       });
       _maybeSmartThreshold(r.data);
+      _maybeTip();
       // hidden ids are one set for all stores: only prune when there is one store to compare with
       if (!r.fromCache && r.data.store == s.storeId && s.myStores.length <= 1) s.pruneHiddenDeals(r.data.deals.map((d) => d.id));
       updateHomeWidget(r.data, s);
@@ -229,7 +234,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final x = suggestMinPct(f.deals, s);
     s.setThresholds(pct: x); // saves, so this happens once
     if (x == 30) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
+    _thresholdSnack = ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      persist: false,
       duration: const Duration(seconds: 6),
       content: Text('בחרתי סף של ${x.round()}% הנחה, כדי שיוצגו המבצעים הכי טובים בסניף'),
       action: SnackBarAction(label: 'שינוי', onPressed: _openSettings),
@@ -283,9 +289,12 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _openSettings() => Navigator.of(context).push(FluidRoute(
-        builder: (_) => SettingsScreen(settings: s, api: widget.api, categories: _cats, updater: widget.updater),
-      ));
+  void _openSettings() {
+    ScaffoldMessenger.of(context).clearSnackBars(); // deals tips mean nothing on the settings screen
+    Navigator.of(context).push(FluidRoute(
+      builder: (_) => SettingsScreen(settings: s, api: widget.api, categories: _cats, updater: widget.updater),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -521,15 +530,30 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// One-time swipe tip. It waits for the threshold notice to close, and only shows while the deals tab is
+  /// on screen; if the user has moved on, it stays unshown and comes back on a later load.
   Future<void> _maybeTip() async {
-    final p = await SharedPreferences.getInstance();
-    if (p.getBool('swipeTipShown') == true || !mounted) return;
-    await p.setBool('swipeTipShown', true);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      duration: Duration(seconds: 6),
-      content: Text('החלקה שמאלה מוסיפה לרשימה, ימינה מסתירה. או לחצו על סל הקניות בכרטיס.'),
-    ));
+    if (_tipPending) return;
+    _tipPending = true;
+    try {
+      final p = await SharedPreferences.getInstance();
+      if (p.getBool('swipeTipShown') == true) return;
+      final before = _thresholdSnack;
+      if (before != null) {
+        await before.closed;
+        _thresholdSnack = null;
+      }
+      if (!mounted || _tab != 0 || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      await p.setBool('swipeTipShown', true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        persist: false,
+        duration: Duration(seconds: 6),
+        content: Text('החלקה שמאלה מוסיפה לרשימה, ימינה מסתירה. או לחצו על סל הקניות בכרטיס.'),
+      ));
+    } finally {
+      _tipPending = false;
+    }
   }
 
   void _hideDeal(Deal d) {
