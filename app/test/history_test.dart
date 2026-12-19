@@ -35,4 +35,19 @@ void main() {
     expect(p.knownDays, 6);
     expect(h.of('nope'), isNull);
   });
+
+  test('worth waiting: recent deal runs and how often they come back', () {
+    final w = PriceHistory.fromJson({
+      'days': [for (var d = 1; d <= 20; d++) '2026-12-${d.toString().padLeft(2, '0')}'],
+      'dealSince': '2026-12-01',
+      'cols': ['code', 'regular', 'deal'],
+      'rows': [
+        ['1', [[0, 10.0]], [[0, null], [2, 7.0], [4, null], [10, 7.5], [12, null]]],
+      ],
+    }).of('1')!;
+    expect(w.dealRuns.map((r) => (r.from, r.to, r.price)), [(2, 3, 7.0), (10, 11, 7.5)]);
+    expect(w.waitHint(onDealNow: false), contains('לפני 8 ימים'));
+    expect(w.waitHint(onDealNow: false), contains('כל 8 ימים'));
+    expect(w.waitHint(onDealNow: true), isNull);
+  });
 }

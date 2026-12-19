@@ -300,6 +300,15 @@ class _ProductSheetState extends State<ProductSheet> {
       const SizedBox(height: 8),
       PriceChart(history: h),
       const SizedBox(height: 6),
+      if (h.waitHint(onDealNow: now < p.price - 0.005) case final hint?)
+        Padding(
+          padding: const EdgeInsets.only(top: 4, bottom: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Icon(Icons.schedule_rounded, size: 18, color: cs.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Expanded(child: Text(hint, style: tt.bodyMedium)),
+          ]),
+        ),
       if (lo != null && h.knownDays >= 2)
         _line(
           'הכי זול בתקופה',

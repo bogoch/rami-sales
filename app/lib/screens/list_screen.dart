@@ -12,6 +12,8 @@ import '../product_image.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../ui.dart';
+import '../budget.dart';
+import 'budget_recipes.dart';
 import 'compare_sheet.dart';
 import 'deal_card.dart';
 import 'prices_screen.dart';
@@ -189,6 +191,42 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
+  /// "סיימתי": saves what is in the cart as a trip (for the monthly budget) and clears it, with undo.
+  Future<void> _finishTrip(List<ListItem> done) async {
+    Haptics.commit();
+    var total = 0.0, saved = 0.0;
+    for (final i in done) {
+      final p = _priceOf(i);
+      if (p == null) continue;
+      total += p.price * i.qty;
+      if (p.item != null) saved += (p.item!.regular - p.price) * i.qty;
+    }
+    final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
+    final trip = total > 0 ? Trip(DateTime.now(), total, saved, done.length) : null;
+    if (trip != null) await Budget.instance.addTrip(trip);
+    await sl.clearDone();
+    if (!mounted) return;
+    final b = Budget.instance;
+    final now = DateTime.now();
+    final left = b.monthly == null ? null : b.monthly! - b.spent(now);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(trip == null
+            ? 'העגלה נוקתה'
+            : 'נשמרה קנייה של ₪${money(total)}${left == null ? '' : left >= 0 ? ' · נשארו ₪${money(left)} החודש' : ' · חריגה של ₪${money(-left)}'}'),
+        action: SnackBarAction(
+          label: 'בטל',
+          onPressed: () {
+            if (trip != null) b.removeTrip(trip);
+            for (final c in copies) {
+              sl.restore(c);
+            }
+          },
+        ),
+      ));
+  }
+
   void _storeMode() {
     Haptics.select();
     Navigator.of(context).push(MaterialPageRoute(
@@ -305,16 +343,25 @@ class _ListScreenState extends State<ListScreen> {
                 sl.setByDepartment(!sl.byDepartment);
               },
             ),
-          if (open.isNotEmpty)
-            PopupMenuButton<String>(
-              tooltip: 'עוד',
-              onSelected: (v) => v == 'store' ? _storeMode() : _shareText(open),
-              itemBuilder: (_) => const [
+          PopupMenuButton<String>(
+            tooltip: 'עוד',
+            onSelected: (v) => switch (v) {
+              'store' => _storeMode(),
+              'share' => _shareText(open),
+              'budget' => showBudgetSheet(context),
+              _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
+            },
+            itemBuilder: (_) => [
+              if (open.isNotEmpty) ...const [
                 PopupMenuItem(
                     value: 'store', child: ListTile(leading: Icon(Icons.shopping_cart_checkout_rounded), title: Text('אני בסופר'))),
                 PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.send_rounded), title: Text('שלח בוואטסאפ'))),
               ],
-            ),
+              const PopupMenuItem(value: 'recipes', child: ListTile(leading: Icon(Icons.menu_book_rounded), title: Text('מתכונים'))),
+              const PopupMenuItem(
+                  value: 'budget', child: ListTile(leading: Icon(Icons.account_balance_wallet_outlined), title: Text('תקציב והוצאות'))),
+            ],
+          ),
           if (sl.canShare)
             IconButton(
               tooltip: 'שיתוף עם הבית',
@@ -323,12 +370,9 @@ class _ListScreenState extends State<ListScreen> {
             ),
           if (done.isNotEmpty)
             IconButton(
-              tooltip: 'מחק את מה שכבר בעגלה',
+              tooltip: 'סיימתי קנייה: שמור את הסכום ונקה את מה שבעגלה',
               icon: const Icon(Icons.remove_done_rounded),
-              onPressed: () {
-                Haptics.commit();
-                sl.clearDone();
-              },
+              onPressed: () => _finishTrip(done),
             ),
         ],
       ),

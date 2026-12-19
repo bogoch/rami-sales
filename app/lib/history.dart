@@ -97,6 +97,50 @@ class ProductHistory {
     return null;
   }
 
+  /// Stretches of days the product was cheaper than its regular price (deal days), oldest first.
+  List<({int from, int to, double price})> get dealRuns {
+    final out = <({int from, int to, double price})>[];
+    int? start;
+    var lowest = double.infinity;
+    for (var d = dealsFrom; d <= days.length; d++) {
+      final onDeal = d < days.length &&
+          effective[d] != null &&
+          regular[d] != null &&
+          effective[d]! < regular[d]! - 0.005;
+      if (onDeal) {
+        start ??= d;
+        if (effective[d]! < lowest) lowest = effective[d]!;
+      } else if (start != null) {
+        out.add((from: start, to: d - 1, price: lowest));
+        start = null;
+        lowest = double.infinity;
+      }
+    }
+    return out;
+  }
+
+  /// "Worth waiting?": when the product isn't on deal today but was recently, a short hint; null otherwise.
+  String? waitHint({required bool onDealNow}) {
+    if (onDealNow || days.isEmpty) return null;
+    final runs = dealRuns;
+    if (runs.isEmpty) return null;
+    final last = runs.last;
+    final ago = days.length - 1 - last.to;
+    if (ago <= 0) return null;
+    final when = ago == 1 ? 'אתמול' : 'לפני $ago ימים';
+    if (runs.length >= 2) {
+      final gaps = [for (var k = 1; k < runs.length; k++) runs[k].from - runs[k - 1].from];
+      final every = (gaps.reduce((a, b) => a + b) / gaps.length).round();
+      return 'היה במבצע $when ב־₪${_m(last.price)}, ובערך כל $every ימים. אם זה לא דחוף, כדאי לחכות.';
+    }
+    return 'היה במבצע $when ב־₪${_m(last.price)}. ייתכן שהמבצע יחזור.';
+  }
+
+  static String _m(double v) {
+    final s = v.toStringAsFixed(2);
+    return s.endsWith('.00') ? s.substring(0, s.length - 3) : s;
+  }
+
   /// True when [now] is the lowest price of the window and the price did move (so the claim means something).
   bool isLowest(double now) {
     final lo = lowest, hi = highest;
