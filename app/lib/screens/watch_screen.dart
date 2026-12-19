@@ -4,6 +4,7 @@ import '../background.dart';
 import '../category_style.dart';
 import '../models.dart';
 import '../settings.dart';
+import '../shopping.dart';
 import '../ui.dart';
 import '../watch.dart';
 import 'deal_card.dart';
@@ -37,6 +38,14 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   void _changed() => setState(() {});
+
+  /// Products bought 3+ times that aren't watched yet: one tap to get an alert when they go on deal.
+  List<Staple> _suggestions() => (ShoppingList.instance.bought.values
+          .where((st) => st.count >= 3 && st.code != null && !wl.has('product', st.code!))
+          .toList()
+        ..sort((a, b) => b.count.compareTo(a.count)))
+      .take(6)
+      .toList();
 
   Future<void> _addText() async {
     final v = _text.text.trim();
@@ -161,6 +170,28 @@ class _WatchScreenState extends State<WatchScreen> {
                 ),
             ]),
           ),
+          if (_suggestions().isNotEmpty) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+              child: Text('מה שאתם קונים הרבה', style: tt.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final st in _suggestions())
+                  ActionChip(
+                    avatar: const Icon(Icons.add_rounded, size: 18),
+                    label: Text(st.name, overflow: TextOverflow.ellipsis),
+                    tooltip: 'לעקוב אחרי ${st.name}',
+                    onPressed: () async {
+                      Haptics.commit();
+                      await wl.add(WatchItem('product', st.code!, st.name));
+                      await _ensurePermission();
+                    },
+                  ),
+              ]),
+            ),
+          ],
           if (wl.items.isEmpty)
             Padding(
               padding: const EdgeInsets.all(24),
