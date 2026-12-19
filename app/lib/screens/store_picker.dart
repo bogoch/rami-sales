@@ -96,7 +96,7 @@ class _StorePickerState extends State<StorePicker> {
   void _add(Store st) {
     Haptics.commit();
     s.addMyStore(st.id, st.name);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
       content: Text('${st.name} נוסף לסניפים שלך'),
       action: SnackBarAction(label: 'הצג עכשיו', onPressed: () => s.setStore(st.id, st.name)),
     ));
