@@ -151,8 +151,9 @@ class _UpdateSheetState extends State<_UpdateSheet> {
     });
     try {
       OtaUpdate()
-          .execute(widget.release.apkUrl, destinationFilename: 'rami-sales-${widget.release.build}.apk',
-              sha256checksum: widget.release.sha256)
+          .execute(widget.release.apkUrl, destinationFilename: 'rami-sales-${widget.release.build}.apk')
+          // sha256 is parsed but not passed as sha256checksum yet: ota_update's check uses commons-codec, which can
+          // clash with the copy some Android 7-9 phones ship. Turn it on after one real update on an older phone.
           .listen((e) {
         if (!mounted) return;
         setState(() {
