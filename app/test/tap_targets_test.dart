@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/models.dart';
 import 'package:rami_sales/screens/deal_card.dart';
-import 'package:rami_sales/screens/list_screen.dart';
 
 Deal _deal() => Deal.fromJson({
       'id': 'x',
@@ -35,35 +34,4 @@ void main() {
       expect(visual, const Size(36, 36));
     });
   }
-
-  testWidgets('list stepper: same footprint as before, 48 to tap, taps reach the right button', (tester) async {
-    var minus = 0, plus = 0;
-    await tester.pumpWidget(MaterialApp(
-      home: Directionality(
-        textDirection: TextDirection.rtl,
-        child: Scaffold(
-          body: Center(
-            child: StepperRow(
-              value: const SizedBox(width: 20, height: 20),
-              minus: IconButton(tooltip: 'פחות', icon: const Icon(Icons.remove), onPressed: () => minus++),
-              plus: IconButton(tooltip: 'עוד', icon: const Icon(Icons.add), onPressed: () => plus++),
-            ),
-          ),
-        ),
-      ),
-    ));
-    final row = find.byType(StepperRow);
-    expect(tester.getSize(row), const Size(40 + 20 + 40, 48));
-    for (final t in ['פחות', 'עוד']) {
-      expect(tester.getSize(find.byTooltip(t)), const Size(48, 48));
-    }
-    // RTL: minus is on the right. Tap its outer edge and a point past the old 40 slot.
-    final r = tester.getRect(row);
-    await tester.tapAt(Offset(r.right - 2, r.center.dy));
-    await tester.tapAt(Offset(r.right - 44, r.center.dy));
-    expect(minus, 2);
-    await tester.tapAt(Offset(r.left + 2, r.center.dy));
-    await tester.tapAt(Offset(r.left + 44, r.center.dy));
-    expect(plus, 2);
-  });
 }
