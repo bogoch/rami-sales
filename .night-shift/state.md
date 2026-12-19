@@ -1,8 +1,8 @@
-## עכשיו (23:36)
-רץ: 07 ספירת "נקנה" פעם אחת בקנייה (סקירה), 12 רשימה: סכום כן ופחות אדום (בנייה)
-נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
-בריאות: טסטים pass (72 app, 17 pipeline) · analyze 0 errors
-הבא בתור: עיצוב: כרטיסי "הכי שווים", 1280px, snackbars
+## עכשיו (00:07)
+רץ: 19 מחירים + רשימה (תיקון), 26 כרטיס מועדון במצב סופר (סקירה)
+נכנסו: 17 · נכשלו: 0 · מחכים לך: 1 (PR 48)
+בריאות: טסטים pass (131 app, 17 pipeline) · analyze 0 errors
+הבא בתור: גילוי שני (עיצוב+באגים על שינויי הלילה)
 לעצירה: לכתוב כאן "עצור"
 
 ## Log
@@ -25,3 +25,4 @@
 - 23:46 20 finish trip asks 'כמה שילמתם בקופה?' (optional), budget uses paid, past trips editable → main (review FIX once: comma decimal, undo by timestamp)
 - 23:50 22 store mode scan-to-tick (add+tick if not on list) → main (review SHIP + 3 follow-ups). Camera flow not run on a device.
 - 23:55 24+28 chart honest while deal history fills (note, 'הכי זול מאז 19.12', no wait verdict; no false 'cheaper since added') → main (review FIX once: off-by-one)
+- 00:06 23 "כמו בפעם הקודמת": trip lines back on the list, cart rows count as present, undo, lines kept on newest 30 trips → main 5ca2444 (review FIX once)
