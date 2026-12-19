@@ -37,6 +37,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   String? _error;
   bool _fromCache = false;
   String _query = '';
+  final _searchCtl = TextEditingController();
   String? _group; // selected category group, null = all
   int _segment = 0; // 0 = good deals, 1 = gifts & complex
   late String _loadedStore;
@@ -110,6 +111,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _searchCtl.dispose();
     WidgetsBinding.instance.removeObserver(this);
     openWatchRequested.removeListener(_onOpenWatch);
     _heroCtl.dispose();
@@ -283,7 +285,10 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                         'סניף ${s.storeName}',
                         if (file != null) 'עודכן ${_relTime(file.generated)}',
                       ].join(' · '),
-                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      style: tt.bodySmall?.copyWith(
+                          color: file != null && DateTime.now().difference(file.generated).inHours >= 12
+                              ? cs.error // the pipeline normally publishes every 3 hours
+                              : cs.onSurfaceVariant),
                     ),
                     onPressed: _switchStore,
                   ),
@@ -361,8 +366,12 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                           ? 'לא נמצאו מבצעים טובים שמתאימים לחיפוש.'
                           : 'אין כרגע מבצעים שעוברים את הסף שהגדרת.')
                       : 'אין מבצעים מורכבים כרגע.',
-                  action: _segment == 0 ? 'שינוי הסף' : null,
-                  onAction: _openSettings,
+                  action: _segment != 0
+                      ? null
+                      : (_query.isNotEmpty || _group != null)
+                          ? 'נקה חיפוש'
+                          : 'שינוי הסף',
+                  onAction: (_query.isNotEmpty || _group != null) ? _clearSearch : _openSettings,
                 ),
               )
             else
@@ -483,11 +492,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   Widget _searchField(ColorScheme cs) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
         child: TextField(
+          controller: _searchCtl,
           textInputAction: TextInputAction.search,
           onChanged: (v) => setState(() => _query = v.trim()),
           decoration: InputDecoration(
             hintText: 'חיפוש מוצר, למשל "חלב" או "שמפו"',
             prefixIcon: const Icon(Icons.search_rounded),
+            suffixIcon: _query.isEmpty
+                ? null
+                : IconButton(tooltip: 'נקה חיפוש', icon: const Icon(Icons.close_rounded), onPressed: _clearSearch),
             filled: true,
             fillColor: cs.surfaceContainerHigh,
             isDense: true,
@@ -564,6 +577,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
   Widget _errorView() => _EmptyView(text: _error!, action: 'נסה שוב', onAction: _load, icon: Icons.wifi_off_rounded);
 
+  void _clearSearch() {
+    Haptics.select();
+    _searchCtl.clear();
+    setState(() {
+      _query = '';
+      _group = null;
+    });
+  }
+
   String _relTime(DateTime t) {
     final l = t.toLocal();
     final now = DateTime.now();
@@ -634,7 +656,7 @@ class _Notice extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 4, 4),
       decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
         Expanded(child: Text(text, style: TextStyle(color: cs.onSurface))),

@@ -212,19 +212,16 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.outlined(
-                icon: const Icon(Icons.copy),
-                tooltip: 'העתק',
-                onPressed: () {
-                  Haptics.commit();
-                  Clipboard.setData(ClipboardData(text: shareText(deal, storeName)));
-                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('הועתק')));
-                },
-              ),
+              _CopyButton(text: shareText(deal, storeName)),
             ]),
             const SizedBox(height: 16),
             Text('מוצרים במבצע (${deal.items.length})', style: tt.titleSmall),
             for (final it in deal.items.take(60)) _ItemRow(item: it, deal: deal),
+            if (deal.items.length > 60)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text('ועוד ${deal.items.length - 60} מוצרים במבצע הזה. חפש אותם במסך המחירים.', style: tt.bodySmall),
+              ),
           ],
         ),
       );
@@ -251,10 +248,13 @@ class _ItemRow extends StatelessWidget {
       if (item.min30 != null) 'המחיר הרגיל היה ₪${money(item.min30!)} בחודש האחרון',
     ];
     final wl = Watchlist.instance;
+    final sl = ShoppingList.instance;
     return ListenableBuilder(
-      listenable: wl,
+      listenable: Listenable.merge([wl, sl]),
       builder: (context, _) {
         final on = wl.has('product', item.code);
+        // a snackbar would open behind this sheet, so the button itself shows that the item is on the list
+        final inList = sl.items.any((i) => !i.done && i.code == item.code);
         return ListTile(
           contentPadding: EdgeInsets.zero,
           leading: ProductImage(code: item.code, size: 48, fallback: CategoryTile.forDeal(deal, size: 48)),
@@ -263,14 +263,15 @@ class _ItemRow extends StatelessWidget {
           isThreeLine: true,
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
-              tooltip: 'הוסף לרשימת הקניות',
-              icon: const Icon(Icons.add_shopping_cart_rounded),
+              tooltip: inList ? 'ברשימה. לחיצה מוסיפה עוד' : 'הוסף לרשימת הקניות',
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                child: Icon(inList ? Icons.playlist_add_check_rounded : Icons.add_shopping_cart_rounded,
+                    key: ValueKey(inList), color: inList ? Theme.of(context).colorScheme.primary : null),
+              ),
               onPressed: () {
                 Haptics.commit();
-                ShoppingList.instance.addItem(item.name, code: item.code, qty: deal.buyQty > 1 ? deal.buyQty.round() : 1);
-                ScaffoldMessenger.of(context)
-                  ..hideCurrentSnackBar()
-                  ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: ${item.name}')));
+                sl.addItem(item.name, code: item.code, qty: deal.buyQty > 1 ? deal.buyQty.round() : 1);
               },
             ),
             IconButton(
@@ -311,4 +312,28 @@ class _Note extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Copy button that turns into a check: a snackbar would open behind the sheet.
+class _CopyButton extends StatefulWidget {
+  final String text;
+  const _CopyButton({required this.text});
+
+  @override
+  State<_CopyButton> createState() => _CopyButtonState();
+}
+
+class _CopyButtonState extends State<_CopyButton> {
+  bool _copied = false;
+
+  @override
+  Widget build(BuildContext context) => IconButton.outlined(
+        icon: Icon(_copied ? Icons.check_rounded : Icons.copy),
+        tooltip: _copied ? 'הועתק' : 'העתק',
+        onPressed: () {
+          Haptics.commit();
+          Clipboard.setData(ClipboardData(text: widget.text));
+          setState(() => _copied = true);
+        },
+      );
 }

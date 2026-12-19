@@ -553,7 +553,7 @@ class _ListScreenState extends State<ListScreen> {
             duration: const Duration(milliseconds: 200),
             opacity: i.done ? 0.5 : 1,
             child: Container(
-              padding: const EdgeInsets.fromLTRB(10, 8, 6, 8),
+              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 6, 8),
               decoration: BoxDecoration(
                 color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
                 borderRadius: BorderRadius.circular(16),

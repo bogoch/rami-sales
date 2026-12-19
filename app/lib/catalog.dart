@@ -48,7 +48,20 @@ class Catalog {
   }
 
   /// Search by words; products on promotion first, then shortest names (most generic).
+  /// Screens call [search] from build(), so the same query runs on every rebuild (list polling, typing in
+  /// another field). Recent results are kept; the catalog itself never changes after loading.
+  final _searchCache = <String, List<Product>>{};
+
   List<Product> search(String q, {int limit = 8, bool onPromoOnly = false}) {
+    final key = '$limit|$onPromoOnly|$q';
+    final cached = _searchCache.remove(key);
+    if (cached != null) return _searchCache[key] = cached; // re-insert: most recent last
+    final r = _search(q, limit, onPromoOnly);
+    if (_searchCache.length >= 40) _searchCache.remove(_searchCache.keys.first);
+    return _searchCache[key] = r;
+  }
+
+  List<Product> _search(String q, int limit, bool onPromoOnly) {
     final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     if (words.isEmpty) return const [];
     final hits = products.where((p) => p.matches(words) && (!onPromoOnly || p.promoId != null)).toList()

@@ -4,6 +4,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
@@ -263,7 +264,13 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    return GestureDetector(
+    // swipes have no screen-reader equivalent; expose them as actions
+    return Semantics(
+      customSemanticsActions: {
+        CustomSemanticsAction(label: widget.endLabel): widget.onEnd,
+        CustomSemanticsAction(label: widget.startLabel): widget.onStart,
+      },
+      child: GestureDetector(
       onHorizontalDragUpdate: _update,
       onHorizontalDragEnd: _end,
       onHorizontalDragCancel: () => _end(DragEndDetails()),
@@ -304,6 +311,7 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
         },
         child: widget.child,
       ),
+    ),
     );
   }
 }
