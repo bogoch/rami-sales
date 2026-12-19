@@ -11,6 +11,7 @@ perms = [
     "android.permission.REQUEST_INSTALL_PACKAGES",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
+    "android.permission.CAMERA",
 ]
 for p in perms:
     if p not in s:
