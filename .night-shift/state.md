@@ -17,3 +17,4 @@
 - 00:40 07 bought count once per trip (12h entries, never lowers a real count) → main c377437 (review FIX once, SHIP; I added _ended.clear() on pull)
 - 01:00 15 wide screens centered column + share icon + 48px targets → main (review SHIP)
 - 01:15 12 list honest total + less red rows → main (review FIX once: dropped overstated 'עד X%' pill)
+- 01:25 14 deals hero calm dark card + tighter header + one snackbar at a time → main 25abbd6 (review FIX once: refresh offset). Taste call: show Yonatan.
