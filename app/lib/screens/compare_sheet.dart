@@ -108,13 +108,13 @@ class _CompareSheetState extends State<_CompareSheet> {
                       title: Text(b.storeName, style: const TextStyle(fontWeight: FontWeight.w600)),
                       subtitle: Text([
                         if (b == best && r.baskets.length > 1) 'הכי זול',
-                        if (b != best) '+₪${money(b.total - best!.total)}',
-                        if (b.saved > 0.5) 'כולל ₪${money(b.saved)} מבצעים',
+                        if (b != best) '+${nis(b.total - best!.total)}',
+                        if (b.saved > 0.5) 'כולל ${nis(b.saved)} מבצעים',
                         if (b.missing.isNotEmpty)
                           'חסר: ${b.missing.map((c) => r.names[c] ?? c).take(2).join(', ')}'
                               '${b.missing.length > 2 ? ' ועוד ${b.missing.length - 2}' : ''}',
                       ].join(' · ')),
-                      trailing: Text('₪${money(b.total)}', style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      trailing: Text('${nis(b.total)}', style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                       onTap: b.storeId == widget.settings.storeId
                           ? null
                           : () {

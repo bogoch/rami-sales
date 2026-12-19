@@ -61,12 +61,21 @@ class RamiSalesApp extends StatelessWidget {
         secondaryContainer: dark ? const Color(0xFF4A2426) : const Color(0xFFFADCD9),
         onSecondaryContainer: dark ? const Color(0xFFF7DAD7) : const Color(0xFF5A1216),
         surfaceTint: Colors.transparent,
+        // snackbars: warm neutral, not the pink slab a seeded scheme gives in dark mode
+        inverseSurface: dark ? const Color(0xFFE6E3DF) : const Color(0xFF2B2927),
+        onInverseSurface: dark ? const Color(0xFF1C1B1A) : const Color(0xFFEDEBE8),
+        inversePrimary: dark ? const Color(0xFFC1121F) : const Color(0xFFFFB3AE),
       );
       return ThemeData(
         colorScheme: cs,
         useMaterial3: true,
         scaffoldBackgroundColor: b == Brightness.dark ? cs.surface : cs.surfaceContainer,
         splashFactory: NoSplash.splashFactory, // press feedback comes from scale, not ink ripples
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
         bottomSheetTheme: const BottomSheetThemeData(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
         ),

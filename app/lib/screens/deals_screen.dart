@@ -534,7 +534,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
       duration: Duration(seconds: 6),
-      content: Text('טיפ: החלק מבצע שמאלה כדי להוסיף לרשימת הקניות, או ימינה כדי להסתיר אותו'),
+      content: Text('החלקה שמאלה מוסיפה לרשימה, ימינה מסתירה. או לחצו על סל הקניות בכרטיס.'),
     ));
   }
 
@@ -775,7 +775,7 @@ class _GroupTile extends StatelessWidget {
             child: PIcon(
               style.icon,
               size: 28,
-              color: selected ? Colors.white : (dark ? Color.lerp(style.color, Colors.white, 0.35)! : style.color),
+              color: selected ? Colors.white : (dark ? Color.lerp(style.color, Colors.white, 0.35)! : Color.lerp(style.color, Colors.black, 0.2)!),
             ),
           ),
           const SizedBox(height: 6),
@@ -820,7 +820,7 @@ class _HeroCard extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: white)),
-                Text('הנחה · חוסכים ₪${money(it.save * deal.buyQty)}',
+                Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
                     style: TextStyle(color: white.withValues(alpha: 0.9), fontSize: 12.5, fontWeight: FontWeight.w600)),
               ]),
             ),
@@ -837,7 +837,7 @@ class _HeroCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: white, fontSize: 15, fontWeight: FontWeight.w700, height: 1.25)),
           const SizedBox(height: 2),
-          Text('${offerText(deal)} · במקום ₪${money(it.regular)}',
+          Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: white.withValues(alpha: 0.9), fontSize: 12.5)),

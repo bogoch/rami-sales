@@ -109,16 +109,15 @@ class CategoryTile extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.3),
       ),
       alignment: Alignment.center,
-      child: PIcon(icon, size: size * 0.56, color: dark ? Color.lerp(color, Colors.white, 0.35)! : color),
+      child: PIcon(icon, size: size * 0.56, color: dark ? Color.lerp(color, Colors.white, 0.35)! : Color.lerp(color, Colors.black, 0.2)!),
     );
   }
 }
 
-/// Discount strength → color, so strong deals stand out at a glance.
+/// Discount strength → color: only the strong deals (50%+) get the brand red, so red keeps meaning something.
 Color pctColor(BuildContext context, double pct) {
   final dark = Theme.of(context).brightness == Brightness.dark;
   if (pct >= 50) return dark ? const Color(0xFFFF6B6B) : const Color(0xFFC1121F);
-  if (pct >= 30) return dark ? const Color(0xFFFFA94D) : const Color(0xFFD9480F);
   return Theme.of(context).colorScheme.onSurface;
 }
 

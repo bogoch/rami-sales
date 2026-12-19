@@ -38,6 +38,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   }
 
   bool _showCart = false;
+  /// Ticked rows stay in place with a check for a moment before they leave, so the row under the thumb doesn't jump.
+  final Set<String> _leaving = {};
 
   void _changed() {
     if (mounted) setState(() {});
@@ -50,8 +52,16 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   /// Tick with a thumb in a moving aisle: easy to hit the wrong row, so every tick can be undone.
   void _tick(ListItem i) {
+    if (_leaving.remove(i.id)) {
+      setState(() {}); // a second tap within the moment takes it back
+      return;
+    }
     Haptics.commit();
-    sl.toggleDone(i.id);
+    setState(() => _leaving.add(i.id));
+    Future.delayed(const Duration(milliseconds: 450), () {
+      if (!mounted || !_leaving.remove(i.id)) return;
+      sl.toggleDone(i.id);
+    });
     final m = ScaffoldMessenger.of(context);
     m.hideCurrentSnackBar();
     m.showSnackBar(SnackBar(persist: false, 
@@ -60,7 +70,11 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       action: SnackBarAction(
         label: 'בטל',
         onPressed: () {
-          if (sl.items.any((x) => x.id == i.id && x.done)) sl.toggleDone(i.id);
+          if (_leaving.remove(i.id)) {
+            if (mounted) setState(() {});
+          } else if (sl.items.any((x) => x.id == i.id && x.done)) {
+            sl.toggleDone(i.id);
+          }
         },
       ),
     ));
@@ -89,17 +103,24 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(6),
-          child: LinearProgressIndicator(
-            value: total == 0 ? 0 : done / total,
-            minHeight: 6,
-            backgroundColor: cs.surfaceContainerHigh,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: total == 0 ? 0 : done / total),
+            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
+            curve: Curves.easeOutCubic,
+            builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 6, backgroundColor: cs.surfaceContainerHigh),
           ),
         ),
       ),
       body: open.isEmpty
           ? Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.check_circle_rounded, size: 64, color: cs.primary),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(begin: reduceMotion(context) ? 1 : 0.85, end: 1),
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutBack,
+                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
+                  child: Icon(Icons.check_circle_rounded, size: 64, color: cs.primary),
+                ),
                 const SizedBox(height: 12),
                 Text('הכל בעגלה', style: display(context, 26)),
                 if (widget.onFinish != null && done > 0) ...[
@@ -177,11 +198,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final cs = Theme.of(context).colorScheme;
     final price = widget.priceText(i);
     final deal = widget.onDeal(i);
+    final leaving = _leaving.contains(i.id);
+    final fast = reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Semantics(
         button: true,
-        checked: false,
+        checked: leaving,
         label: [i.name, if (price != null) price].join(', '),
         excludeSemantics: true,
         child: Pressable(
@@ -193,14 +216,26 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           decoration: BoxDecoration(
             color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(18),
-            border: deal ? Border.all(color: cs.primary, width: 2) : null,
           ),
-          child: Row(children: [
-            Icon(Icons.radio_button_unchecked_rounded, size: 32, color: cs.outline),
+          child: AnimatedOpacity(
+            duration: fast,
+            opacity: leaving ? 0.5 : 1,
+            child: Row(children: [
+            AnimatedSwitcher(
+              duration: fast,
+              switchInCurve: Curves.easeOutCubic,
+              transitionBuilder: (c, a) => ScaleTransition(
+                  scale: Tween(begin: 0.6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
+              child: leaving
+                  ? Icon(Icons.check_circle_rounded, key: const ValueKey(1), size: 32, color: cs.primary)
+                  : Icon(Icons.radio_button_unchecked_rounded, key: const ValueKey(0), size: 32, color: cs.outline),
+            ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(i.name, style: display(context, 21, weight: FontWeight.w600)),
+                Text(i.name,
+                    style: display(context, 21, weight: FontWeight.w600)
+                        .copyWith(decoration: leaving ? TextDecoration.lineThrough : null)),
                 if (price != null)
                   Text(price,
                       style: TextStyle(fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
@@ -211,12 +246,14 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             if (i.kg != null || i.qty > 1)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(10)),
+                // a quantity, not a deal tag: neutral
+                decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
                 child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
                     textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.onSecondaryContainer)),
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cs.onSurface)),
               ),
           ]),
+          ),
         ),
       ),
       ),

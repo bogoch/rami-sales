@@ -247,8 +247,8 @@ class _ListScreenState extends State<ListScreen> {
         content: Text(trip == null
             ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
             : milestone != null
-                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ₪${money(total)} נשמרה'
-                : 'נשמרה קנייה של ₪${money(total)}${saved >= 1 ? ', חסכתם ₪${money(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ₪${money(left)} החודש' : ' · חריגה של ₪${money(-left)}'}'),
+                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ${nis(total)} נשמרה'
+                : 'נשמרה קנייה של ${nis(total)}${saved >= 1 ? ', חסכתם ${nis(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ${nis(left)} החודש' : ' · חריגה של ${nis(-left)}'}'),
         action: SnackBarAction(
           label: 'בטל',
           onPressed: () {
@@ -272,7 +272,7 @@ class _ListScreenState extends State<ListScreen> {
           final p = _priceOf(i);
           if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
           final c = lineCost(p, i.amount, byWeight: i.kg != null);
-          return '₪${money(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
+          return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
         },
       ),
     ));
@@ -294,7 +294,7 @@ class _ListScreenState extends State<ListScreen> {
       if (p != null) total += _costOf(i)!.cost;
       b.write('• ${i.name}${i.kg != null ? ' ${_kgText(i.kg!)}' : i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
     }
-    if (total > 0) b.write('\nהערכה: ₪${money(total)}');
+    if (total > 0) b.write('\nהערכה: ${nis(total)}');
     launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(b.toString().trim())}'),
         mode: LaunchMode.externalApplication);
   }
@@ -474,7 +474,7 @@ class _ListScreenState extends State<ListScreen> {
                       IconButton(
                           tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan),
                     ])
-                  : IconButton(icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
+                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
               filled: true,
               fillColor: cs.surfaceContainerHigh,
               isDense: true,
@@ -505,7 +505,7 @@ class _ListScreenState extends State<ListScreen> {
                           Padding(
                             padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
                             child: Text(
-                                ['בעגלה · ${done.length}', if (inCart > 0) '₪${money(inCart)} עד עכשיו'].join(' · '),
+                                ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
                                 style: tt.titleSmall),
                           ),
                         for (final i in done) _row(i),
@@ -558,9 +558,9 @@ class _ListScreenState extends State<ListScreen> {
               ),
               title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text([
-                '₪${money(ep.price)}',
-                if (ep.item != null) 'במבצע (במקום ₪${money(p.price)})',
-                if (p.perUnit != null && unitLabel(p.unit) != null) '₪${money(p.perUnit!)} ${unitLabel(p.unit)}',
+                '${nis(ep.price)}',
+                if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
+                if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
               ].join(' · ')),
               trailing: ep.item != null ? Icon(Icons.local_offer_rounded, color: cs.primary, size: 20) : null,
               onTap: () => _add(p.name, code: p.code),
@@ -618,8 +618,14 @@ class _ListScreenState extends State<ListScreen> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(children: [
-                Icon(i.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                    color: i.done ? cs.primary : cs.outline),
+                AnimatedSwitcher(
+                  duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 160),
+                  switchInCurve: Curves.easeOutCubic,
+                  transitionBuilder: (c, a) => ScaleTransition(
+                      scale: Tween(begin: 0.6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
+                  child: Icon(i.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                      key: ValueKey(i.done), color: i.done ? cs.primary : cs.outline),
+                ),
                 const SizedBox(width: 10),
                 if (i.code != null) ...[
                   ProductImage(
@@ -639,7 +645,7 @@ class _ListScreenState extends State<ListScreen> {
                     if (ep != null || i.by.isNotEmpty || textDeals.isNotEmpty)
                       Text(
                         [
-                          if (ep != null) '₪${money(lineCost(ep, i.amount, byWeight: i.kg != null).cost)}',
+                          if (ep != null) '${nis(lineCost(ep, i.amount, byWeight: i.kg != null).cost)}',
                           if (ep?.item != null) 'במבצע${ep!.deal!.buyQty > 1 ? ' (${offerText(ep.deal!)})' : ''}',
                           if (textDeals.isNotEmpty)
                             textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
@@ -692,7 +698,7 @@ class _ListScreenState extends State<ListScreen> {
                       ),
                   ]),
                 ),
-                if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
+                if (!i.done && i.kg == null && (ep?.item != null || textDeals.isNotEmpty))
                   _DealPill(text: ep?.item != null ? '−${pctText(ep!.item!.pct)}' : 'מבצע'),
                 if (!i.done) _qty(i),
               ]),
@@ -747,8 +753,8 @@ class _ListScreenState extends State<ListScreen> {
           Expanded(
             child: Text(
               list.length == 1
-                  ? 'יש קופון ל${list.first.item.name}${save >= 1 ? ' (₪${money(save)})' : ''}. לגזור לפני הקנייה'
-                  : '${list.length} קופונים לגזור לפני הקנייה${save >= 1 ? ' · ₪${money(save)}' : ''}',
+                  ? 'יש קופון ל${list.first.item.name}${save >= 1 ? ' (${nis(save)})' : ''}. לגזור לפני הקנייה'
+                  : '${list.length} קופונים לגזור לפני הקנייה${save >= 1 ? ' · ${nis(save)}' : ''}',
               style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
           ),
@@ -808,7 +814,7 @@ class _ListScreenState extends State<ListScreen> {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'עוד ₪${money(g.min - total)} בסל ומקבלים את המבצע על ${g.name}${more > 0 ? ' (ועוד $more)' : ''}',
+              'עוד ${nis(g.min - total)} בסל ומקבלים את המבצע על ${g.name}${more > 0 ? ' (ועוד $more)' : ''}',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
             ),
           ),
@@ -824,7 +830,7 @@ class _ListScreenState extends State<ListScreen> {
           ),
         ),
         const SizedBox(height: 4),
-        Text('₪${money(total)} מתוך ₪${money(g.min)}',
+        Text('${nis(total)} מתוך ${nis(g.min)}',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
       ]),
     );
@@ -1005,15 +1011,18 @@ class _ListScreenState extends State<ListScreen> {
           child: Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('הערכה: ₪${money(total)}', style: display(context, 20, weight: FontWeight.w700)),
+                Text('הערכה: ${nis(total)}',
+                    maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: display(context, 20, weight: FontWeight.w700)),
                 Text(
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   [
-                    '$count פריטים',
-                    if (inCart > 0) '₪${money(inCart)} כבר בעגלה',
-                    if (saved > 0.5) 'חוסכים ₪${money(saved)} במבצעים',
+                    count == 1 ? 'פריט אחד' : '$count פריטים',
+                    if (inCart > 0) '${nis(inCart)} כבר בעגלה',
+                    if (saved > 0.5) 'חוסכים ${nis(saved)} במבצעים',
                     if (unpriced > 0) '$unpriced בלי מחיר',
                   ].join(' · '),
-                  style: TextStyle(fontSize: 12.5, color: cs.onSurfaceVariant),
+                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
                 ),
               ]),
             ),
@@ -1110,6 +1119,7 @@ class _ShareHouseholdState extends State<_ShareHousehold> {
                   textDirection: TextDirection.ltr, style: display(context, 24, weight: FontWeight.w700)),
             ),
             IconButton(
+              tooltip: 'העתק קוד',
               icon: const Icon(Icons.copy_rounded),
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: code));
@@ -1194,10 +1204,10 @@ class _DealPill extends StatelessWidget {
     return Container(
       margin: const EdgeInsetsDirectional.only(start: 6),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
       child: Text(text,
           textDirection: TextDirection.ltr,
-          style: TextStyle(color: cs.onPrimary, fontSize: 12, fontWeight: FontWeight.w700)),
+          style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
     );
   }
 }
@@ -1357,7 +1367,7 @@ class _TextItemSheet extends StatelessWidget {
             for (final e in cheapest)
               ListTile(
                 title: Text(e.p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('₪${money(e.pu)} ${perUnitLabel(e.p.unit)}'),
+                subtitle: Text('${nis(e.pu)} ${perUnitLabel(e.p.unit)}'),
                 trailing: TextButton(
                   onPressed: () {
                     Haptics.commit();

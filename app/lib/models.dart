@@ -169,3 +169,11 @@ String prettyDesc(String s) {
 /// where two local midnights can be 23 or 25 hours apart.
 int calendarDays(DateTime from, DateTime to) =>
     DateTime.utc(to.year, to.month, to.day).difference(DateTime.utc(from.year, from.month, from.day)).inDays;
+
+/// The total a "N ב־X" deal asks for. The pipeline stores the unit price rounded to agorot, so 20/3 comes back
+/// as 6.67 and ×3 would show "₪20.01": snap to the nearest 10 agorot when that is clearly what was meant.
+double dealTotal(Deal d) {
+  final t = d.best.promo * d.buyQty;
+  final r = (t * 10).round() / 10;
+  return (t - r).abs() < 0.05 ? r : t;
+}

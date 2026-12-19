@@ -2,9 +2,16 @@ import 'models.dart';
 import 'settings.dart';
 
 String money(double v) {
-  final s = v.toStringAsFixed(2);
-  return s.endsWith('.00') ? s.substring(0, s.length - 3) : s;
+  var s = v.toStringAsFixed(2);
+  if (s.endsWith('.00')) s = s.substring(0, s.length - 3);
+  // thousands: "₪12,345.60" (the budget field strips commas when it reads a value back)
+  return s.replaceAllMapped(RegExp(r'^(-?\d+)'), (m) => m[1]!.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ','));
 }
+
+/// A shekel amount, "₪12.90". One place for the format, so it can change without touching every screen
+/// (bidi marks around it hid the amount in some fonts, so it is plain for now).
+String nis(double v) => '₪${money(v)}';
+
 
 String pctText(double v) => '${v.round()}%';
 
@@ -43,6 +50,7 @@ String? endingText(Deal d, DateTime now) {
   return switch (left) {
     0 => 'נגמר היום',
     1 => 'נגמר מחר',
+    2 => 'נגמר בעוד יומיים',
     _ => 'נגמר בעוד $left ימים',
   };
 }
@@ -61,7 +69,7 @@ List<String> tagTexts(Deal d) {
   if (d.inflated) out.add('מבצע מנופח');
   for (final t in d.tags) {
     if (t == 'minBasket') {
-      out.add(d.minBasket != null ? 'בקנייה מעל ₪${money(d.minBasket!)}' : 'מותנה בסכום קנייה');
+      out.add(d.minBasket != null ? 'בקנייה מעל ${nis(d.minBasket!)}' : 'מותנה בסכום קנייה');
     } else if (t == 'limit') {
       out.add('מוגבל ל־${d.limit}');
     } else if (tagLabels.containsKey(t)) {
@@ -75,9 +83,9 @@ List<String> tagTexts(Deal d) {
 String offerText(Deal d) {
   final it = d.best;
   if (d.buyQty > 1) {
-    return '${d.buyQty.round()} ב־₪${money(it.promo * d.buyQty)}';
+    return '${d.buyQty.round()}\u00A0ב־${nis(dealTotal(d))}';
   }
-  return '₪${money(it.promo)}${it.unit == 'kg' && it.regPU == it.regular ? ' לק״ג' : ''}';
+  return '${nis(it.promo)}${it.unit == 'kg' && it.regPU == it.regular ? ' לק״ג' : ''}';
 }
 
 class Filter {
@@ -172,18 +180,18 @@ List<({String title, String body, bool warn})> dealNotes(Deal d) {
   if (d.inflated) {
     out.add((
       title: 'מבצע מנופח',
-      body: 'המחיר הרגיל עלה החודש מ־₪${money(it.min30!)} ל־₪${money(it.regular)}. '
+      body: 'המחיר הרגיל עלה החודש מ־${nis(it.min30!)} ל־${nis(it.regular)}. '
           'לעומת המחיר הקודם ההנחה היא רק ${pctText(d.realPct.clamp(0, 100))}.',
       warn: true,
     ));
   }
   if (d.buyQty > 1) {
     final n = d.buyQty.round();
-    final total = it.promo * d.buyQty;
+    final total = dealTotal(d);
     out.add((
-      title: 'המחיר האמיתי: ₪${money(it.promo)} ליחידה',
-      body: 'צריך לקנות $n כדי לקבל אותו: ₪${money(total)} במקום ₪${money(it.regular * d.buyQty)}. '
-          'מי שצריך רק אחד משלם ₪${money(it.regular)}, בלי הנחה.',
+      title: 'המחיר האמיתי: ${nis(it.promo)} ליחידה',
+      body: 'צריך לקנות $n כדי לקבל אותו: ${nis(total)} במקום ${nis(it.regular * d.buyQty)}. '
+          'מי שצריך רק אחד משלם ${nis(it.regular)}, בלי הנחה.',
       warn: false,
     ));
   }
@@ -205,8 +213,8 @@ List<({String title, String body, bool warn})> dealNotes(Deal d) {
   final every = gapDays.round();
   return (
     title: 'כדאי להצטייד',
-    body: 'אתם קונים את זה בערך כל $every ימים, והמבצע ${left == 0 ? 'נגמר היום' : left == 1 ? 'נגמר מחר' : 'נגמר בעוד $left ימים'}. '
-        'עוד $extra עכשיו ${extra == 1 ? 'חוסך' : 'חוסכים'} כ־₪${money(save)} לעומת הפעם הבאה, אם זה נשמר.',
+    body: 'אתם קונים את זה בערך כל $every ימים, והמבצע ${left == 0 ? 'נגמר היום' : left == 1 ? 'נגמר מחר' : left == 2 ? 'נגמר בעוד יומיים' : 'נגמר בעוד $left ימים'}. '
+        'עוד $extra עכשיו ${extra == 1 ? 'חוסך' : 'חוסכים'} כ־${nis(save)} לעומת הפעם הבאה, אם זה נשמר.',
     warn: false,
   );
 }
@@ -217,7 +225,7 @@ String shareText(Deal d, String storeName) {
     ..writeln('🔥 ${d.desc}')
     ..writeln(d.isComplex
         ? it.name
-        : '${it.name}: ₪${money(it.regular)} ← ${offerText(d)} (${pctText(d.pct)} הנחה)');
+        : '${it.name}: ${nis(it.regular * (d.buyQty > 1 ? d.buyQty : 1))} ← ${offerText(d)} (${pctText(d.pct)} הנחה)');
   final tags = tagTexts(d);
   if (tags.isNotEmpty) b.writeln(tags.join(' · '));
   if (d.end != null) b.writeln('עד ${d.end!.day}.${d.end!.month}');

@@ -136,7 +136,7 @@ class _WatchScreenState extends State<WatchScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              IconButton.filled(onPressed: _addText, icon: const Icon(Icons.add_rounded)),
+              IconButton.filled(tooltip: 'הוסף למעקב', onPressed: _addText, icon: const Icon(Icons.add_rounded)),
             ]),
           ),
           const SizedBox(height: 10),

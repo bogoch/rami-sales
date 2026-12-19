@@ -127,7 +127,9 @@ int dealUnits(Deal deal, int qty) {
   if (byWeight) return (cost: it.promo * amount, saved: (it.regular - it.promo) * amount);
   final n = amount.round();
   final u = dealUnits(d, n);
-  return (cost: u * it.promo + (n - u) * it.regular, saved: u * (it.regular - it.promo));
+  final buy = d.buyQty.round() < 1 ? 1 : d.buyQty.round();
+  final dealCost = d.buyQty > 1 ? (u ~/ buy) * dealTotal(d) : u * it.promo;
+  return (cost: dealCost + (n - u) * it.regular, saved: u * it.regular - dealCost);
 }
 
 ({double price, Deal? deal, DealItem? item}) effectivePrice(Product p, Map<String, Deal> dealsById,
