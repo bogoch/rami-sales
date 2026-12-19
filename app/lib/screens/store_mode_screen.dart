@@ -526,7 +526,7 @@ class _ClubCardSheet extends StatelessWidget {
           // scanners read dark bars on light; keep the card white in dark mode too
           ExcludeSemantics(
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
