@@ -14,3 +14,4 @@
 - 00:05 10 updater URL check → main e507001 (review SHIP; I removed passing sha256 to ota_update: possible commons-codec clash on Android 7-9 can't be verified here)
 - 00:10 06 watch whole words → main 6220088 (review FIX once: תה/תות, מים/מי פה)
 - 00:12 08 notification taps open right tab + promo filter uses live deals → main 844e90c (review SHIP)
+- 00:40 07 bought count once per trip (12h entries, never lowers a real count) → main c377437 (review FIX once, SHIP; I added _ended.clear() on pull)
