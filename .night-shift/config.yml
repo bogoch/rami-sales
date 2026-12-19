@@ -1,4 +1,4 @@
-# Night shift settings (2026-12-19). Answers pending on cards: recommended defaults used until Yonatan answers.
+# Night shift settings (2026-12-19), all five answered by Yonatan.
 mode: main             # Yonatan chose: each verified change goes to main (each app/** push builds an APK release)
 focus: [all]
 end_time: until-stopped
