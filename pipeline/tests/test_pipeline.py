@@ -278,3 +278,17 @@ def test_insurance_regex():
 
 if __name__ == "__main__":
     test_build(); test_new_products(); test_shrinkflation(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")
+
+
+def test_unit_basis_size_in_litres_under_ml_unit():
+    from deals import unit_basis
+    from parse import Item
+    mk = lambda name, q, uom: Item("x", name, "", 49.4, q, uom, False, "")
+    # Quantity in litres under a 100ml unit: the name confirms it
+    assert unit_basis(mk("כביסכל ג'מבו ביו 2.7 לי", 2.7, "100 מיליליטר")) == ("l", 2.7)
+    # tiny quantity the name doesn't explain: no per-unit rather than a wrong one
+    assert unit_basis(mk("כביסכל ג'מבו ביו רוז", 2.7, "100 מיליליטר")) is None
+    # normal grams / ml keep working
+    assert unit_basis(mk("עוגיות", 210, "100 גרם")) == ("kg", 0.21)
+    assert unit_basis(mk("רוטב סויה 290", 290, "100 מיליליטר")) == ("l", 0.29)
+    assert unit_basis(mk("שמרים 11 גרם", 11, "100 גרם")) == ("kg", 0.011)
