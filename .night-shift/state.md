@@ -1,8 +1,7 @@
-## עכשיו (00:07)
-רץ: 19 מחירים + רשימה (תיקון), 26 כרטיס מועדון במצב סופר (סקירה)
-נכנסו: 17 · נכשלו: 0 · מחכים לך: 1 (PR 48)
-בריאות: טסטים pass (131 app, 17 pipeline) · analyze 0 errors
-הבא בתור: גילוי שני (עיצוב+באגים על שינויי הלילה)
+## עכשיו (00:12)
+רץ: גילוי שני (עיצוב+באגים על שינויי הלילה)
+נכנסו: 19 · נכשלו: 0 · מחכים לך: 1 (PR 48)
+בריאות: טסטים pass (138 app, 17 pipeline) · analyze 0 errors
 לעצירה: לכתוב כאן "עצור"
 
 ## Log
@@ -26,3 +25,5 @@
 - 23:50 22 store mode scan-to-tick (add+tick if not on list) → main (review SHIP + 3 follow-ups). Camera flow not run on a device.
 - 23:55 24+28 chart honest while deal history fills (note, 'הכי זול מאז 19.12', no wait verdict; no false 'cheaper since added') → main (review FIX once: off-by-one)
 - 00:06 23 "כמו בפעם הקודמת": trip lines back on the list, cart rows count as present, undo, lines kept on newest 30 trips → main 5ca2444 (review FIX once)
+- 00:09 19 prices idle state (our products chips, count), list empty buttons equal; stepper kept, padded 48 targets → main 029f1c1 (review FIX: StepperRow reverted)
+- 00:12 26 club number in store mode (big digits + Code128-B, set in Settings) → main 20abb6a (review FIX: quiet zone 32px; decoded by zxing). Till scan not tested.
