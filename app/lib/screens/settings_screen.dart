@@ -124,7 +124,7 @@ class SettingsScreen extends StatelessWidget {
                     ? 'בודק עדכונים…'
                     : updater.available != null
                         ? 'גרסה ${updater.available!.name} זמינה'
-                        : (updater.lastError ?? 'הנתונים מתעדכנים כל לילה מקבצי השקיפות של רמי לוי')),
+                        : (updater.lastError ?? 'הנתונים מגיעים מקבצי השקיפות של רמי לוי ומתעדכנים כמה פעמים ביום')),
                 trailing: updater.available != null
                     ? FilledButton(
                         onPressed: () => showUpdateSheet(context, updater.available!),

@@ -64,6 +64,13 @@ class Settings extends ChangeNotifier {
     minPct = _p.getDouble('minPct') ?? minPct;
     minSave = _p.getDouble('minSave') ?? minSave;
     hiddenTags = (_p.getStringList('hiddenTags') ?? []).toSet();
+    // Rami Levy insurance perks (mostly "₪1 coupon") flooded the top of the list; hidden by default (Dec 2026).
+    // One-time, so a user who turns them back on in settings keeps them.
+    if (_p.getBool('insuranceDefaultApplied') != true) {
+      hiddenTags.add('insurance');
+      await _p.setStringList('hiddenTags', hiddenTags.toList());
+      await _p.setBool('insuranceDefaultApplied', true);
+    }
     hiddenCats = (_p.getStringList('hiddenCats') ?? []).toSet();
     hiddenDeals = (_p.getStringList('hiddenDeals') ?? []).toSet();
     sort = SortBy.values[(_p.getInt('sort') ?? 0).clamp(0, SortBy.values.length - 1)];

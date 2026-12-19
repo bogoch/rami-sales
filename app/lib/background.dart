@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,10 +23,19 @@ const _channel = AndroidNotificationDetails(
   color: Color(0xFFD21F2C),
 );
 
-Future<void> initNotifications() async {
+/// Set when the user taps one of our notifications; the deals screen opens "מעקב" in response.
+final ValueNotifier<bool> openWatchRequested = ValueNotifier(false);
+
+Future<void> initNotifications({bool foreground = false}) async {
   await _notifs.initialize(
     settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_notify')),
+    onDidReceiveNotificationResponse: foreground ? (_) => openWatchRequested.value = true : null,
   );
+  if (foreground) {
+    // The tap callback doesn't fire when the tap is what launched the app.
+    final launch = await _notifs.getNotificationAppLaunchDetails();
+    if (launch?.didNotificationLaunchApp ?? false) openWatchRequested.value = true;
+  }
 }
 
 Future<bool> requestNotificationPermission() async {

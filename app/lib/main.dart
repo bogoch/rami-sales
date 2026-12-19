@@ -18,7 +18,7 @@ Future<void> main() async {
   await ShoppingList.instance.load();
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     try {
-      await initNotifications();
+      await initNotifications(foreground: true);
       await initBackground();
     } catch (_) {
       // notifications/background are best-effort; the app works without them

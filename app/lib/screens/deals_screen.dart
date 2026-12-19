@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../background.dart';
 import '../category_style.dart';
 import '../data.dart';
 import '../logic.dart';
@@ -38,6 +39,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   String? _group; // selected category group, null = all
   int _segment = 0; // 0 = good deals, 1 = gifts & complex
   late String _loadedStore;
+  final _heroCtl = PageController(viewportFraction: 0.84); // kept across rebuilds so the carousel doesn't jump back
 
   Settings get s => widget.settings;
 
@@ -52,7 +54,20 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _load();
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
+    openWatchRequested.addListener(_onOpenWatch);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onOpenWatch());
   }
+
+  /// A tapped notification opens "מעקב" (once the deals are in, so it can show what's on sale).
+  void _onOpenWatch() {
+    if (!openWatchRequested.value || !mounted) return;
+    openWatchRequested.value = false;
+    _openWatch();
+  }
+
+  void _openWatch() => Navigator.of(context).push(FluidRoute(
+        builder: (_) => WatchScreen(settings: s, file: _file, categories: _cats),
+      ));
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -63,6 +78,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    openWatchRequested.removeListener(_onOpenWatch);
+    _heroCtl.dispose();
     s.removeListener(_onSettings);
     widget.updater.removeListener(_onSettings);
     Watchlist.instance.removeListener(_onSettings);
@@ -224,9 +241,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                     child: const Icon(Icons.notifications_none_rounded),
                   ),
                   tooltip: 'מעקב',
-                  onPressed: () => Navigator.of(context).push(FluidRoute(
-                    builder: (_) => WatchScreen(settings: s, file: _file, categories: _cats),
-                  )),
+                  onPressed: _openWatch,
                 ),
                 IconButton(icon: const Icon(Icons.tune_rounded), tooltip: 'הגדרות', onPressed: _openSettings),
                 const SizedBox(width: 4),
@@ -465,7 +480,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         SizedBox(
           height: 176,
           child: PageView.builder(
-            controller: PageController(viewportFraction: 0.84),
+            controller: _heroCtl,
             padEnds: false,
             physics: kScrollPhysics,
             itemCount: top.length,

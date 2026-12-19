@@ -242,17 +242,7 @@ class _ListScreenState extends State<ListScreen> {
         decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(16)),
         child: Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
       ),
-      onDismissed: (_) {
-        Haptics.commit();
-        final copy = ListItem.fromJson(i.toJson());
-        sl.remove(i.id);
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(
-            content: Text('"${i.name}" נמחק'),
-            action: SnackBarAction(label: 'בטל', onPressed: () => sl.restore(copy)),
-          ));
-      },
+      onDismissed: (_) => _removeWithUndo(i),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Pressable(
@@ -310,11 +300,26 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
+  /// Deletes an item and offers "בטל" (swipe, or minus at quantity 1).
+  void _removeWithUndo(ListItem i) {
+    Haptics.commit();
+    final copy = ListItem.fromJson(i.toJson());
+    sl.remove(i.id);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text('"${i.name}" נמחק'),
+        action: SnackBarAction(label: 'בטל', onPressed: () => sl.restore(copy)),
+      ));
+  }
+
   Widget _qty(ListItem i) => Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
           visualDensity: VisualDensity.compact,
+          tooltip: i.qty <= 1 ? 'מחק' : 'פחות',
           icon: Icon(i.qty <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
           onPressed: () {
+            if (i.qty <= 1) return _removeWithUndo(i);
             Haptics.select();
             sl.setQty(i.id, i.qty - 1);
           },
