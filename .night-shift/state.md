@@ -22,3 +22,4 @@
 - 23:47 21 "תמיד במבצע" badge + new-member coupons hidden by default → main (review SHIP)
 - 23:47 27 free-text list items match deals by whole word, product first (+cuts: כנפיים עוף) → main (review FIX once)
 - 23:55 MOONSHOT 'מתחיל מחר' → draft PR #48 (review SHIP + caps + conditional-tag fix; not in main: pipeline change can't be tested against the real portal)
+- 23:46 20 finish trip asks 'כמה שילמתם בקופה?' (optional), budget uses paid, past trips editable → main (review FIX once: comma decimal, undo by timestamp)
