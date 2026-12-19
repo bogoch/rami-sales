@@ -1,7 +1,7 @@
-## עכשיו (00:45)
-עצירה התבקשה 00:31. מסיים: 34 "הכי זול שראינו" (תיקון אחרי סקירה), ואז דוח.
-נכנסו: 23 · נכשלו: 0 · מחכים לך: 1 (PR 48)
-בריאות: טסטים pass (170 app, 17 pipeline) · analyze 0 errors
+## עכשיו (00:55)
+הלילה הסתיים לבקשתך. הדוח: .night-shift/reports/2026-12-19.md
+נכנסו: 24 · נכשלו: 0 · מחכים לך: 1 (PR 48)
+בריאות: טסטים pass (188 app, 17 pipeline) · analyze 0 errors
 
 ## Log
 - 22:53 setup. Defaults used while setup cards are open.
@@ -32,3 +32,5 @@
 - 00:24 31 product on two deals: list/cart/trip pick deals over the whole basket, never above the old total (fuzz 3000 baskets in tests) → main dab2ccc (review FIX once: switch judged on basket total)
 - 00:31 Yonatan: finish current work and stop. 33 ("לא היה על המדף") not started.
 - 00:44 32 learned aisle order from store mode (visits <3h merge, undo removes, reset+undo in Settings) → main 8ca0616 (review FIX once: dispose notify, undo, split trips, heading layout)
+- 00:53 34 best price we have seen (local memory, honest claims only) → main 8e88496 (review FIX once: flat price, reload, hidden deals)
+- 00:55 night stopped; morning report written
