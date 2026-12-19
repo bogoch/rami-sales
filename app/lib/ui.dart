@@ -154,17 +154,23 @@ TextStyle display(BuildContext context, double size, {Color? color, FontWeight w
 class FluidRoute<T> extends PageRouteBuilder<T> {
   FluidRoute({required WidgetBuilder builder})
       : super(
-          transitionDuration: const Duration(milliseconds: 320),
-          reverseTransitionDuration: const Duration(milliseconds: 280),
+          transitionDuration: const Duration(milliseconds: 300),
+          reverseTransitionDuration: const Duration(milliseconds: 260),
           pageBuilder: (context, _, __) => builder(context),
           transitionsBuilder: (context, anim, secondary, child) {
             if (reduceMotion(context)) return FadeTransition(opacity: anim, child: child);
-            // Enter and exit along the same path (mirrored for RTL).
-            final curve = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+            // Enter and exit along the same path (mirrored for RTL); the page underneath drifts a little the
+            // other way, so the new one reads as on top of it rather than pasted over it.
+            const ease = Cubic(0.32, 0.72, 0, 1);
+            final curve = CurvedAnimation(parent: anim, curve: ease, reverseCurve: Curves.easeInCubic);
+            final under = CurvedAnimation(parent: secondary, curve: ease, reverseCurve: Curves.easeInCubic);
             final rtl = Directionality.of(context) == TextDirection.rtl;
             return SlideTransition(
-              position: Tween(begin: Offset(rtl ? -1 : 1, 0), end: Offset.zero).animate(curve),
-              child: child,
+              position: Tween(begin: Offset.zero, end: Offset(rtl ? 0.25 : -0.25, 0)).animate(under),
+              child: SlideTransition(
+                position: Tween(begin: Offset(rtl ? -1 : 1, 0), end: Offset.zero).animate(curve),
+                child: child,
+              ),
             );
           },
         );

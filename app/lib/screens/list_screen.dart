@@ -283,7 +283,7 @@ class _ListScreenState extends State<ListScreen> {
 
   void _storeMode() {
     Haptics.select();
-    Navigator.of(context).push(MaterialPageRoute(
+    Navigator.of(context).push(FluidRoute(
       builder: (_) => StoreModeScreen(
         department: _dept,
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
@@ -606,6 +606,13 @@ class _ListScreenState extends State<ListScreen> {
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
+      // same feel as the deals swipe: a tick when it arms, quick settle
+      dismissThresholds: const {DismissDirection.startToEnd: 0.35, DismissDirection.endToStart: 0.35},
+      movementDuration: const Duration(milliseconds: 220),
+      resizeDuration: const Duration(milliseconds: 220),
+      onUpdate: (d) {
+        if (d.reached && !d.previousReached) Haptics.select();
+      },
       background: Container(
         alignment: AlignmentDirectional.centerStart,
         padding: const EdgeInsets.symmetric(horizontal: 20),
