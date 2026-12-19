@@ -433,7 +433,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               ),
             if (_loading && file == null)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 sliver: SliverList.builder(itemCount: 5, itemBuilder: (_, i) => const _SkeletonCard()),
               )
             else if (_error != null && file == null)
@@ -457,7 +457,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 sliver: SliverList.builder(
                   itemCount: shown.length,
                   itemBuilder: (_, i) => Appear(
@@ -606,7 +606,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     return ListView(
       scrollDirection: Axis.horizontal,
       physics: kScrollPhysics,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       children: [
         tile('הכל', const GroupStyle(Color(0xFFD62828), 'basket'), _group == null,
             () => setState(() => _group = null)),
@@ -640,7 +640,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       padding: const EdgeInsets.only(top: 4, bottom: 6),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
           child: Text('הכי שווים היום', style: display(context, 19, weight: FontWeight.w700)),
         ),
         SizedBox(

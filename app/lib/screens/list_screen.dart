@@ -522,7 +522,7 @@ class _ListScreenState extends State<ListScreen> {
                   ? _empty(tt, cs)
                   : ListView(
                       physics: kScrollPhysics,
-                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       children: [
                         if (coupons.isNotEmpty) _couponBanner(coupons),
                         if (onDeal > 0) _dealBanner(onDeal),

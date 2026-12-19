@@ -146,7 +146,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             )
           : ListView(
               physics: kScrollPhysics,
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 32),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 for (var k = 0; k < open.length; k++) ...[
                   if (k == 0 || widget.department(open[k]) != widget.department(open[k - 1]))

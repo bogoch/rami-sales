@@ -29,11 +29,11 @@ class DealCard extends StatelessWidget {
     final showPU = pu != null && it.promoPU != null && it.regPU != it.regular;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 4),
       child: Pressable(
         onTap: () => showDealSheet(context, deal, storeName),
         child: Container(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(20),
