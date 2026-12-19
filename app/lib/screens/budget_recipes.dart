@@ -15,6 +15,53 @@ const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי',
 
 // ------------------------------------------------------------------ budget
 
+/// Asks what was paid at the till. [estimate] is what the app counted, [unpriced] the items it couldn't.
+/// Returns null when dismissed; `paid` is null for "skip" (finishing) or "back to the estimate" (editing).
+Future<({double? paid})?> askPaid(BuildContext context,
+    {required double estimate, int unpriced = 0, double? initial, bool finishing = false, String? title}) {
+  final ctl = TextEditingController(text: initial == null ? '' : money(initial));
+  double? parse() {
+    final v = double.tryParse(ctl.text.replaceAll(RegExp(r'[,₪\s]'), ''));
+    return v == null || v <= 0 ? null : v;
+  }
+
+  return showDialog<({double? paid})>(
+    context: context,
+    builder: (ctx) {
+      final cs = Theme.of(ctx).colorScheme;
+      final tt = Theme.of(ctx).textTheme;
+      return AlertDialog(
+        title: Text(title ?? (finishing ? 'סיימתם קנייה' : 'כמה שילמתם?')),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(estimate > 0 ? 'לפי המחירים באפליקציה: ${nis(estimate)}' : 'לפריטים אין מחיר באפליקציה',
+              style: tt.bodyLarge),
+          if (unpriced > 0)
+            Text(unpriced == 1 ? 'פריט אחד בלי מחיר לא נספר' : '$unpriced פריטים בלי מחיר לא נספרו',
+                style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+          const SizedBox(height: 14),
+          TextField(
+            controller: ctl,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(labelText: 'כמה שילמתם בקופה?', prefixText: '₪ ', hintText: 'לא חובה'),
+            onSubmitted: (_) => Navigator.pop(ctx, (paid: parse())),
+          ),
+        ]),
+        actions: [
+          if (finishing)
+            TextButton(onPressed: () => Navigator.pop(ctx, (paid: null)), child: const Text('דלג'))
+          else if (initial != null)
+            TextButton(onPressed: () => Navigator.pop(ctx, (paid: null)), child: const Text('לפי ההערכה'))
+          else
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ביטול')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, (paid: parse())), child: const Text('שמור')),
+        ],
+      );
+    },
+  );
+}
+
 /// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it.
 void showBudgetSheet(BuildContext context, {Future<PriceHistory>? history}) {
   Haptics.select();
@@ -153,6 +200,9 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   'כאן יופיעו הקניות שלך. בסוף קנייה לחץ על "סיימתי" ברשימה, והסכום של מה שבעגלה יישמר.',
                   style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
+              if (trips.isNotEmpty)
+                Text('לחצו על קנייה כדי לעדכן כמה שילמתם בקופה',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               for (final t in trips)
                 Dismissible(
                   key: ValueKey(t.at.millisecondsSinceEpoch),
@@ -167,8 +217,13 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   child: ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: Text('${t.at.day}.${t.at.month} · ${t.items == 1 ? 'פריט אחד' : '${t.items} פריטים'}'),
-                    subtitle: t.saved > 0.5 ? Text('חסכת ${nis(t.saved)}') : null,
-                    trailing: Text('${nis(t.total)}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    subtitle: _tripNote(t),
+                    trailing: Text(nis(t.spend), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                    onTap: () async {
+                      final r = await askPaid(context,
+                          estimate: t.total, initial: t.paid, title: 'הקנייה מ־${t.at.day}.${t.at.month}');
+                      if (r != null) await b.setPaid(t, r.paid);
+                    },
                   ),
                 ),
             ],
@@ -177,6 +232,14 @@ class _BudgetSheetState extends State<_BudgetSheet> {
       },
     );
   }
+}
+
+Widget? _tripNote(Trip t) {
+  final parts = [
+    if (t.paid != null) 'שולם בקופה · הערכה ${nis(t.total)}',
+    if (t.saved > 0.5) 'חסכת ${nis(t.saved)}',
+  ];
+  return parts.isEmpty ? null : Text(parts.join(' · '));
 }
 
 // ------------------------------------------------------------------ recipes

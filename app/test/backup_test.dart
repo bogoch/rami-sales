@@ -56,6 +56,9 @@ void main() {
     // web backups tag whole doubles as ints, and that is fine
     final v = decodeBackup(backupWith({...ok, 'minPct': {'t': 'i', 'v': 35}}));
     expect(v['minPct'], isA<double>());
+    // trips with and without a paid amount both pass
+    final trips = jsonEncode([Trip(DateTime(2026, 12, 1), 85, 0, 3).toJson(), Trip(DateTime(2026, 12, 2), 85, 0, 3, paid: 600).toJson()]);
+    expect(decodeBackup(backupWith({...ok, 'trips': {'t': 's', 'v': trips}}))['trips'], trips);
     // unknown keys are still copied
     expect(decodeBackup(backupWith({...ok, 'someNewKey': {'t': 'b', 'v': true}}))['someNewKey'], true);
   });

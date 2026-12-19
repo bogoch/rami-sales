@@ -1,8 +1,45 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/history.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('Trip JSON round trip with and without a paid amount', () {
+    final at = DateTime(2026, 12, 19, 10);
+    final plain = Trip(at, 85, 4, 12).toJson();
+    expect(plain.containsKey('paid'), isFalse); // old shape unchanged
+    final back = Trip.fromJson(plain);
+    expect(back.paid, isNull);
+    expect(back.spend, 85);
+    final paid = Trip.fromJson(Trip(at, 85, 4, 12, paid: 612.5).toJson());
+    expect(paid.paid, 612.5);
+    expect(paid.total, 85);
+    expect(paid.spend, 612.5);
+    // an old saved trip (no "paid", no "saved"/"n") still reads
+    expect(Trip.fromJson({'at': at.millisecondsSinceEpoch, 'total': 40}).spend, 40);
+  });
+
+  test('budget totals and forecast prefer what was paid at the till', () async {
+    SharedPreferences.setMockInitialValues({});
+    final b = Budget();
+    await b.load();
+    final now = DateTime.now();
+    await b.addTrip(Trip(now, 85, 0, 12, paid: 600));
+    await b.addTrip(Trip(now, 100, 0, 5));
+    expect(b.spent(now), 700);
+    final t = b.trips.last;
+    await b.setPaid(t, 140);
+    expect(b.spent(now), 740);
+    expect(b.trips.last.paid, 140);
+    await b.setPaid(b.trips.last, null); // back to the estimate
+    expect(b.spent(now), 700);
+    final p = await SharedPreferences.getInstance();
+    expect(p.getString('trips'), contains('"paid":600'));
+
+    final trips = [Trip(DateTime(2026, 12, 3), 50, 0, 10, paid: 300), Trip(DateTime(2026, 12, 9), 300, 0, 10)];
+    expect(forecastMonth(trips, DateTime(2026, 12, 10)), closeTo(600 / 10 * 31, 0.01));
+  });
+
   test('forecast: this month pace after a week, nothing before', () {
     final trips = [Trip(DateTime(2026, 12, 3), 300, 0, 10), Trip(DateTime(2026, 12, 9), 300, 0, 10)];
     expect(forecastMonth(trips, DateTime(2026, 12, 5)), isNull);

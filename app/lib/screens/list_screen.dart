@@ -245,19 +245,26 @@ class _ListScreenState extends State<ListScreen> {
 
   Future<void> _saveTrip(List<ListItem> done) async {
     Haptics.commit();
-    var total = 0.0, saved = 0.0;
+    var total = 0.0, saved = 0.0, unpriced = 0;
     for (final i in done) {
       // only what is in the cart was bought: items left on the list don't complete a "2 ב־X" deal
       final p = _priceOf(i);
       final c = p == null
           ? null
           : lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal, among: done));
-      if (c == null) continue;
+      if (c == null) {
+        unpriced++;
+        continue;
+      }
       total += c.cost;
       saved += c.saved;
     }
+    // the estimate misses free-text and pasted items, so ask what the till said (one tap to skip)
+    final ask = await askPaid(context, estimate: total, unpriced: unpriced, finishing: true);
+    if (!mounted) return;
+    final paid = ask?.paid;
     final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
-    final trip = total > 0 ? Trip(DateTime.now(), total, saved, done.length) : null;
+    final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid) : null;
     final savedBefore = Budget.instance.savedTotal;
     if (trip != null) await Budget.instance.addTrip(trip);
     final milestone = crossedMilestone(savedBefore, Budget.instance.savedTotal);
@@ -273,8 +280,8 @@ class _ListScreenState extends State<ListScreen> {
         content: Text(trip == null
             ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
             : milestone != null
-                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ${nis(total)} נשמרה'
-                : 'נשמרה קנייה של ${nis(total)}${saved >= 1 ? ', חסכתם ${nis(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ${nis(left)} החודש' : ' · חריגה של ${nis(-left)}'}'),
+                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ${nis(trip.spend)} נשמרה'
+                : 'נשמרה קנייה של ${nis(trip.spend)}${saved >= 1 ? ', חסכתם ${nis(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ${nis(left)} החודש' : ' · חריגה של ${nis(-left)}'}'),
         action: SnackBarAction(
           label: 'בטל',
           onPressed: () {

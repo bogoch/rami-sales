@@ -11,11 +11,21 @@ class Trip {
   final double total;
   final double saved;
   final int items;
-  const Trip(this.at, this.total, this.saved, this.items);
+  /// What was actually paid at the till, when the user typed it. [total] is only the app's estimate
+  /// (items without a price, like free text or pasted lines, are not in it).
+  final double? paid;
+  const Trip(this.at, this.total, this.saved, this.items, {this.paid});
 
-  Map<String, dynamic> toJson() => {'at': at.millisecondsSinceEpoch, 'total': total, 'saved': saved, 'n': items};
+  /// What this trip counts against the budget: the paid amount when known, else the estimate.
+  double get spend => paid ?? total;
+
+  Trip withPaid(double? v) => Trip(at, total, saved, items, paid: v);
+
+  Map<String, dynamic> toJson() =>
+      {'at': at.millisecondsSinceEpoch, 'total': total, 'saved': saved, 'n': items, if (paid != null) 'paid': paid};
   factory Trip.fromJson(Map<String, dynamic> j) => Trip(DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt()),
-      (j['total'] as num).toDouble(), (j['saved'] as num?)?.toDouble() ?? 0, (j['n'] as num?)?.toInt() ?? 0);
+      (j['total'] as num).toDouble(), (j['saved'] as num?)?.toDouble() ?? 0, (j['n'] as num?)?.toInt() ?? 0,
+      paid: (j['paid'] as num?)?.toDouble());
 }
 
 /// Round sums worth a small celebration when the total saved first passes them.
@@ -61,6 +71,14 @@ class Budget extends ChangeNotifier {
     await _save();
   }
 
+  /// Sets (or clears, with null) what was paid at the till for [t].
+  Future<void> setPaid(Trip t, double? paid) async {
+    final i = trips.indexOf(t);
+    if (i < 0) return;
+    trips[i] = t.withPaid(paid == null || paid <= 0 ? null : paid);
+    await _save();
+  }
+
   Future<void> setMonthly(double? v) async {
     monthly = v == null || v <= 0 ? null : v;
     if (monthly == null) {
@@ -74,7 +92,7 @@ class Budget extends ChangeNotifier {
   List<Trip> inMonth(DateTime m) => trips.where((t) => t.at.year == m.year && t.at.month == m.month).toList()
     ..sort((a, b) => b.at.compareTo(a.at));
 
-  double spent(DateTime m) => inMonth(m).fold(0, (a, t) => a + t.total);
+  double spent(DateTime m) => inMonth(m).fold(0, (a, t) => a + t.spend);
   /// Everything saved on deals since the first saved trip.
   double get savedTotal => trips.fold(0, (a, t) => a + t.saved);
 
@@ -90,13 +108,13 @@ double? forecastMonth(List<Trip> trips, DateTime now) {
   final monthStart = DateTime(now.year, now.month);
   final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
   final daysLeft = daysInMonth - now.day;
-  final spent = trips.where((t) => !t.at.isBefore(monthStart) && !t.at.isAfter(now)).fold(0.0, (a, t) => a + t.total);
+  final spent = trips.where((t) => !t.at.isBefore(monthStart) && !t.at.isAfter(now)).fold(0.0, (a, t) => a + t.spend);
   if (trips.isEmpty) return null;
   final first = trips.map((t) => t.at).reduce((a, b) => a.isBefore(b) ? a : b);
   if (now.difference(first).inDays >= 28) {
     final from = now.subtract(const Duration(days: 56));
     final span = now.difference(first.isAfter(from) ? first : from).inHours / 24;
-    final recent = trips.where((t) => t.at.isAfter(from) && !t.at.isAfter(now)).fold(0.0, (a, t) => a + t.total);
+    final recent = trips.where((t) => t.at.isAfter(from) && !t.at.isAfter(now)).fold(0.0, (a, t) => a + t.spend);
     return spent + recent / span * daysLeft;
   }
   if (now.day < 8 || spent <= 0) return null;
