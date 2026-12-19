@@ -252,7 +252,7 @@ class _PricesScreenState extends State<PricesScreen> {
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
         if (p.manuf.isNotEmpty) p.manuf,
-        if (p.perUnit != null && ul != null) '${nis(p.perUnit!)} $ul',
+        if (p.perUnit != null && ul != null) '${nis(effectivePerUnit(p, _dealsById)!)} $ul',
         if (p.shrink != null) 'האריזה קטנה, יקר ב־${pctText(p.shrink!.pct)}',
         if (p.newSince != null)
           'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
@@ -491,7 +491,12 @@ class _ProductSheetState extends State<ProductSheet> {
           const SizedBox(height: 16),
           _line('מחיר רגיל', '${nis(p.price)}'),
           if (ep.item != null) _line('במבצע', '${nis(ep.price)} ליחידה', color: cs.primary),
-          if (p.perUnit != null && ul != null) _line('מחיר ליחידת מידה', '${nis(p.perUnit!)} $ul'),
+          if (p.perUnit != null && ul != null)
+            if (ep.item != null && p.price > 0)
+              _line('מחיר ליחידת מידה', '${nis(ep.item!.promoPU ?? p.perUnit! * ep.price / p.price)} $ul במבצע',
+                  color: cs.primary)
+            else
+              _line('מחיר ליחידת מידה', '${nis(p.perUnit!)} $ul'),
           if (p.shrink != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),
