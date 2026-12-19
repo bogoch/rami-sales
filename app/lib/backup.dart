@@ -26,6 +26,7 @@ const _skipKeys = {
   'priceSeen',
   'lastWeeklySummary',
   'boughtThisTrip', // which products this trip already counted; rebuilt from the checked-off items
+  'aisleTripAt', // when store mode last recorded a walk: only for joining a trip split across visits
 };
 const _maxValueChars = 200000; // large caches don't belong in a text backup
 

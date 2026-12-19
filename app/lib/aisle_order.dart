@@ -18,20 +18,42 @@ const minTripDepartments = 3;
 /// Trips needed before the learned order replaces the default.
 const minTripsToLearn = 2;
 
-/// The departments of one store-mode trip in the order each was first ticked, keeping only known
-/// departments. Empty when the trip visited fewer than [minTripDepartments].
-List<String> tripWalk(Iterable<String> tickedDepartments) {
+/// Store-mode visits this close together are one trip (left store mode and came back).
+const tripMergeWindow = Duration(hours: 3);
+
+/// Stored key: when store mode last recorded a walk (ms since epoch).
+const aisleTripAtKey = 'aisleTripAt';
+
+/// The known departments of [tickedDepartments] in the order each was first ticked, once each.
+List<String> walkOf(Iterable<String> tickedDepartments) {
   final out = <String>[];
   for (final d in tickedDepartments) {
     if (departmentOrder.contains(d) && !out.contains(d)) out.add(d);
   }
+  return out;
+}
+
+/// Like [walkOf], but empty when the trip visited fewer than [minTripDepartments] (too little to learn from).
+List<String> tripWalk(Iterable<String> tickedDepartments) {
+  final out = walkOf(tickedDepartments);
   return out.length >= minTripDepartments ? out : const [];
 }
 
-/// [trips] with [walk] added at the end, keeping the last [maxAisleTrips]. An empty walk changes nothing.
-List<List<String>> addTripWalk(List<List<String>> trips, List<String> walk) {
+/// [trips] after one store-mode visit with [ticks] (departments in tick order).
+/// [merge]: the visit continues the last trip (it ended less than [tripMergeWindow] ago), so its departments
+/// are appended to it. Otherwise the visit is a new trip; a last trip too short to learn from is replaced,
+/// since nothing can join it anymore. Keeps the last [maxAisleTrips]. A visit with no known department
+/// changes nothing.
+List<List<String>> addTripWalk(List<List<String>> trips, Iterable<String> ticks, {bool merge = false}) {
+  final walk = walkOf(ticks);
   if (walk.isEmpty) return trips;
-  final out = [...trips, walk];
+  final out = [...trips];
+  if (merge && out.isNotEmpty) {
+    out.last = walkOf([...out.last, ...walk]);
+    return out;
+  }
+  if (out.isNotEmpty && tripWalk(out.last).isEmpty) out.removeLast();
+  out.add(walk);
   return out.length > maxAisleTrips ? out.sublist(out.length - maxAisleTrips) : out;
 }
 
@@ -87,26 +109,54 @@ class AisleOrder extends ChangeNotifier {
     _p = await SharedPreferences.getInstance();
     final raw = loadOr(aisleTripsKey, null, () => _p!.getString(aisleTripsKey));
     trips = raw == null ? [] : loadOr(aisleTripsKey, <List<String>>[], () => decodeAisleTrips(raw));
+    final ms = loadOr(aisleTripAtKey, null, () => _p!.getInt(aisleTripAtKey));
+    lastAt = ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
     _apply();
   }
 
   void _apply() => departmentOrderInUse = learned ?? departmentOrder;
 
-  /// Records one store-mode trip ([tickedDepartments] in tick order). Short trips are ignored.
-  Future<void> recordTrip(Iterable<String> tickedDepartments) async {
-    final next = addTripWalk(trips, tripWalk(tickedDepartments));
+  /// When the last walk was recorded, or null.
+  DateTime? lastAt;
+
+  /// Records one store-mode visit ([tickedDepartments] in tick order). A visit within [tripMergeWindow] of
+  /// the last one joins it; trips with fewer than [minTripDepartments] are kept but not learned from.
+  Future<void> recordTrip(Iterable<String> tickedDepartments, {DateTime? now}) async {
+    final at = now ?? DateTime.now();
+    final merge = lastAt != null && at.difference(lastAt!) < tripMergeWindow && !at.isBefore(lastAt!);
+    final next = addTripWalk(trips, tickedDepartments, merge: merge);
     if (identical(next, trips)) return;
     trips = next;
+    lastAt = at;
     _apply();
     notifyListeners();
-    await (_p ??= await SharedPreferences.getInstance()).setString(aisleTripsKey, jsonEncode(trips));
+    final p = _p ??= await SharedPreferences.getInstance();
+    await p.setString(aisleTripsKey, jsonEncode(trips));
+    await p.setInt(aisleTripAtKey, at.millisecondsSinceEpoch);
   }
 
+  /// What [restore] needs to undo a [reset].
+  (List<List<String>>, DateTime?) snapshot() => ([for (final t in trips) [...t]], lastAt);
+
   /// Back to the default order; learning starts over.
-  Future<void> reset() async {
-    trips = [];
+  Future<void> reset() => restore(([], null));
+
+  /// Puts back a [snapshot].
+  Future<void> restore((List<List<String>>, DateTime?) s) async {
+    trips = s.$1;
+    lastAt = s.$2;
     _apply();
     notifyListeners();
-    await (_p ??= await SharedPreferences.getInstance()).remove(aisleTripsKey);
+    final p = _p ??= await SharedPreferences.getInstance();
+    if (trips.isEmpty) {
+      await p.remove(aisleTripsKey);
+    } else {
+      await p.setString(aisleTripsKey, jsonEncode(trips));
+    }
+    if (lastAt == null) {
+      await p.remove(aisleTripAtKey);
+    } else {
+      await p.setInt(aisleTripAtKey, lastAt!.millisecondsSinceEpoch);
+    }
   }
 }

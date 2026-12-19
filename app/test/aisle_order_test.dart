@@ -107,27 +107,68 @@ void main() {
   });
 
   group('AisleOrder', () {
+    final t0 = DateTime(2026, 12, 18, 10);
+
     test('records trips, learns after the second, and reset goes back to default', () async {
       SharedPreferences.setMockInitialValues({});
       final a = AisleOrder.instance;
       await a.load();
       expect(a.isLearned, isFalse);
-      await a.recordTrip([frozen, otherDepartment, dairy, veg]);
-      await a.recordTrip([dairy, veg]); // too short: ignored
+      await a.recordTrip([frozen, otherDepartment, dairy, veg], now: t0);
       expect(a.tripCount, 1);
       expect(departmentRank(veg) < departmentRank(frozen), isTrue);
-      await a.recordTrip([frozen, dairy, veg]);
+      await a.recordTrip([frozen, dairy, veg], now: t0.add(const Duration(days: 3)));
       expect(a.isLearned, isTrue);
       expect(departmentRank(frozen) < departmentRank(veg), isTrue);
 
       await a.load(); // survives a restart
       expect(a.tripCount, 2);
+      expect(a.lastAt, t0.add(const Duration(days: 3)));
       expect(departmentRank(frozen) < departmentRank(veg), isTrue);
 
+      final before = a.snapshot();
       await a.reset();
       expect(a.isLearned, isFalse);
       expect(departmentRank(veg) < departmentRank(frozen), isTrue);
-      expect((await SharedPreferences.getInstance()).containsKey(aisleTripsKey), isFalse);
+      final p = await SharedPreferences.getInstance();
+      expect(p.containsKey(aisleTripsKey), isFalse);
+      expect(p.containsKey(aisleTripAtKey), isFalse);
+
+      await a.restore(before); // the snackbar's undo
+      expect(a.tripCount, 2);
+      expect(departmentRank(frozen) < departmentRank(veg), isTrue);
+      await a.load();
+      expect(a.tripCount, 2);
+    });
+
+    test('two visits an hour apart are one trip, even if the first was short', () async {
+      SharedPreferences.setMockInitialValues({});
+      final a = AisleOrder.instance;
+      await a.load();
+      await a.recordTrip([veg, dairy], now: t0);
+      expect(a.trips, [
+        [veg, dairy]
+      ]);
+      expect(a.tripCount, 0); // too short to learn from yet
+      await a.recordTrip([dairy, frozen, drinks], now: t0.add(const Duration(hours: 1)));
+      expect(a.trips, [
+        [veg, dairy, frozen, drinks]
+      ]);
+      expect(a.tripCount, 1);
+    });
+
+    test('visits 4 hours apart stay separate; a dead short trip is replaced', () async {
+      SharedPreferences.setMockInitialValues({});
+      final a = AisleOrder.instance;
+      await a.load();
+      await a.recordTrip([veg, dairy, meat], now: t0);
+      await a.recordTrip([frozen, drinks, home], now: t0.add(const Duration(hours: 4)));
+      expect(a.trips.length, 2);
+      await a.recordTrip([bread], now: t0.add(const Duration(days: 2)));
+      await a.recordTrip([pantry, snacks], now: t0.add(const Duration(days: 4))); // replaces [bread]
+      expect(a.trips.length, 3);
+      expect(a.trips.last, [pantry, snacks]);
+      expect(a.tripCount, 2);
     });
 
     test('a broken stored value loads as no trips', () async {

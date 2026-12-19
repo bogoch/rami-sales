@@ -474,7 +474,7 @@ class _ListScreenState extends State<ListScreen> {
               tooltip: sl.byDepartment
                   ? 'לפי סדר ההוספה'
                   : AisleOrder.instance.isLearned
-                      ? 'סדר לפי הסדר שלכם בסופר'
+                      ? 'לפי הסדר שלכם בסופר'
                       : 'סדר לפי מחלקות בסופר',
               isSelected: sl.byDepartment,
               icon: const Icon(Icons.storefront_outlined),
@@ -1028,9 +1028,9 @@ class _ListScreenState extends State<ListScreen> {
       child: Row(children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: g.color, shape: BoxShape.circle)),
         const SizedBox(width: 8),
-        Flexible(child: Text(dept, style: tt.titleSmall, overflow: TextOverflow.ellipsis)),
+        Expanded(child: Text(dept, style: tt.titleSmall, overflow: TextOverflow.ellipsis)),
         if (top && AisleOrder.instance.isLearned) ...[
-          const Spacer(),
+          const SizedBox(width: 8),
           Text('לפי הסדר שלכם בסופר',
               style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ],

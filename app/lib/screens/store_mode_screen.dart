@@ -110,7 +110,9 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     sl.removeListener(_changed);
     _scroll.dispose();
     _flushLeaving();
-    AisleOrder.instance.recordTrip(_walk).catchError((_) {});
+    // after the frame: recordTrip notifies listeners, which can't rebuild while the tree is being torn down
+    final walk = [for (final (_, d) in _walk) d];
+    Future.microtask(() => AisleOrder.instance.recordTrip(walk).catchError((_) {}));
     super.dispose();
   }
 
@@ -127,10 +129,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   /// A scan is under way: a second tap doesn't open a second camera.
   bool _scanning = false;
   /// Departments of the rows ticked this trip, in tick order, to learn the family's walk (aisle_order.dart).
-  final List<String> _walk = [];
+  final List<(String id, String dept)> _walk = [];
 
   /// A tick that went into the cart: note its department for the learned order.
-  void _ticked(ListItem i) => _walk.add(widget.department(i));
+  void _ticked(ListItem i) => _walk.add((i.id, widget.department(i)));
+
+  /// An undone tick doesn't count toward the walk.
+  void _unticked(String id) => _walk.removeWhere((e) => e.$1 == id);
 
   void _changed() {
     if (mounted) setState(() {});
@@ -178,6 +183,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           if (_leaving.remove(i.id)) {
             if (mounted) setState(() {});
           } else if (sl.items.any((x) => x.id == i.id && x.done)) {
+            _unticked(i.id);
             sl.toggleDone(i.id);
           }
         },
@@ -406,6 +412,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                         trailing: Text('החזר', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
                         onTap: () {
                           Haptics.select();
+                          _unticked(i.id);
                           sl.toggleDone(i.id);
                         },
                       ),

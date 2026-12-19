@@ -66,9 +66,13 @@ class SettingsScreen extends StatelessWidget {
                   subtitle: Text('נלמד מ־${AisleOrder.instance.tripCount} קניות במצב סופר'),
                   trailing: TextButton(
                     onPressed: () {
+                      final before = AisleOrder.instance.snapshot();
                       AisleOrder.instance.reset();
-                      ScaffoldMessenger.of(context)
-                          .showSnackBar(const SnackBar(content: Text('הסדר חזר לברירת המחדל')));
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                        persist: false,
+                        content: const Text('הסדר חזר לברירת המחדל'),
+                        action: SnackBarAction(label: 'בטל', onPressed: () => AisleOrder.instance.restore(before)),
+                      ));
                     },
                     child: const Text('איפוס'),
                   ),
