@@ -60,33 +60,36 @@ void main() {
     expect(Trip.fromJson((jsonDecode(v['trips'] as String) as List)[1] as Map<String, dynamic>).lines.single.qty, 2);
   });
 
-  test('adding a past trip merges with the open list without doubling', () async {
+  test('adding a past trip merges with the list without doubling', () async {
     SharedPreferences.setMockInitialValues({});
     final sl = ShoppingList();
     await sl.load();
     await sl.addItem('חלב 3%', code: '1', qty: 1);
     await sl.addItem('לחם');
     await sl.addItem('שמנת', code: '9');
-    await sl.toggleDone(sl.items.firstWhere((i) => i.code == '9').id); // in the cart: not "open"
+    await sl.toggleDone(sl.items.firstWhere((i) => i.code == '9').id); // in the cart: "we have it"
 
-    final n = await sl.addTripLines(const [
+    final ids = await sl.addTripLines(const [
       TripLine('חלב 3%', code: '1', qty: 3), // already open: left as is
       TripLine('לחם'), // free text already open
-      TripLine('שמנת', code: '9', qty: 2), // only a done copy: added
+      TripLine('שמנת', code: '9', qty: 2), // ticked in the cart: not added
       TripLine('עגבניות', code: '2', kg: 1.5),
       TripLine('עגבניות', code: '2', kg: 1.5), // twice in the trip: once
       TripLine('גבינה', code: '3', qty: 2),
     ]);
-    expect(n, 3);
+    expect(ids, hasLength(2));
     final open = sl.items.where((i) => !i.done).toList();
     expect(open.firstWhere((i) => i.code == '1').qty, 1);
     expect(open.where((i) => i.name == 'לחם'), hasLength(1));
-    expect(open.firstWhere((i) => i.code == '9').qty, 2);
     expect(open.firstWhere((i) => i.code == '2').kg, 1.5);
     expect(open.firstWhere((i) => i.code == '3').qty, 2);
-    expect(open, hasLength(5));
+    expect(open, hasLength(4));
+    expect(sl.items.where((i) => i.code == '9'), hasLength(1));
     // a second tap adds nothing
-    expect(await sl.addTripLines(const [TripLine('גבינה', code: '3')]), 0);
+    expect(await sl.addTripLines(const [TripLine('גבינה', code: '3')]), isEmpty);
+    // undo removes exactly the rows that were added
+    await sl.removeAll(ids);
+    expect(sl.items.where((i) => !i.done).map((i) => i.name), unorderedEquals(['חלב 3%', 'לחם']));
   });
 
   test('lastWithLines picks the newest trip that kept its lines', () {
@@ -98,5 +101,27 @@ void main() {
       ];
     expect(b.lastWithLines!.lines.single.name, 'ב');
     expect(Budget().lastWithLines, isNull);
+  });
+
+  test('only the newest 30 trips keep their lines when saved', () async {
+    SharedPreferences.setMockInitialValues({});
+    final b = Budget();
+    await b.load();
+    final now = DateTime.now();
+    for (var i = 0; i < 35; i++) {
+      await b.addTrip(Trip(now.subtract(Duration(days: i)), 10.0 + i, 1, 2,
+          paid: i == 34 ? 50 : null, lines: [TripLine('פריט $i')]));
+    }
+    final p = await SharedPreferences.getInstance();
+    final saved = [for (final j in jsonDecode(p.getString('trips')!) as List) Trip.fromJson(j as Map<String, dynamic>)];
+    expect(saved, hasLength(35));
+    saved.sort((a, c) => c.at.compareTo(a.at));
+    expect(saved.take(30).every((t) => t.lines.isNotEmpty), isTrue);
+    expect(saved.skip(30).every((t) => t.lines.isEmpty), isTrue);
+    // the totals of the older ones are kept
+    expect(saved.last.total, 44);
+    expect(saved.last.items, 2);
+    expect(saved.last.paid, 50);
+    expect(b.lastWithLines!.lines.single.name, 'פריט 0');
   });
 }

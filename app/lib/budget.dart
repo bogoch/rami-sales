@@ -58,6 +58,7 @@ class Trip {
   double get spend => paid ?? total;
 
   Trip withPaid(double? v) => Trip(at, total, saved, items, paid: v, lines: lines);
+  Trip withoutLines() => Trip(at, total, saved, items, paid: paid);
 
   Map<String, dynamic> toJson() => {
         'at': at.millisecondsSinceEpoch,
@@ -74,6 +75,18 @@ class Trip {
         paid: (j['paid'] as num?)?.toDouble(),
         lines: raw is List ? raw.take(maxLines).map(TripLine.tryParse).whereType<TripLine>().toList() : const []);
   }
+}
+
+/// How many of the newest trips keep their lines; older ones keep only their totals, so a year of trips stays small.
+const keepLinesForTrips = 30;
+
+/// [trips] (same order) with the lines dropped from all but the newest [keep].
+List<Trip> trimTripLines(List<Trip> trips, {int keep = keepLinesForTrips}) {
+  final withLines = trips.where((t) => t.lines.isNotEmpty).toList();
+  if (withLines.length <= keep) return trips;
+  withLines.sort((a, b) => b.at.compareTo(a.at));
+  final drop = withLines.skip(keep).toSet();
+  return [for (final t in trips) drop.contains(t) ? t.withoutLines() : t];
 }
 
 /// The amount typed in "how much did you pay", or null when empty, unreadable or not positive.
@@ -114,6 +127,7 @@ class Budget extends ChangeNotifier {
     // a year of trips is plenty for monthly totals
     final cutoff = DateTime.now().subtract(const Duration(days: 400));
     trips.removeWhere((t) => t.at.isBefore(cutoff));
+    trips = trimTripLines(trips);
     await _p?.setString('trips', jsonEncode(trips.map((t) => t.toJson()).toList()));
     notifyListeners();
   }

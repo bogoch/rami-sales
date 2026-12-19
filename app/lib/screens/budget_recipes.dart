@@ -275,8 +275,8 @@ Future<bool?> showTripSheet(BuildContext context, Trip t) {
   );
 }
 
-/// Adds [t]'s lines to the shopping list (skipping what is already open there) and says how many were added.
-Future<int> addTripToList(Trip t) async {
+/// Adds [t]'s lines to the shopping list (skipping what is already on it) and returns the ids of the rows added.
+Future<List<String>> addTripToList(Trip t) async {
   Haptics.commit();
   return ShoppingList.instance.addTripLines(t.lines);
 }
@@ -308,6 +308,8 @@ class _TripSheetState extends State<_TripSheet> {
       builder: (context, _) {
         final open = ShoppingList.instance.items;
         final missing = tripLinesToAdd(open, t.lines).toSet();
+        // ticked in the cart only (not open on the list)
+        final inCart = tripLinesToAdd(open.where((i) => !i.done).toList(), t.lines).toSet().difference(missing);
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -350,7 +352,7 @@ class _TripSheetState extends State<_TripSheet> {
                         if (!missing.contains(l))
                           Padding(
                             padding: const EdgeInsetsDirectional.only(start: 8),
-                            child: Text('ברשימה', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                            child: Text(inCart.contains(l) ? 'בעגלה' : 'ברשימה', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
                           ),
                         if (l.cost != null)
                           SizedBox(
@@ -383,8 +385,8 @@ class _TripSheetState extends State<_TripSheet> {
                     onPressed: missing.isEmpty
                         ? null
                         : () async {
-                            final n = await addTripToList(t);
-                            if (mounted) setState(() => _added = n);
+                            final ids = await addTripToList(t);
+                            if (mounted) setState(() => _added = ids.length);
                           },
                   ),
                   const SizedBox(height: 4),

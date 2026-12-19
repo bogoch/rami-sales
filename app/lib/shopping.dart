@@ -196,18 +196,29 @@ class ShoppingList extends ChangeNotifier {
         }
       });
 
-  /// Puts a past trip back on the list ("כמו בפעם הקודמת"). What is already open on the list is left as it is
-  /// (no doubled quantities); weighed products come back with their weight. Returns how many lines were added.
-  Future<int> addTripLines(List<TripLine> lines) async {
-    final fresh = tripLinesToAdd(items, lines);
-    if (fresh.isEmpty) return 0;
+  /// Puts a past trip back on the list ("כמו בפעם הקודמת"). What is already on the list, open or in the cart,
+  /// is left as it is (no doubled quantities); weighed products come back with their weight.
+  /// Returns the ids of the rows added (for undo).
+  Future<List<String>> addTripLines(List<TripLine> lines) async {
+    final fresh = [for (final l in tripLinesToAdd(items, lines)) (id: _rid(10), line: l)];
+    if (fresh.isEmpty) return const [];
     await _apply((list) {
-      // re-checked here: on a shared list this op is replayed on the remote copy
-      for (final l in tripLinesToAdd(list, fresh)) {
-        list.add(ListItem(id: _rid(10), name: l.name, code: l.code, qty: l.kg == null ? l.qty : 1, kg: l.kg, by: me));
+      // re-checked here: on a shared list this op is replayed on the remote copy.
+      // Ids are made outside the op so both copies get the same rows (and undo finds them).
+      final want = tripLinesToAdd(list, [for (final f in fresh) f.line]).toSet();
+      for (final f in fresh) {
+        if (!want.contains(f.line)) continue;
+        final l = f.line;
+        list.add(ListItem(id: f.id, name: l.name, code: l.code, qty: l.kg == null ? l.qty : 1, kg: l.kg, by: me));
       }
     });
-    return fresh.length;
+    return [for (final f in fresh) f.id];
+  }
+
+  /// Removes several rows in one change (undo of [addTripLines]).
+  Future<void> removeAll(List<String> ids) {
+    final set = ids.toSet();
+    return _apply((list) => list.removeWhere((x) => set.contains(x.id)));
   }
 
   void _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
@@ -581,14 +592,14 @@ class Staple {
       (j['n'] as num?)?.toInt() ?? 0, (j['l'] as num?)?.toInt(), (j['g'] as num?)?.toDouble());
 }
 
-/// The lines of a past trip that are not already open on [list] (same barcode, or same name for free text),
-/// each once.
+/// The lines of a past trip that are not already on [list] (same barcode, or same name for free text), each once.
+/// A row ticked in the cart counts too: it means "we already have it".
 List<TripLine> tripLinesToAdd(List<ListItem> list, List<TripLine> lines) {
   bool same(String? code, String name, String? c2, String n2) =>
       code != null ? code == c2 : c2 == null && name.trim() == n2.trim();
   final out = <TripLine>[];
   for (final l in lines) {
-    if (list.any((i) => !i.done && same(l.code, l.name, i.code, i.name))) continue;
+    if (list.any((i) => same(l.code, l.name, i.code, i.name))) continue;
     if (out.any((o) => same(l.code, l.name, o.code, o.name))) continue;
     out.add(l);
   }

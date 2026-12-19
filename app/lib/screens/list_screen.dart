@@ -618,11 +618,15 @@ class _ListScreenState extends State<ListScreen> {
                 icon: const Icon(Icons.history_rounded, size: 18),
                 label: const Text('כמו בפעם הקודמת'),
                 onPressed: () async {
-                  final n = await addTripToList(last);
+                  final ids = await addTripToList(last);
                   if (!mounted) return;
                   ScaffoldMessenger.of(context)
                     ..hideCurrentSnackBar()
-                    ..showSnackBar(SnackBar(content: Text('${tripAddedText(n)}, מהקנייה של ${last.at.day}.${last.at.month}')));
+                    ..showSnackBar(SnackBar(
+                      persist: false,
+                      content: Text('${tripAddedText(ids.length)}, מהקנייה של ${last.at.day}.${last.at.month}'),
+                      action: ids.isEmpty ? null : SnackBarAction(label: 'בטל', onPressed: () => sl.removeAll(ids)),
+                    ));
                 },
               ),
             ],
