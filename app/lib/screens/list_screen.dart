@@ -30,7 +30,8 @@ class _ListScreenState extends State<ListScreen> {
   final _focus = FocusNode();
   Catalog? _catalog;
   String _q = '';
-  late final Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+  late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+  late String _store = widget.settings.storeId;
 
   ShoppingList get sl => ShoppingList.instance;
 
@@ -41,16 +42,34 @@ class _ListScreenState extends State<ListScreen> {
   void initState() {
     super.initState();
     sl.addListener(_changed);
-    sl.pull();
-    sl.startPolling();
-    widget.api.catalog(widget.settings.storeId).then((c) {
-      if (mounted) setState(() => _catalog = c);
+    sl.pull(); // polling for household changes is started and stopped by the tab bar
+    _loadCatalog();
+  }
+
+  void _loadCatalog() {
+    final store = widget.settings.storeId;
+    widget.api.catalog(store).then((c) {
+      if (mounted && store == widget.settings.storeId) setState(() => _catalog = c);
     }).catchError((_) {});
+  }
+
+  /// Kept alive in a tab: when the store or the day's data changes, refresh what depends on it (keeping the search).
+  @override
+  void didUpdateWidget(covariant ListScreen old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.file, widget.file)) {
+      _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+    }
+    final g0 = old.file?.generated, g1 = widget.file?.generated;
+    if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
+      if (_store != widget.settings.storeId) _catalog = null; // totals from the old store would be wrong
+      _store = widget.settings.storeId;
+      _loadCatalog();
+    }
   }
 
   @override
   void dispose() {
-    sl.stopPolling();
     sl.removeListener(_changed);
     _ctl.dispose();
     _focus.dispose();

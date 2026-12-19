@@ -79,8 +79,37 @@ DealsFile _parseDeals(Map<String, dynamic> j) => DealsFile.fromJson(j);
 
 Catalog _parseCatalog(Map<String, dynamic> j) => Catalog.fromJson(j);
 
+/// Parsed catalogs kept in memory for a while: the list, prices, scanner and comparison screens all
+/// read the same multi-megabyte file, so it is downloaded and parsed once instead of on every visit.
+final _catalogs = <String, ({DateTime at, Future<Catalog> catalog})>{};
+const _catalogTtl = Duration(minutes: 30);
+const _catalogMax = 3; // parsed catalogs are big; keep the current store and a couple of others
+
+/// Drops cached catalogs, e.g. when a newer deals file shows the pipeline published new data.
+void invalidateCatalogs() => _catalogs.clear();
+
 extension CatalogApi on Api {
-  Future<Catalog> catalog(String storeId) async {
+  Future<Catalog> catalog(String storeId) {
+    final now = DateTime.now();
+    _catalogs.removeWhere((_, v) => now.difference(v.at) >= _catalogTtl);
+    final hit = _catalogs.remove(storeId);
+    if (hit != null) {
+      _catalogs[storeId] = hit; // re-insert: the map's order doubles as least-recently-used
+      return hit.catalog;
+    }
+    final f = _fetchCatalog(storeId);
+    _catalogs[storeId] = (at: now, catalog: f);
+    while (_catalogs.length > _catalogMax) {
+      _catalogs.remove(_catalogs.keys.first);
+    }
+    f.catchError((_) {
+      if (identical(_catalogs[storeId]?.catalog, f)) _catalogs.remove(storeId); // don't keep a failure
+      return Catalog(const []);
+    });
+    return f;
+  }
+
+  Future<Catalog> _fetchCatalog(String storeId) async {
     final r = await _getJson('catalog/$storeId.json');
     return compute(_parseCatalog, r.data);
   }
