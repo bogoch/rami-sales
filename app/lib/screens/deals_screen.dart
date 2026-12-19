@@ -305,7 +305,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
     final deals = RefreshIndicator(
         onRefresh: () => _load(manual: true),
-        edgeOffset: 160,
+        edgeOffset: 120,
         child: CustomScrollView(
           controller: _dealsScroll,
           physics: kScrollPhysics,
@@ -313,15 +313,27 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
             SliverAppBar(
               pinned: true,
               stretch: true,
-              expandedHeight: 116,
+              expandedHeight: 96,
               backgroundColor: Colors.transparent,
               surfaceTintColor: Colors.transparent,
               scrolledUnderElevation: 0,
+              // the store line lives inside the expanded header, so the first deals start higher
               flexibleSpace: Glass(
-                child: FlexibleSpaceBar(
-                  titlePadding: const EdgeInsetsDirectional.only(start: 20, bottom: 14),
-                  expandedTitleScale: 1.7,
-                  title: Text('מבצעי רמי', style: display(context, 20)),
+                child: _DealsHeader(
+                  title: 'מבצעי רמי',
+                  subtitle: Text(
+                    [
+                      'סניף ${s.storeName}',
+                      if (file != null) 'עודכן ${_relTime(file.generated)}',
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tt.bodySmall?.copyWith(
+                        color: file != null && DateTime.now().difference(file.generated).inHours >= 12
+                            ? cs.error // the pipeline normally publishes every 3 hours
+                            : cs.onSurfaceVariant),
+                  ),
+                  onSubtitle: _switchStore,
                 ),
               ),
               actions: [
@@ -340,29 +352,6 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                 IconButton(icon: const Icon(Icons.tune_rounded), tooltip: 'הגדרות', onPressed: _openSettings),
                 const SizedBox(width: 4),
               ],
-            ),
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(foregroundColor: cs.onSurfaceVariant),
-                    icon: const Icon(Icons.storefront_outlined, size: 18),
-                    label: Text(
-                      [
-                        'סניף ${s.storeName}',
-                        if (file != null) 'עודכן ${_relTime(file.generated)}',
-                      ].join(' · '),
-                      style: tt.bodySmall?.copyWith(
-                          color: file != null && DateTime.now().difference(file.generated).inHours >= 12
-                              ? cs.error // the pipeline normally publishes every 3 hours
-                              : cs.onSurfaceVariant),
-                    ),
-                    onPressed: _switchStore,
-                  ),
-                ),
-              ),
             ),
             SliverToBoxAdapter(child: _searchField(cs)),
             if (_cats.isNotEmpty)
@@ -569,7 +558,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   }
 
   Widget _searchField(ColorScheme cs) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: TextField(
           controller: _searchCtl,
           textInputAction: TextInputAction.search,
@@ -684,6 +673,70 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final l = t.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
     return '${l.day}.${l.month} ${two(l.hour)}:${two(l.minute)}';
+  }
+}
+
+/// The large deals title with the store line under it. While the bar collapses the title shrinks into the
+/// toolbar and the store line fades out (it stays a button to switch stores while it is visible).
+class _DealsHeader extends StatelessWidget {
+  final String title;
+  final Widget subtitle;
+  final VoidCallback onSubtitle;
+  const _DealsHeader({required this.title, required this.subtitle, required this.onSubtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final bar = context.dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>();
+    var t = 1.0; // 1 = expanded, 0 = collapsed
+    if (bar != null && bar.maxExtent > bar.minExtent) {
+      t = ((bar.currentExtent - bar.minExtent) / (bar.maxExtent - bar.minExtent)).clamp(0.0, 1.0);
+    }
+    final sub = ((t - 0.5) / 0.5).clamp(0.0, 1.0); // gone before the title reaches the toolbar
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return Stack(children: [
+      PositionedDirectional(
+        start: 20,
+        end: 120, // clear of the toolbar actions
+        bottom: 14 + 28 * t,
+        child: Align(
+          alignment: AlignmentDirectional.bottomStart,
+          child: Transform.scale(
+            scale: 1 + 0.4 * t,
+            alignment: rtl ? Alignment.bottomRight : Alignment.bottomLeft,
+            child: Semantics(
+              header: true,
+              child: Text(title, maxLines: 1, style: display(context, 20)),
+            ),
+          ),
+        ),
+      ),
+      if (sub > 0)
+        PositionedDirectional(
+          start: 8,
+          end: 8,
+          bottom: 2,
+          child: IgnorePointer(
+            ignoring: sub < 0.6,
+            child: Opacity(
+              opacity: sub,
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: cs.onSurfaceVariant,
+                    minimumSize: const Size(48, 40),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                  ),
+                  icon: const Icon(Icons.storefront_outlined, size: 18),
+                  label: subtitle,
+                  onPressed: onSubtitle,
+                ),
+              ),
+            ),
+          ),
+        ),
+    ]);
   }
 }
 
