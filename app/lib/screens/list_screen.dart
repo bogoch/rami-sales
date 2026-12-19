@@ -285,7 +285,7 @@ class _ListScreenState extends State<ListScreen> {
         action: SnackBarAction(
           label: 'בטל',
           onPressed: () {
-            if (trip != null) b.removeTrip(trip);
+            if (trip != null) b.removeTripAt(trip.at);
             for (final c in copies) {
               sl.restore(c);
             }

@@ -4,6 +4,29 @@ import 'package:rami_sales/history.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  test('parsePaid reads comma decimals, thousands, ₪ and junk', () {
+    expect(parsePaid('612,50'), 612.5);
+    expect(parsePaid('612,5'), 612.5);
+    expect(parsePaid('1,234.50'), 1234.5);
+    expect(parsePaid('1,234'), 1234);
+    expect(parsePaid('₪ 612'), 612);
+    expect(parsePaid('612.5'), 612.5);
+    expect(parsePaid(''), isNull);
+    expect(parsePaid('abc'), isNull);
+    expect(parsePaid('0'), isNull);
+  });
+
+  test('undo removes the trip by time even after its paid amount changed', () async {
+    SharedPreferences.setMockInitialValues({});
+    final b = Budget();
+    await b.load();
+    final t = Trip(DateTime.now(), 85, 0, 3);
+    await b.addTrip(t);
+    await b.setPaid(t, 600);
+    await b.removeTripAt(t.at);
+    expect(b.trips, isEmpty);
+  });
+
   test('Trip JSON round trip with and without a paid amount', () {
     final at = DateTime(2026, 12, 19, 10);
     final plain = Trip(at, 85, 4, 12).toJson();

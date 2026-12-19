@@ -28,6 +28,15 @@ class Trip {
       paid: (j['paid'] as num?)?.toDouble());
 }
 
+/// The amount typed in "how much did you pay", or null when empty, unreadable or not positive.
+/// A comma before 1-2 final digits is a decimal point ("612,50" from a comma keypad); other commas group thousands.
+double? parsePaid(String s) {
+  var t = s.replaceAll(RegExp(r'[₪\s\u00A0]'), '');
+  t = t.replaceFirstMapped(RegExp(r',(\d{1,2})$'), (m) => '.${m[1]}').replaceAll(',', '');
+  final v = double.tryParse(t);
+  return v == null || !v.isFinite || v <= 0 ? null : v;
+}
+
 /// Round sums worth a small celebration when the total saved first passes them.
 const savingMilestones = [100, 250, 500, 1000, 1500, 2000, 3000, 5000, 7500, 10000];
 
@@ -63,6 +72,12 @@ class Budget extends ChangeNotifier {
 
   Future<void> addTrip(Trip t) async {
     trips.add(t);
+    await _save();
+  }
+
+  /// Removes the trip saved at [at] (the object may have been replaced by [setPaid] since).
+  Future<void> removeTripAt(DateTime at) async {
+    trips.removeWhere((t) => t.at == at);
     await _save();
   }
 

@@ -17,49 +17,74 @@ const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי',
 
 /// Asks what was paid at the till. [estimate] is what the app counted, [unpriced] the items it couldn't.
 /// Returns null when dismissed; `paid` is null for "skip" (finishing) or "back to the estimate" (editing).
+/// While finishing, tapping outside doesn't close it, so a typed amount isn't lost.
 Future<({double? paid})?> askPaid(BuildContext context,
-    {required double estimate, int unpriced = 0, double? initial, bool finishing = false, String? title}) {
-  final ctl = TextEditingController(text: initial == null ? '' : money(initial));
-  double? parse() {
-    final v = double.tryParse(ctl.text.replaceAll(RegExp(r'[,₪\s]'), ''));
-    return v == null || v <= 0 ? null : v;
+        {required double estimate, int unpriced = 0, double? initial, bool finishing = false, String? title}) =>
+    showDialog<({double? paid})>(
+      context: context,
+      barrierDismissible: !finishing,
+      builder: (_) => _PaidDialog(
+          estimate: estimate, unpriced: unpriced, initial: initial, finishing: finishing, title: title),
+    );
+
+class _PaidDialog extends StatefulWidget {
+  final double estimate;
+  final int unpriced;
+  final double? initial;
+  final bool finishing;
+  final String? title;
+  const _PaidDialog(
+      {required this.estimate, required this.unpriced, this.initial, required this.finishing, this.title});
+
+  @override
+  State<_PaidDialog> createState() => _PaidDialogState();
+}
+
+class _PaidDialogState extends State<_PaidDialog> {
+  late final _ctl = TextEditingController(text: widget.initial == null ? '' : money(widget.initial!));
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
   }
 
-  return showDialog<({double? paid})>(
-    context: context,
-    builder: (ctx) {
-      final cs = Theme.of(ctx).colorScheme;
-      final tt = Theme.of(ctx).textTheme;
-      return AlertDialog(
-        title: Text(title ?? (finishing ? 'סיימתם קנייה' : 'כמה שילמתם?')),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(estimate > 0 ? 'לפי המחירים באפליקציה: ${nis(estimate)}' : 'לפריטים אין מחיר באפליקציה',
-              style: tt.bodyLarge),
-          if (unpriced > 0)
-            Text(unpriced == 1 ? 'פריט אחד בלי מחיר לא נספר' : '$unpriced פריטים בלי מחיר לא נספרו',
-                style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
-          const SizedBox(height: 14),
-          TextField(
-            controller: ctl,
-            autofocus: true,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(labelText: 'כמה שילמתם בקופה?', prefixText: '₪ ', hintText: 'לא חובה'),
-            onSubmitted: (_) => Navigator.pop(ctx, (paid: parse())),
-          ),
-        ]),
-        actions: [
-          if (finishing)
-            TextButton(onPressed: () => Navigator.pop(ctx, (paid: null)), child: const Text('דלג'))
-          else if (initial != null)
-            TextButton(onPressed: () => Navigator.pop(ctx, (paid: null)), child: const Text('לפי ההערכה'))
-          else
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ביטול')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, (paid: parse())), child: const Text('שמור')),
-        ],
-      );
-    },
-  );
+  void _save() => Navigator.pop(context, (paid: parsePaid(_ctl.text)));
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final unpriced = widget.unpriced;
+    return AlertDialog(
+      title: Text(widget.title ?? (widget.finishing ? 'סיימתם קנייה' : 'כמה שילמתם?')),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.estimate > 0 ? 'לפי המחירים באפליקציה: ${nis(widget.estimate)}' : 'לפריטים אין מחיר באפליקציה',
+            style: tt.bodyLarge),
+        if (unpriced > 0)
+          Text(unpriced == 1 ? 'פריט אחד בלי מחיר לא נספר' : '$unpriced פריטים בלי מחיר לא נספרו',
+              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+        const SizedBox(height: 14),
+        TextField(
+          controller: _ctl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          decoration: const InputDecoration(labelText: 'כמה שילמתם בקופה?', prefixText: '₪ ', hintText: 'לא חובה'),
+          onSubmitted: (_) => _save(),
+        ),
+      ]),
+      actions: [
+        if (widget.finishing)
+          TextButton(onPressed: () => Navigator.pop(context, (paid: null)), child: const Text('דלג'))
+        else if (widget.initial != null)
+          TextButton(onPressed: () => Navigator.pop(context, (paid: null)), child: const Text('לפי ההערכה'))
+        else
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('ביטול')),
+        FilledButton(onPressed: _save, child: const Text('שמור')),
+      ],
+    );
+  }
 }
 
 /// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it.
