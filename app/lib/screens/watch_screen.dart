@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../background.dart';
 import '../category_style.dart';
+import '../logic.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../shopping.dart';
@@ -114,7 +115,7 @@ class _WatchScreenState extends State<WatchScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final file = widget.file;
-    final matches = file == null ? <Deal>[] : wl.matches(file.deals, hiddenTags: widget.settings.hiddenTags);
+    final matches = file == null ? <Deal>[] : wl.matches(liveDeals(file.deals), hiddenTags: widget.settings.hiddenTags);
 
     return Scaffold(
       appBar: AppBar(title: const Text('מעקב')),

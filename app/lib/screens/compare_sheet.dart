@@ -44,7 +44,7 @@ class _CompareSheetState extends State<_CompareSheet> {
             final c = await widget.api.catalog(m.id);
             Map<String, Deal> deals = {};
             try {
-              deals = {for (final d in (await widget.api.deals(m.id)).data.deals) d.id: d};
+              deals = liveDealsById((await widget.api.deals(m.id)).data.deals);
             } catch (_) {} // regular prices still compare
             stores.add((id: m.id, name: m.name, catalog: c, deals: deals));
           } catch (_) {

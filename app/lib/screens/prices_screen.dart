@@ -35,7 +35,7 @@ class _PricesScreenState extends State<PricesScreen> {
   String _q = '';
   bool _promoOnly = false;
   bool _newOnly = false;
-  late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+  late Map<String, Deal> _dealsById = liveDealsById(widget.file?.deals ?? const []);
   late String _store = widget.settings.storeId;
 
   @override
@@ -49,7 +49,7 @@ class _PricesScreenState extends State<PricesScreen> {
   void didUpdateWidget(covariant PricesScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.file, widget.file)) {
-      _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+      _dealsById = liveDealsById(widget.file?.deals ?? const []);
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
     if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {

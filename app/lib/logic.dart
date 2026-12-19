@@ -37,6 +37,11 @@ bool isExpired(Deal d, [DateTime? now]) =>
 /// Only deals that are still running today.
 List<Deal> liveDeals(List<Deal> all, [DateTime? now]) => all.where((d) => !isExpired(d, now)).toList();
 
+/// Deals by id, only those still running today. Every price that counts deals in starts from this map,
+/// so an old saved file or a carried-over store never lowers a price with a deal that already ended.
+Map<String, Deal> liveDealsById(Iterable<Deal> all, [DateTime? now]) =>
+    {for (final d in all) if (!isExpired(d, now)) d.id: d};
+
 /// Days left until the promo ends (0 = ends today), null if far away / unknown.
 int? daysLeft(Deal d, DateTime now) {
   if (d.end == null) return null;

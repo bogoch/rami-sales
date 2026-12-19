@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rami_sales/catalog.dart';
 import 'package:rami_sales/logic.dart';
 import 'package:rami_sales/models.dart';
 import 'package:rami_sales/settings.dart';
@@ -22,6 +23,21 @@ void main() {
     final all = [deal('old', end: '2026-12-18'), deal('today', end: '2026-12-19'), deal('open')];
     expect(liveDeals(all, now).map((d) => d.id), ['today', 'open']);
     expect(isExpired(all.first, now), isTrue);
+  });
+
+  test('expired deals never set a price', () {
+    final all = [deal('old', end: '2026-12-18'), deal('today', end: '2026-12-19'), deal('open')];
+    expect(liveDealsById(all, now).keys, ['today', 'open']);
+    // ended yesterday: the product is back at its regular price, even when the catalog row still points at it
+    final p = Product('1', 'n', '', 10, null, null, const [], 'old');
+    final ended = liveDealsById([deal('old', end: '2026-12-18')], now);
+    expect(effectivePrice(p, ended).price, 10);
+    expect(effectivePrice(p, ended).deal, isNull);
+    // ending today, late in the evening: still counts
+    final lastDay = liveDealsById([deal('today', end: '2026-12-19')], DateTime(2026, 12, 19, 23, 30));
+    expect(effectivePrice(p, lastDay).price, 6);
+    // no end date: counts
+    expect(effectivePrice(p, liveDealsById([deal('open')], now)).price, 6);
   });
 
   test('"new" compares the Israeli date of the build, not its UTC date', () {

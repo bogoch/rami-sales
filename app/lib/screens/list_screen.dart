@@ -43,7 +43,7 @@ class _ListScreenState extends State<ListScreen> {
   Catalog? _catalog;
   bool _finishing = false;
   String _q = '';
-  late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+  late Map<String, Deal> _dealsById = liveDealsById(widget.file?.deals ?? const []);
   late String _store = widget.settings.storeId;
   late String _hiddenKey = _skipKey;
 
@@ -152,7 +152,7 @@ class _ListScreenState extends State<ListScreen> {
   void didUpdateWidget(covariant ListScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.file, widget.file)) {
-      _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+      _dealsById = liveDealsById(widget.file?.deals ?? const []);
       _resetCaches();
     }
     if (_catalog == null && !_loadingCatalog && _store == widget.settings.storeId) {

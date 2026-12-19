@@ -296,7 +296,7 @@ Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, 
   final cat = await Api().catalogFresh(storeId);
   if (cat.fromCache) return;
   final catalog = cat.catalog;
-  final dealsById = {for (final d in file.deals) d.id: d};
+  final dealsById = liveDealsById(file.deals, now);
   final seen = Map<String, num>.from(jsonDecode(prefs.getString('priceSeen') ?? '{}') as Map);
   final drops = <({String name, double from, double to})>[];
   for (final w in watched) {
