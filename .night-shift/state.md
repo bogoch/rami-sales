@@ -1,4 +1,4 @@
-## עכשיו (00:15)
+## עכשיו (23:36)
 רץ: 07 ספירת "נקנה" פעם אחת בקנייה (סקירה), 12 רשימה: סכום כן ופחות אדום (בנייה)
 נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
 בריאות: טסטים pass (72 app, 17 pipeline) · analyze 0 errors
@@ -7,14 +7,14 @@
 
 ## Log
 - 22:53 setup. Defaults used while setup cards are open.
-- 23:14 04 gift promos + decompress cap + carry_over ids → main 76c920e (review: FIX once, then SHIP)
-- 23:20 01 one true price → main c5d4203 (review: FIX once, then SHIP)
-- 23:35 02 backup safety + household code validation → main (review SHIP)
-- 23:45 05 expired deals never set prices → main (review SHIP). Follow-up idea: 'promo only' filter uses stale promoId
-- 00:05 10 updater URL check → main e507001 (review SHIP; I removed passing sha256 to ota_update: possible commons-codec clash on Android 7-9 can't be verified here)
-- 00:10 06 watch whole words → main 6220088 (review FIX once: תה/תות, מים/מי פה)
-- 00:12 08 notification taps open right tab + promo filter uses live deals → main 844e90c (review SHIP)
-- 00:40 07 bought count once per trip (12h entries, never lowers a real count) → main c377437 (review FIX once, SHIP; I added _ended.clear() on pull)
-- 01:00 15 wide screens centered column + share icon + 48px targets → main (review SHIP)
-- 01:15 12 list honest total + less red rows → main (review FIX once: dropped overstated 'עד X%' pill)
-- 01:25 14 deals hero calm dark card + tighter header + one snackbar at a time → main 25abbd6 (review FIX once: refresh offset). Taste call: show Yonatan.
+- 23:10 04 gift promos + decompress cap + carry_over ids → main 76c920e (review: FIX once, then SHIP)
+- 23:15 01 one true price → main c5d4203 (review: FIX once, then SHIP)
+- 23:18 02 backup safety + household code validation → main (review SHIP)
+- 23:20 05 expired deals never set prices → main (review SHIP). Follow-up idea: 'promo only' filter uses stale promoId
+- 23:24 10 updater URL check → main e507001 (review SHIP; I removed passing sha256 to ota_update: possible commons-codec clash on Android 7-9 can't be verified here)
+- 23:26 06 watch whole words → main 6220088 (review FIX once: תה/תות, מים/מי פה)
+- 23:27 08 notification taps open right tab + promo filter uses live deals → main 844e90c (review SHIP)
+- 23:29 07 bought count once per trip (12h entries, never lowers a real count) → main c377437 (review FIX once, SHIP; I added _ended.clear() on pull)
+- 23:31 15 wide screens centered column + share icon + 48px targets → main (review SHIP)
+- 23:33 12 list honest total + less red rows → main (review FIX once: dropped overstated 'עד X%' pill)
+- 23:34 14 deals hero calm dark card + tighter header + one snackbar at a time → main 25abbd6 (review FIX once: refresh offset). Taste call: show Yonatan.
