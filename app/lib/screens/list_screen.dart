@@ -557,10 +557,24 @@ class _ListScreenState extends State<ListScreen> {
             Text('הרשימה ריקה', style: tt.titleMedium),
             const SizedBox(height: 6),
             Text(
-              'כתוב מוצר למעלה, או החלק מבצע שמאלה ברשימת המבצעים כדי להוסיף אותו לכאן.',
+              'כתבו מוצר למעלה, או הוסיפו מבצע מסל הקניות שבכרטיס.',
               textAlign: TextAlign.center,
               style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
             ),
+            const SizedBox(height: 20),
+            // the fastest ways to fill an empty list, right where the eye is
+            Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.content_paste_rounded, size: 18),
+                label: const Text('הדבקה מוואטסאפ'),
+                onPressed: _pasteList,
+              ),
+              OutlinedButton.icon(
+                icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                label: const Text('סריקת ברקוד'),
+                onPressed: _scan,
+              ),
+            ]),
           ]),
         ),
       );
