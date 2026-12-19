@@ -108,9 +108,9 @@ class ShoppingList extends ChangeNotifier {
       _apply((list) => _addTo(list, name, code: code, qty: qty));
 
   /// Adds several products in one change (one sync write, so a shared list never drops any of them).
-  Future<void> addItems(List<({String name, String? code})> all) => _apply((list) {
+  Future<void> addItems(List<({String name, String? code, int qty})> all) => _apply((list) {
         for (final a in all) {
-          _addTo(list, a.name, code: a.code);
+          _addTo(list, a.name, code: a.code, qty: a.qty);
         }
       });
 

@@ -7,6 +7,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'data.dart';
+import 'history.dart';
+import 'home_widget.dart';
+import 'settings.dart';
+import 'shopping.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'watch.dart';
@@ -55,10 +59,21 @@ void callbackDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     try {
       await initNotifications();
+      await refreshWidget();
       await runWatchCheck();
     } catch (_) {}
     return true;
   });
+}
+
+/// Keeps the home-screen widget current every two hours, even when the app isn't opened.
+Future<void> refreshWidget() async {
+  try {
+    final s = Settings();
+    await s.load();
+    final file = (await Api().deals(s.storeId)).data;
+    await updateHomeWidget(file, s);
+  } catch (_) {}
 }
 
 bool _quietHours(DateTime t) => t.hour >= 22 || t.hour < 8;
@@ -70,11 +85,12 @@ Future<void> runWatchCheck({DateTime? now}) async {
   await prefs.reload();
   final wl = Watchlist();
   await wl.load();
-  if (wl.mode == NotifyMode.off || wl.items.isEmpty || _quietHours(now)) return;
+  if (wl.mode == NotifyMode.off || _quietHours(now)) return; // an empty watchlist still gets list alerts
 
   final storeId = prefs.getString('storeId') ?? '23';
   final hidden = (prefs.getStringList('hiddenTags') ?? []).toSet();
-  final file = (await Api().deals(storeId)).data;
+  final loaded = await Api().deals(storeId);
+  final file = loaded.data;
   final matches = wl.matches(file.deals, hiddenTags: hidden);
 
   final today = '${now.year}-${now.month}-${now.day}';
@@ -83,7 +99,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
   // forget entries for deals that no longer exist
   final ids = file.deals.map((d) => d.id).toSet();
   notified.removeWhere((k, _) => !ids.contains(k));
-  ending.removeWhere((k, _) => !ids.contains(k));
+  ending.removeWhere((k, _) => !ids.contains(k.startsWith('list:') ? k.substring(5) : k));
 
   final fresh = matches.where((d) => !notified.containsKey(d.id)).toList();
   final digestDue = prefs.getString('lastDigest') != today;
@@ -125,8 +141,95 @@ Future<void> runWatchCheck({DateTime? now}) async {
       ending[d.id] = today;
     }
   }
+  await _listEndingSoon(prefs, file, hidden, now, ending, today);
   await prefs.setString('notifiedDeals', jsonEncode(notified));
   await prefs.setString('endingNotified', jsonEncode(ending));
+
+  try {
+    // offline: the saved copy may be old, and comparing old prices with new ones would invent price drops
+    if (!loaded.fromCache) await _priceDrops(prefs, wl, file, storeId, hidden, now, notified.keys.toSet());
+  } catch (_) {
+    // the catalog is big; a failed download just means no price-drop check this time
+  }
+}
+
+/// "Ends tomorrow" for deals on products that are on the open shopping list (once per deal).
+Future<void> _listEndingSoon(SharedPreferences prefs, DealsFile file, Set<String> hidden, DateTime now,
+    Map<String, String> ending, String today) async {
+  final raw = prefs.getString('shoppingList');
+  if (raw == null) return;
+  final open = (jsonDecode(raw) as List)
+      .map((e) => ListItem.fromJson(e as Map<String, dynamic>))
+      .where((i) => !i.done && i.code != null)
+      .toList();
+  if (open.isEmpty) return;
+  final names = <String>[];
+  for (final d in file.deals) {
+    if (d.isComplex || d.tags.any(hidden.contains) || daysLeft(d, now) != 1) continue;
+    final key = 'list:${d.id}';
+    if (ending.containsKey(key)) continue;
+    final hit = open.where((i) => d.items.any((it) => it.code == i.code)).firstOrNull;
+    if (hit == null) continue;
+    names.add(hit.name);
+    ending[key] = today;
+  }
+  if (names.isEmpty) return;
+  await _notifs.show(
+    id: 4,
+    title: names.length == 1 ? 'המבצע על ${names.first} נגמר מחר' : '${names.length} מבצעים על דברים מהרשימה נגמרים מחר',
+    body: names.length == 1 ? 'הוא ברשימת הקניות שלך. כדאי לקנות היום או מחר.' : names.take(5).join('\n'),
+    notificationDetails: const NotificationDetails(android: _channel),
+  );
+}
+
+/// A watched product got at least this much cheaper (deal included) since the last check.
+const _dropPct = 3.0;
+
+/// Price-drop alerts for watched products: compares today's price (regular, or a deal anyone gets)
+/// with the price seen at the previous check. Runs at most every 5 hours, because it needs the full catalog.
+Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, String storeId, Set<String> hidden,
+    DateTime now, Set<String> notifiedDeals) async {
+  final watched = wl.items.where((w) => w.type == 'product').toList();
+  if (watched.isEmpty) return;
+  final last = DateTime.tryParse(prefs.getString('lastPriceCheck') ?? '');
+  if (last != null && now.difference(last) < const Duration(hours: 5)) return;
+  final cat = await Api().catalogFresh(storeId);
+  if (cat.fromCache) return;
+  final catalog = cat.catalog;
+  final dealsById = {for (final d in file.deals) d.id: d};
+  final seen = Map<String, num>.from(jsonDecode(prefs.getString('priceSeen') ?? '{}') as Map);
+  final drops = <({String name, double from, double to})>[];
+  for (final w in watched) {
+    final p = catalog.byCode[w.value];
+    if (p == null) continue;
+    final ep = plainPrice(p, dealsById, skipTags: hidden);
+    final key = '$storeId:${p.code}'; // per store, so switching stores doesn't look like a price change
+    final prev = seen[key]?.toDouble();
+    final alreadyTold = ep.deal != null && notifiedDeals.contains(ep.deal!.id); // a deal alert already said it
+    if (prev != null && !alreadyTold && ep.price <= prev * (1 - _dropPct / 100) - 0.001) {
+      drops.add((name: p.name, from: prev, to: ep.price));
+    }
+    seen[key] = ep.price;
+  }
+  await prefs.setString('priceSeen', jsonEncode(seen));
+  await prefs.setString('lastPriceCheck', now.toIso8601String());
+  if (drops.isEmpty) return;
+  final body = drops.take(4).map((d) => '${d.name}: מ־₪${money(d.from)} ל־₪${money(d.to)}').join('\n');
+  await _notifs.show(
+    id: 3,
+    title: drops.length == 1 ? 'ירד המחיר של ${drops.first.name}' : 'ירד המחיר של ${drops.length} מוצרים שאתה עוקב אחריהם',
+    body: body,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channel.channelId,
+        _channel.channelName,
+        channelDescription: _channel.channelDescription,
+        icon: _channel.icon,
+        color: _channel.color,
+        styleInformation: BigTextStyleInformation(body),
+      ),
+    ),
+  );
 }
 
 /// Marks everything currently matching as already notified (used when the user just looked at them).

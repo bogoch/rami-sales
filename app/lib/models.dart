@@ -63,12 +63,30 @@ class Deal {
             .toList();
 
   bool get isComplex => tags.contains('complex');
+
+  /// The regular price went up during the last 30 days, so most of the "discount" is the raise.
+  /// True when the deal is less than [inflatedBelowPct]% under the lowest regular price of the month.
+  bool get inflated {
+    final it = best;
+    final m = it.min30;
+    if (isComplex || m == null || m <= 0 || m >= it.regular) return false;
+    return realPct < inflatedBelowPct;
+  }
+
+  /// Discount against the lowest regular price of the last 30 days (= [pct] when the price didn't move).
+  double get realPct {
+    final it = best;
+    final base = it.min30 ?? it.regular;
+    return base <= 0 ? 0 : (1 - it.promo / base) * 100;
+  }
   DealItem get best => items.first;
 
   /// Text used for free-text search.
   late final String searchText =
       ('$desc ${items.map((e) => e.name).join(' ')}').toLowerCase();
 }
+
+const inflatedBelowPct = 10.0;
 
 class DealsFile {
   final String store;

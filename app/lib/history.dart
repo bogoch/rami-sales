@@ -1,0 +1,178 @@
+import 'dart:math' as math;
+
+import 'catalog.dart';
+import 'models.dart';
+
+/// Tags of deals that need something extra at the register (coupon, club, card, basket minimum...).
+/// The price history and price-drop alerts only count deals anyone gets. Same list as the pipeline.
+const conditionalTags = {'coupon', 'club', 'credit', 'insurance', 'minBasket', 'complex', 'gift'};
+
+/// 30-day price history of one store (history/<store>.json), decoded per product on demand.
+class PriceHistory {
+  final List<DateTime> days;
+  final DateTime? dealSince;
+  final Map<String, List> _rows;
+  PriceHistory(this.days, this.dealSince, this._rows);
+
+  static PriceHistory fromJson(Map<String, dynamic> j) {
+    final cols = List<String>.from(j['cols'] as List);
+    final iCode = cols.indexOf('code');
+    return PriceHistory(
+      [for (final d in j['days'] as List) DateTime.parse(d as String)],
+      DateTime.tryParse((j['dealSince'] ?? '') as String),
+      {for (final r in j['rows'] as List) (r as List)[iCode] as String: r},
+    );
+  }
+
+  ProductHistory? of(String code) {
+    final r = _rows[code];
+    if (r == null || days.isEmpty) return null;
+    List<double?> expand(List points, {required bool holdNull}) {
+      final out = List<double?>.filled(days.length, null);
+      var k = 0;
+      double? cur;
+      var started = false;
+      for (var d = 0; d < days.length; d++) {
+        while (k < points.length && ((points[k] as List)[0] as num).toInt() <= d) {
+          cur = ((points[k] as List)[1] as num?)?.toDouble();
+          started = true;
+          k++;
+        }
+        out[d] = started || holdNull ? cur : null;
+      }
+      return out;
+    }
+
+    final regular = expand(r[1] as List, holdNull: false);
+    final deal = expand(r[2] as List, holdNull: true);
+    final since = dealSince;
+    final effective = [
+      for (var d = 0; d < days.length; d++)
+        () {
+          final reg = regular[d];
+          final dl = since != null && days[d].isBefore(since) ? null : deal[d];
+          if (reg == null) return dl;
+          return dl == null ? reg : math.min(reg, dl);
+        }(),
+    ];
+    var from = 0; // deal prices are known from dealSince on; before that only regular prices
+    if (since != null) {
+      while (from < days.length && days[from].isBefore(since)) {
+        from++;
+      }
+    }
+    return ProductHistory(days, regular, effective, from);
+  }
+}
+
+/// Daily prices of one product: regular, and what you actually paid that day (deal included).
+class ProductHistory {
+  final List<DateTime> days;
+  final List<double?> regular;
+  final List<double?> effective;
+
+  /// First day whose deal price is known. "Lowest" claims only use days from here on, so a deal that ran
+  /// before deal prices were recorded doesn't make today's deal look like a record.
+  final int dealsFrom;
+  const ProductHistory(this.days, this.regular, this.effective, [this.dealsFrom = 0]);
+
+  Iterable<double> get _known => effective.skip(dealsFrom).whereType<double>();
+
+  /// Days with a known price, all of them (for the chart).
+  int get chartDays => effective.whereType<double>().length;
+
+  /// Days that count for "lowest" (the history grows by one a day).
+  int get knownDays => _known.length;
+
+  double? get lowest => _known.isEmpty ? null : _known.reduce(math.min);
+  double? get highest => _known.isEmpty ? null : _known.reduce(math.max);
+
+  /// The (last) day the lowest price was seen.
+  DateTime? get lowestDay {
+    final lo = lowest;
+    if (lo == null) return null;
+    for (var d = days.length - 1; d >= dealsFrom; d--) {
+      if (effective[d] != null && (effective[d]! - lo).abs() < 0.005) return days[d];
+    }
+    return null;
+  }
+
+  /// Stretches of days the product was cheaper than its regular price (deal days), oldest first.
+  List<({int from, int to, double price})> get dealRuns {
+    final out = <({int from, int to, double price})>[];
+    int? start;
+    var lowest = double.infinity;
+    for (var d = dealsFrom; d <= days.length; d++) {
+      final onDeal = d < days.length &&
+          effective[d] != null &&
+          regular[d] != null &&
+          effective[d]! < regular[d]! - 0.005;
+      if (onDeal) {
+        start ??= d;
+        if (effective[d]! < lowest) lowest = effective[d]!;
+      } else if (start != null) {
+        out.add((from: start, to: d - 1, price: lowest));
+        start = null;
+        lowest = double.infinity;
+      }
+    }
+    return out;
+  }
+
+  /// "Worth waiting?": when the product isn't on deal today but was recently, a short hint; null otherwise.
+  String? waitHint({required bool onDealNow, DateTime? today}) {
+    if (onDealNow || days.isEmpty) return null;
+    final runs = dealRuns;
+    if (runs.isEmpty) return null;
+    final last = runs.last;
+    final t = today ?? DateTime.now();
+    final ago = DateTime(t.year, t.month, t.day).difference(days[last.to]).inDays;
+    if (ago <= 0) return null;
+    final when = ago == 1 ? 'אתמול' : 'לפני $ago ימים';
+    if (runs.length >= 2) {
+      final gaps = [for (var k = 1; k < runs.length; k++) days[runs[k].from].difference(days[runs[k - 1].from]).inDays];
+      final every = (gaps.reduce((a, b) => a + b) / gaps.length).round();
+      return 'היה במבצע $when ב־₪${_m(last.price)}, ובערך כל $every ימים. אם זה לא דחוף, כדאי לחכות.';
+    }
+    return 'היה במבצע $when ב־₪${_m(last.price)}. ייתכן שהמבצע יחזור.';
+  }
+
+  static String _m(double v) {
+    final s = v.toStringAsFixed(2);
+    return s.endsWith('.00') ? s.substring(0, s.length - 3) : s;
+  }
+
+  /// True when [now] is the lowest price of the window and the price did move (so the claim means something).
+  bool isLowest(double now) {
+    final lo = lowest, hi = highest;
+    if (lo == null || hi == null || knownDays < 7 || hi - lo < 0.05) return false;
+    return now <= lo + 0.005;
+  }
+}
+
+final _plainIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
+
+/// Today's price as the history counts it: the cheapest deal anyone gets at the register (no coupon, club,
+/// card, perk or basket minimum, plus anything in [skipTags]), else the regular price.
+/// Looks at every deal on the product, not only the one the catalog row points to.
+({double price, Deal? deal}) plainPrice(Product p, Map<String, Deal> dealsById, {Set<String> skipTags = const {}}) {
+  final index = _plainIndex[dealsById] ??= () {
+    final m = <String, List<({Deal deal, DealItem item})>>{};
+    for (final d in dealsById.values) {
+      for (final it in d.items) {
+        (m[it.code] ??= []).add((deal: d, item: it));
+      }
+    }
+    return m;
+  }();
+  var best = p.price;
+  Deal? bestDeal;
+  for (final e in index[p.code] ?? const <({Deal deal, DealItem item})>[]) {
+    if (e.item.complex || e.deal.tags.any(conditionalTags.contains) || e.deal.tags.any(skipTags.contains)) continue;
+    if (e.item.promo < best - 0.001) {
+      best = e.item.promo;
+      bestDeal = e.deal;
+    }
+  }
+  return (price: best, deal: bestDeal);
+}

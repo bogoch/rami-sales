@@ -84,3 +84,25 @@ import shutil
 drawable = Path("android/app/src/main/res/drawable")
 drawable.mkdir(parents=True, exist_ok=True)
 shutil.copy("assets/brand/notify.png", drawable / "ic_stat_notify.png")
+
+# Home-screen widget (home_widget): native provider, layout and resources live in tool/android_widget
+src = Path("tool/android_widget")
+kotlin_dir = Path("android/app/src/main/kotlin/com/bogoch/rami_sales")
+kotlin_dir.mkdir(parents=True, exist_ok=True)
+shutil.copy(src / "kotlin" / "DealsWidgetProvider.kt", kotlin_dir / "DealsWidgetProvider.kt")
+for f in (src / "res").rglob("*.xml"):
+    dest = Path("android/app/src/main/res") / f.relative_to(src / "res")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(f, dest)
+m = Path("android/app/src/main/AndroidManifest.xml")
+s = m.read_text(encoding="utf-8")
+widget = """
+        <receiver android:name=".DealsWidgetProvider" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/deals_widget_info" />
+        </receiver>
+"""
+if "DealsWidgetProvider" not in s:
+    s = s.replace("</application>", widget + "    </application>", 1)
+    m.write_text(s, encoding="utf-8")
+print("widget patched")

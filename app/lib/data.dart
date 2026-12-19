@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'catalog.dart';
+import 'history.dart';
 import 'models.dart';
 
 const baseUrl = 'https://bogoch.github.io/rami-sales';
@@ -86,7 +87,10 @@ const _catalogTtl = Duration(minutes: 30);
 const _catalogMax = 3; // parsed catalogs are big; keep the current store and a couple of others
 
 /// Drops cached catalogs, e.g. when a newer deals file shows the pipeline published new data.
-void invalidateCatalogs() => _catalogs.clear();
+void invalidateCatalogs() {
+  _catalogs.clear();
+  _histories.clear();
+}
 
 extension CatalogApi on Api {
   Future<Catalog> catalog(String storeId) {
@@ -109,8 +113,38 @@ extension CatalogApi on Api {
     return f;
   }
 
+  /// Uncached download for the background check, which must know whether the data is current.
+  Future<({Catalog catalog, bool fromCache})> catalogFresh(String storeId) async {
+    final r = await _getJson('catalog/$storeId.json');
+    return (catalog: await compute(_parseCatalog, r.data), fromCache: r.fromCache);
+  }
+
   Future<Catalog> _fetchCatalog(String storeId) async {
     final r = await _getJson('catalog/$storeId.json');
     return compute(_parseCatalog, r.data);
+  }
+}
+
+PriceHistory _parseHistory(Map<String, dynamic> j) => PriceHistory.fromJson(j);
+
+/// 30-day price history per store, kept in memory like catalogs (one file per store, loaded on demand).
+final _histories = <String, ({DateTime at, Future<PriceHistory> history})>{};
+
+extension HistoryApi on Api {
+  Future<PriceHistory> history(String storeId) {
+    final now = DateTime.now();
+    _histories.removeWhere((_, v) => now.difference(v.at) >= _catalogTtl);
+    final hit = _histories[storeId];
+    if (hit != null) return hit.history;
+    final f = _getJson('history/$storeId.json').then((r) => compute(_parseHistory, r.data));
+    _histories[storeId] = (at: now, history: f);
+    while (_histories.length > 2) {
+      _histories.remove(_histories.keys.first);
+    }
+    f.catchError((_) {
+      if (identical(_histories[storeId]?.history, f)) _histories.remove(storeId);
+      return PriceHistory(const [], null, const {});
+    });
+    return f;
   }
 }

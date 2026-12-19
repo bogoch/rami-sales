@@ -60,7 +60,20 @@ def test_build():
         assert rows["2"][5] == 85.24, rows["2"]
         assert rows["1"][8] == "A" or rows["1"][8] == "F"
         check_mcp_contract(out, "23")
-        print(r)
+        # price history: regular price change points, deal price only for plain deals (C, E), not coupon A / club F
+        h = json.loads((out / "history/23.json").read_text())
+        assert h["days"] == ["2026-10-13"] and h["dealSince"] == "2026-10-13", h["days"]
+        hrows = {row[0]: row for row in h["rows"]}
+        assert hrows["6"][1] == [[0, 10.9]] and hrows["6"][2] == [[0, 5.9]], hrows["6"]
+        assert hrows["1"][2] == [], hrows["1"]  # only coupon / club deals
+        # a second day: hummus back to regular price, the deal is gone -> null deal point
+        r2 = build.process_store("23", F("p"), F("q"), FakeDL(), Categorizer(), out, hist, "20261014", "x", [])
+        h = json.loads((out / "history/23.json").read_text())
+        hrows = {row[0]: row for row in h["rows"]}
+        assert h["days"] == ["2026-10-13", "2026-10-14"], h["days"]
+        assert hrows["6"][2] == [[0, 5.9], [1, None]], hrows["6"]  # E without the delta is under 10%: no deal
+        assert hrows["5"][1] == [[0, 5.5], [1, 4.9]], hrows["5"]  # the delta price on day 1 only
+        print(r, r2)
 
 # Fields that bogoch/yonatan-mcp (src/apps/rami.ts) reads. Adding fields is fine; renaming or removing breaks it.
 MCP_DEAL = {"id", "desc", "pct", "save", "cats", "tags", "items"}
@@ -88,8 +101,9 @@ def test_carry_over():
             {"id": "99", "hasData": False}]},
         **{f"{k}/{sid}.json": {"store": sid} for k in build.CARRIED_FILES for sid in ("23", "12")},
         "deals/1.json": {"store": "1"}, "catalog/1.json": "BROKEN", "stats/1.json": {},
+        "history/12.json": {"store": "12"},  # optional file: copied when the live site has it
     }
-    def fetch(url):
+    def fetch(url, tries=3):
         key = url.split("/site/", 1)[1]
         if key not in live:
             raise OSError("404")
@@ -99,6 +113,7 @@ def test_carry_over():
         out = Path(d)
         carried = build.carry_over("https://x/site", out, skip={"23"}, fetch=fetch)
         assert set(carried) == {"12"}, carried  # 23 was rebuilt, 1 has a broken file, 99 has no data
+        assert (out / "history/12.json").exists()
         assert carried["12"]["updated"] == "2026-12-19T03:31:00+02:00"
         assert json.loads((out / "catalog/12.json").read_text()) == {"store": "12"}
         assert not (out / "deals/23.json").exists()

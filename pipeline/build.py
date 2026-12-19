@@ -6,12 +6,14 @@ Output (in --out):
   stores.json               all stores with coordinates and deal counts
   deals/<storeId>.json      ranked deals (>= MIN_EXPORT_PCT) for one store
   catalog/<storeId>.json    every product in the store (compact rows) for search / tracking / barcode
+  history/<storeId>.json    daily regular and deal price per product over 30 days, for the price graph
 
 Stores that are not built in this run (for example the nightly-only stores during a 3-hourly run, or a store
 whose download failed) keep their last published files: with --carry-from, they are copied from the live site.
 
 History (in --history, persisted on the `history` branch):
-  <storeId>.json.gz         {"prices": {code: {YYYYMMDD: price}}, "promos": {promoId: firstSeen}}
+  <storeId>.json.gz         {"prices": {code: {YYYYMMDD: price}}, "promos": {promoId: firstSeen},
+                             "dealPrices": {code: {YYYYMMDD: lowest plain deal unit price that day}}}
 """
 from __future__ import annotations
 
@@ -59,7 +61,51 @@ def save_history(path: Path, hist: dict) -> None:
     path.write_bytes(gzip.compress(json.dumps(hist, separators=(",", ":")).encode(), 9))
 
 
+def history_file(store_id: str, generated: str, prices_h: dict, deal_h: dict, items: dict, deal_since: str) -> dict:
+    """Compact price history for the app: per product, the regular price and the deal price as change points.
+
+    rows: [code, [[dayIndex, price], ...], [[dayIndex, dealPrice or null], ...]] over `days` (YYYY-MM-DD).
+    A change point holds until the next one; a null deal price = no deal that day. Deal prices exist only
+    from `dealSince` on (earlier days are unknown, not "no deal"). Products sold today only.
+    """
+    days = sorted({d for row in prices_h.values() for d in row} | {d for row in deal_h.values() for d in row})
+    ix = {d: i for i, d in enumerate(days)}
+
+    def points(row: dict, fill_none: bool) -> list:
+        out, last = [], object()
+        for d in days:
+            if fill_none and d < deal_since:
+                continue
+            v = row.get(d)
+            if v is None and not fill_none:
+                continue  # regular price: a missing day keeps the previous price
+            if v != last:
+                out.append([ix[d], v])
+                last = v
+        return out
+
+    rows = []
+    for code in items:
+        reg = points(prices_h.get(code, {}), False)
+        deal = deal_h.get(code)
+        rows.append([code, reg, points(deal, True) if deal else []])
+    return {
+        "schema": SCHEMA,
+        "store": store_id,
+        "generated": generated,
+        "days": [f"{d[:4]}-{d[4:6]}-{d[6:]}" for d in days],
+        "dealSince": f"{deal_since[:4]}-{deal_since[4:6]}-{deal_since[6:]}",
+        "cols": ["code", "regular", "deal"],
+        "rows": rows,
+    }
+
+
 CARRIED_FILES = ("deals", "catalog", "stats")
+OPTIONAL_CARRIED = ("history",)  # newer files: a store is still carried over when the live site doesn't have them yet
+
+# Deals anyone gets at the register. Coupons, club, credit card, insurance perks and basket minimums don't count
+# as "the price" in the history graph or for price-drop alerts.
+CONDITIONAL_TAGS = {"coupon", "club", "credit", "insurance", "minBasket", "complex", "gift"}
 
 
 def load_config() -> dict:
@@ -97,6 +143,13 @@ def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 
 
     def copy(sid: str):
         blobs = {kind: fetch(f"{base}/{kind}/{sid}.json") for kind in CARRIED_FILES}
+        for kind in OPTIONAL_CARRIED:
+            try:
+                # one try: on the first runs after a new file is added, it is missing for every store
+                blobs[kind] = fetch(f"{base}/{kind}/{sid}.json", tries=1)
+                json.loads(blobs[kind])
+            except Exception:  # noqa: BLE001 - optional: missing or broken, just not carried
+                blobs.pop(kind, None)
         for kind, data in blobs.items():
             json.loads(data)  # never republish a truncated file
             path = out / kind / f"{sid}.json"
@@ -167,6 +220,14 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
             prices_h[code] = row
         else:
             del prices_h[code]
+    deal_h = hist.setdefault("dealPrices", {})
+    deal_since = hist.setdefault("dealSince", today)  # deal prices are recorded from this day on
+    for code in list(deal_h):
+        row = {d: p for d, p in deal_h[code].items() if d > cutoff}
+        if row:
+            deal_h[code] = row
+        else:
+            del deal_h[code]
     promos_h = hist["promos"]
     iso_today = f"{today[:4]}-{today[4:6]}-{today[6:]}"
     for p in promos:
@@ -175,7 +236,6 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
             promos_h[p.id] = p.start[:10] if first_run and p.start else iso_today
     active = {p.id for p in promos}
     hist["promos"] = {k: v for k, v in promos_h.items() if k in active}
-    save_history(hpath, hist)
 
     def min30(code):
         row = prices_h.get(code)
@@ -188,6 +248,17 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
             m = min30(it["code"])
             if m is not None and m < it["regular"] - 0.01:
                 it["min30"] = m
+    # lowest unconditional deal price per product today (several runs a day keep the lowest)
+    for d in deals:
+        if set(d["tags"]) & CONDITIONAL_TAGS:
+            continue
+        for it in d["items"]:
+            if it.get("complex") or it["code"] not in items or it["promo"] >= it["regular"]:
+                continue
+            row = deal_h.setdefault(it["code"], {})
+            row[today] = min(row.get(today, it["promo"]), it["promo"])
+    save_history(hpath, hist)
+    dump(out / "history" / f"{store_id}.json", history_file(store_id, generated, prices_h, deal_h, items, deal_since))
     dump(out / "deals" / f"{store_id}.json", {
         "schema": SCHEMA,
         "store": store_id,

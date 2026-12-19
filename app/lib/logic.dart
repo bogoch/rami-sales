@@ -51,6 +51,7 @@ const tagLabels = {
 
 List<String> tagTexts(Deal d) {
   final out = <String>[];
+  if (d.inflated) out.add('מבצע מנופח');
   for (final t in d.tags) {
     if (t == 'minBasket') {
       out.add(d.minBasket != null ? 'בקנייה מעל ₪${money(d.minBasket!)}' : 'מותנה בסכום קנייה');
@@ -82,7 +83,8 @@ class Filter {
 bool _hiddenByCats(Deal d, Set<String> hidden) =>
     hidden.isNotEmpty && d.cats.isNotEmpty && d.cats.every(hidden.contains);
 
-bool _hiddenByTags(Deal d, Set<String> hidden) => d.tags.any(hidden.contains);
+bool _hiddenByTags(Deal d, Set<String> hidden) =>
+    d.tags.any(hidden.contains) || (hidden.contains('inflated') && d.inflated);
 
 bool _matches(Deal d, Filter f) {
   if (f.groupCats != null && !d.cats.any(f.groupCats!.contains)) return false;
@@ -137,6 +139,32 @@ void _sort(List<Deal> list, SortBy by) {
     case SortBy.ending:
       list.sort((a, b) => (a.end ?? DateTime(2100)).compareTo(b.end ?? DateTime(2100)));
   }
+}
+
+/// Plain-language notes for the deal sheet: is the discount real, and what does "buy N" actually cost.
+List<({String title, String body, bool warn})> dealNotes(Deal d) {
+  final out = <({String title, String body, bool warn})>[];
+  if (d.isComplex) return out;
+  final it = d.best;
+  if (d.inflated) {
+    out.add((
+      title: 'מבצע מנופח',
+      body: 'המחיר הרגיל עלה החודש מ־₪${money(it.min30!)} ל־₪${money(it.regular)}. '
+          'לעומת המחיר הקודם ההנחה היא רק ${pctText(d.realPct.clamp(0, 100))}.',
+      warn: true,
+    ));
+  }
+  if (d.buyQty > 1) {
+    final n = d.buyQty.round();
+    final total = it.promo * d.buyQty;
+    out.add((
+      title: 'המחיר האמיתי: ₪${money(it.promo)} ליחידה',
+      body: 'צריך לקנות $n כדי לקבל אותו: ₪${money(total)} במקום ₪${money(it.regular * d.buyQty)}. '
+          'מי שצריך רק אחד משלם ₪${money(it.regular)}, בלי הנחה.',
+      warn: false,
+    ));
+  }
+  return out;
 }
 
 String shareText(Deal d, String storeName) {
