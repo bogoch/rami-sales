@@ -6,7 +6,9 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import 'catalog.dart';
 import 'data.dart';
+import 'history.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'watch.dart';
@@ -127,6 +129,60 @@ Future<void> runWatchCheck({DateTime? now}) async {
   }
   await prefs.setString('notifiedDeals', jsonEncode(notified));
   await prefs.setString('endingNotified', jsonEncode(ending));
+
+  try {
+    await _priceDrops(prefs, wl, file, storeId, hidden, now, fresh.map((d) => d.id).toSet());
+  } catch (_) {
+    // the catalog is big; a failed download just means no price-drop check this time
+  }
+}
+
+/// A watched product got at least this much cheaper (deal included) since the last check.
+const _dropPct = 3.0;
+
+/// Price-drop alerts for watched products: compares today's price (regular, or a deal anyone gets)
+/// with the price seen at the previous check. Runs at most every 5 hours, because it needs the full catalog.
+Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, String storeId, Set<String> hidden,
+    DateTime now, Set<String> justNotifiedDeals) async {
+  final watched = wl.items.where((w) => w.type == 'product').toList();
+  if (watched.isEmpty) return;
+  final last = DateTime.tryParse(prefs.getString('lastPriceCheck') ?? '');
+  if (last != null && now.difference(last) < const Duration(hours: 5)) return;
+  final catalog = await Api().catalog(storeId);
+  final dealsById = {for (final d in file.deals) d.id: d};
+  final seen = Map<String, num>.from(jsonDecode(prefs.getString('priceSeen') ?? '{}') as Map);
+  final drops = <({String name, double from, double to})>[];
+  for (final w in watched) {
+    final p = catalog.byCode[w.value];
+    if (p == null) continue;
+    final ep = effectivePrice(p, dealsById, skipTags: {...conditionalTags, ...hidden});
+    final key = '$storeId:${p.code}'; // per store, so switching stores doesn't look like a price change
+    final prev = seen[key]?.toDouble();
+    final alreadyTold = ep.deal != null && justNotifiedDeals.contains(ep.deal!.id); // the deal alert said it
+    if (prev != null && !alreadyTold && ep.price <= prev * (1 - _dropPct / 100) - 0.001) {
+      drops.add((name: p.name, from: prev, to: ep.price));
+    }
+    seen[key] = ep.price;
+  }
+  await prefs.setString('priceSeen', jsonEncode(seen));
+  await prefs.setString('lastPriceCheck', now.toIso8601String());
+  if (drops.isEmpty) return;
+  final body = drops.take(4).map((d) => '${d.name}: מ־₪${money(d.from)} ל־₪${money(d.to)}').join('\n');
+  await _notifs.show(
+    id: 3,
+    title: drops.length == 1 ? 'ירד המחיר של ${drops.first.name}' : 'ירד המחיר של ${drops.length} מוצרים שאתה עוקב אחריהם',
+    body: body,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channel.channelId,
+        _channel.channelName,
+        channelDescription: _channel.channelDescription,
+        icon: _channel.icon,
+        color: _channel.color,
+        styleInformation: BigTextStyleInformation(body),
+      ),
+    ),
+  );
 }
 
 /// Marks everything currently matching as already notified (used when the user just looked at them).

@@ -4,7 +4,9 @@ import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../history.dart';
 import '../logic.dart';
+import '../price_chart.dart';
 import '../models.dart';
 import '../product_image.dart';
 import '../settings.dart';
@@ -259,6 +261,52 @@ class _ProductSheetState extends State<ProductSheet> {
 
   Product get p => widget.product;
 
+  /// 30-day history of this store; null while loading, or when the file isn't published (older site).
+  ProductHistory? _history;
+  bool _historyLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.api.history(widget.settings.storeId).then((h) {
+      if (mounted) setState(() => _history = h.of(p.code));
+    }).catchError((_) {}).whenComplete(() {
+      if (mounted) setState(() => _historyLoaded = true);
+    });
+  }
+
+  Widget _historySection() {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final h = _history;
+    if (!_historyLoaded) return const SizedBox(height: 8);
+    if (h == null || h.knownDays < 2) {
+      return p.min30 != null ? _line('הכי זול ב־30 יום', '₪${money(p.min30!)}') : const SizedBox.shrink();
+    }
+    final now = effectivePrice(p, widget.dealsById, skipTags: conditionalTags).price;
+    final lo = h.lowest!, day = h.lowestDay;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 12),
+      Row(children: [
+        Expanded(child: Text('המחיר ב־${h.knownDays} הימים האחרונים', style: tt.titleSmall)),
+        if (h.isLowest(now))
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
+            child: Text('הכי זול ב־30 יום',
+                style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
+          ),
+      ]),
+      const SizedBox(height: 8),
+      PriceChart(history: h),
+      const SizedBox(height: 6),
+      _line(
+        'הכי זול בתקופה',
+        '₪${money(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',
+      ),
+    ]);
+  }
+
   /// Coupons and insurance perks need extra steps, so they don't make a product "cheaper".
   late final List<Alternative> _alts = widget.catalog == null
       ? const []
@@ -348,7 +396,7 @@ class _ProductSheetState extends State<ProductSheet> {
           _line('מחיר רגיל', '₪${money(p.price)}'),
           if (ep.item != null) _line('במבצע', '₪${money(ep.price)} ליחידה', color: cs.primary),
           if (p.perUnit != null && ul != null) _line('מחיר ליחידת מידה', '₪${money(p.perUnit!)} $ul'),
-          if (p.min30 != null) _line('הכי זול ב־30 יום', '₪${money(p.min30!)}'),
+          _historySection(),
           if (ep.deal != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -423,7 +471,7 @@ class _ProductSheetState extends State<ProductSheet> {
                 final on = Watchlist.instance.has('product', p.code);
                 return IconButton.filledTonal(
                   icon: Icon(on ? Icons.star_rounded : Icons.star_outline_rounded),
-                  tooltip: on ? 'הפסק מעקב' : 'עקוב אחרי מבצעים על המוצר',
+                  tooltip: on ? 'הפסק מעקב' : 'עקוב: התראה על מבצע או ירידת מחיר',
                   onPressed: () {
                     Haptics.select();
                     Watchlist.instance.toggle(WatchItem('product', p.code, p.name));
