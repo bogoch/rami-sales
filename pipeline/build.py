@@ -247,6 +247,29 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
     for c, d in seen_h.items():
         if d and d <= iso_cutoff:
             seen_h[c] = ""
+    # package size per barcode, to catch shrinkflation (same product, smaller pack, about the same price)
+    size_h = hist.setdefault("size", {})
+    for code, it in items.items():
+        if it.weighted or it.quantity <= 0:
+            continue
+        cur = size_h.get(code)
+        if cur is None or cur.get("u") != it.unit_of_measure or it.quantity > cur["q"] + 1e-9:
+            size_h[code] = {"q": it.quantity, "u": it.unit_of_measure}
+        elif it.quantity < cur["q"] - 1e-9 and 0.5 <= it.quantity / cur["q"] <= 0.97:
+            before = [p for d, p in sorted(prices_h.get(code, {}).items()) if d < today]
+            size_h[code] = {"q": it.quantity, "u": it.unit_of_measure, "prev": cur["q"],
+                            "pp": before[-1] if before else it.price, "at": iso_today}
+    for code, sz in size_h.items():
+        if sz.get("at") and sz["at"] <= iso_cutoff:
+            size_h[code] = {"q": sz["q"], "u": sz["u"]}
+
+    def shrink(code, price):
+        sz = size_h.get(code)
+        if not sz or not sz.get("prev"):
+            return None
+        pct = (price / sz["q"]) / (sz["pp"] / sz["prev"]) * 100 - 100  # price per unit, now vs before
+        return [sz["prev"], sz["q"], round(pct, 1), sz["at"]] if pct >= 3 else None
+
     new_since = (datetime.strptime(today, "%Y%m%d") - timedelta(days=NEW_PRODUCT_DAYS)).strftime("%Y-%m-%d")
     for p in promos:
         if p.id not in promos_h:
@@ -306,12 +329,14 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
             m if m is not None and m < it.price - 0.01 else None,
             on_promo.get(code),
             seen_h.get(code) if seen_h.get(code, "") > new_since else None,
+            1 if it.weighted else 0,
+            shrink(code, it.price),
         ])
     dump(out / "catalog" / f"{store_id}.json", {
         "schema": SCHEMA,
         "store": store_id,
         "generated": generated,
-        "cols": ["code", "name", "manuf", "price", "unit", "perUnit", "cats", "min30", "promoId", "new"],
+        "cols": ["code", "name", "manuf", "price", "unit", "perUnit", "cats", "min30", "promoId", "new", "w", "shrink"],
         "rows": rows,
     })
     # category coverage stats (for tuning categories.json)

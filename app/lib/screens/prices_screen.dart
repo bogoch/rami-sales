@@ -216,6 +216,7 @@ class _PricesScreenState extends State<PricesScreen> {
       subtitle: Text([
         if (p.manuf.isNotEmpty) p.manuf,
         if (p.perUnit != null && ul != null) '₪${money(p.perUnit!)} $ul',
+        if (p.shrink != null) 'האריזה קטנה, יקר ב־${pctText(p.shrink!.pct)}',
         if (p.newSince != null)
           'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
       ].join(' · ')),
@@ -450,6 +451,20 @@ class _ProductSheetState extends State<ProductSheet> {
           _line('מחיר רגיל', '₪${money(p.price)}'),
           if (ep.item != null) _line('במבצע', '₪${money(ep.price)} ליחידה', color: cs.primary),
           if (p.perUnit != null && ul != null) _line('מחיר ליחידת מידה', '₪${money(p.perUnit!)} $ul'),
+          if (p.shrink != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(12)),
+                child: Text(
+                  'האריזה קטנה מ־${_qty(p.shrink!.from)} ל־${_qty(p.shrink!.to)} '
+                  'ב־${int.parse(p.shrink!.at.substring(8))}.${int.parse(p.shrink!.at.substring(5, 7))}, '
+                  'בלי ירידה מקבילה במחיר. בפועל זה יקר ב־${pctText(p.shrink!.pct)} ${unitLabel(p.unit) ?? 'ליחידה'}.',
+                  style: TextStyle(color: cs.onErrorContainer),
+                ),
+              ),
+            ),
           _historySection(),
           if (ep.deal != null)
             Padding(
@@ -540,6 +555,8 @@ class _ProductSheetState extends State<ProductSheet> {
       ),
     );
   }
+
+  static String _qty(double v) => v == v.roundToDouble() ? '${v.round()}' : money(v);
 
   Widget _line(String label, String value, {Color? color}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),

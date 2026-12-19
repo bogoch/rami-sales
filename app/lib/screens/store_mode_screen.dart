@@ -131,12 +131,12 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                   Text(i.note, style: TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: cs.onSurface)),
               ]),
             ),
-            if (i.qty > 1)
+            if (i.kg != null || i.qty > 1)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(10)),
-                child: Text('×${i.qty}',
-                    textDirection: TextDirection.ltr,
+                child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
+                    textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
                     style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.onSecondaryContainer)),
               ),
           ]),

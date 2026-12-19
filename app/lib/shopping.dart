@@ -18,6 +18,10 @@ class ListItem {
   String by;
   int ts;
   String note; // "3% בלבד", "תנובה": what the person shopping should know
+  double? kg; // products sold by weight: estimated weight, instead of [qty]
+
+  /// What the price is multiplied by: kilos for weighed products, otherwise the count.
+  double get amount => kg ?? qty.toDouble();
 
   ListItem(
       {required this.id,
@@ -27,7 +31,8 @@ class ListItem {
       this.done = false,
       this.by = '',
       int? ts,
-      this.note = ''})
+      this.note = '',
+      this.kg})
       : ts = ts ?? DateTime.now().millisecondsSinceEpoch;
 
   Map<String, dynamic> toJson() => {
@@ -39,6 +44,7 @@ class ListItem {
         'by': by,
         'ts': ts,
         if (note.isNotEmpty) 'note': note,
+        if (kg != null) 'kg': kg,
       };
 
   factory ListItem.fromJson(Map<String, dynamic> j) => ListItem(
@@ -50,7 +56,15 @@ class ListItem {
         by: (j['by'] ?? '') as String,
         ts: (j['ts'] as num?)?.toInt(),
         note: (j['note'] ?? '') as String,
+        kg: (j['kg'] as num?)?.toDouble(),
       );
+}
+
+/// "250 גר׳", "1.5 ק״ג": a weight for list rows and messages.
+String kgText(double kg) {
+  if (kg < 1) return '${(kg * 1000).round()} גר׳';
+  final t = kg.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
+  return '$t ק״ג';
 }
 
 typedef ListOp = void Function(List<ListItem> items);
@@ -164,6 +178,13 @@ class ShoppingList extends ChangeNotifier {
         }
       });
   }
+
+  /// Weight for a product sold by weight (kg, > 0).
+  Future<void> setKg(String id, double kg) => _apply((list) {
+        for (final x in list.where((x) => x.id == id)) {
+          x.kg = kg;
+        }
+      });
 
   Future<void> setNote(String id, String note) => _apply((list) {
         for (final x in list.where((x) => x.id == id)) {
