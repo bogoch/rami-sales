@@ -190,6 +190,27 @@ List<({String title, String body, bool warn})> dealNotes(Deal d) {
   return out;
 }
 
+/// "Stock up": a product this family buys every [gapDays] days is on a real deal that ends before the next
+/// usual purchase, so buying extra now beats paying full price next time. Null when it doesn't apply.
+({String title, String body, bool warn})? stockUpNote(Deal d, {required double? gapDays, required int count, DateTime? now}) {
+  if (d.isComplex || d.inflated || gapDays == null || gapDays < 3 || count < 3) return null;
+  final left = daysLeft(d, now ?? DateTime.now());
+  if (left == null || left >= gapDays) return null; // there's another purchase before it ends anyway
+  final buy = d.buyQty.round() < 1 ? 1 : d.buyQty.round();
+  var extra = buy; // one more round of the deal
+  final lim = d.limit;
+  if (lim != null && lim > 0 && lim <= buy) return null; // can't take more than one round
+  final save = d.best.save * extra;
+  if (save < 2) return null;
+  final every = gapDays.round();
+  return (
+    title: 'כדאי להצטייד',
+    body: 'אתם קונים את זה בערך כל $every ימים, והמבצע ${left == 0 ? 'נגמר היום' : left == 1 ? 'נגמר מחר' : 'נגמר בעוד $left ימים'}. '
+        'עוד $extra עכשיו ${extra == 1 ? 'חוסך' : 'חוסכים'} כ־₪${money(save)} לעומת הפעם הבאה, אם זה נשמר.',
+    warn: false,
+  );
+}
+
 String shareText(Deal d, String storeName) {
   final it = d.best;
   final b = StringBuffer()

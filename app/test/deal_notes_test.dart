@@ -32,4 +32,17 @@ void main() {
     expect(n.single.title, contains('7.50'));
     expect(n.single.body, contains('₪15'));
   });
+
+  test('stock up when the deal ends before the next usual purchase', () {
+    final now = DateTime(2026, 12, 19, 10);
+    final d = Deal.fromJson({
+      'id': 'x', 'desc': 'd', 'pct': 30, 'save': 3, 'end': '2026-12-22',
+      'items': [
+        {'code': '1', 'name': 'n', 'regular': 10, 'promo': 7, 'pct': 30, 'save': 3},
+      ],
+    });
+    expect(stockUpNote(d, gapDays: 10, count: 4, now: now)?.title, 'כדאי להצטייד');
+    expect(stockUpNote(d, gapDays: 2.5, count: 4, now: now), isNull); // bought before it ends anyway
+    expect(stockUpNote(d, gapDays: 10, count: 1, now: now), isNull); // no rhythm yet
+  });
 }

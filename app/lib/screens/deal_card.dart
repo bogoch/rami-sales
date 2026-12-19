@@ -241,6 +241,7 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
               style: tt.bodySmall,
             ),
             for (final n in dealNotes(deal)) _Note(n),
+            if (_stockUp(deal) case final n?) _Note(n),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
@@ -381,4 +382,13 @@ class _CopyButtonState extends State<_CopyButton> {
           setState(() => _copied = true);
         },
       );
+}
+
+({String title, String body, bool warn})? _stockUp(Deal d) {
+  final b = ShoppingList.instance.bought;
+  for (final it in d.items) {
+    final st = b[it.code];
+    if (st != null) return stockUpNote(d, gapDays: st.gap, count: st.count);
+  }
+  return null;
 }

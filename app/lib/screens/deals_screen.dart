@@ -43,6 +43,24 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   final _searchCtl = TextEditingController();
   String? _group; // selected category group, null = all
   int _segment = 0; // 0 = good deals, 1 = gifts & complex
+  static const _ours = '__ours'; // the "בשבילנו" tile: deals on what this family actually buys
+  int _oursCount = 0;
+
+  /// Barcodes this family buys: pinned regulars, things checked off at least twice, and what is on the list now.
+  Set<String> _ourCodes() {
+    final sl = ShoppingList.instance;
+    return {
+      for (final x in sl.staples)
+        if (x.code != null) x.code!,
+      for (final b in sl.bought.values)
+        if (b.code != null && b.count >= 2) b.code!,
+      for (final i in sl.items)
+        if (i.code != null) i.code!,
+    };
+  }
+
+  bool _isOurs(Deal d, Set<String> codes) =>
+      d.items.any((it) => codes.contains(it.code)) || Watchlist.instance.items.any((w) => w.matches(d));
   late String _loadedStore;
   final _heroCtl = PageController(viewportFraction: 0.84); // kept across rebuilds so the carousel doesn't jump back
   final _dealsScroll = ScrollController();
@@ -276,8 +294,14 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final tt = Theme.of(context).textTheme;
     final file = _file;
     final filter = Filter(query: _query, groupCats: _group == null ? null : _groups[_group]);
-    final good = file == null ? <Deal>[] : goodDeals(file.deals, s, filter);
-    final complex = file == null ? <Deal>[] : complexDeals(file.deals, s, filter);
+    var good = file == null ? <Deal>[] : goodDeals(file.deals, s, filter);
+    var complex = file == null ? <Deal>[] : complexDeals(file.deals, s, filter);
+    final codes = _ourCodes();
+    _oursCount = good.where((d) => _isOurs(d, codes)).length;
+    if (_group == _ours) {
+      good = good.where((d) => _isOurs(d, codes)).toList();
+      complex = complex.where((d) => _isOurs(d, codes)).toList();
+    }
     final shown = _segment == 0 ? good : complex;
 
     final deals = RefreshIndicator(
@@ -578,6 +602,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       children: [
         tile('הכל', const GroupStyle(Color(0xFFD62828), 'basket'), _group == null,
             () => setState(() => _group = null)),
+        if (_oursCount > 0 || _group == _ours)
+          tile('בשבילנו', const GroupStyle(Color(0xFFC2416B), 'heart'), _group == _ours,
+              () => setState(() => _group = _group == _ours ? null : _ours)),
         for (final g in groups)
           tile(_shortGroup(g), CategoryStyles.group(g), _group == g, () => setState(() => _group = _group == g ? null : g)),
       ],
