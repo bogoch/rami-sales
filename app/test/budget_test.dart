@@ -36,4 +36,18 @@ void main() {
     expect(r.pct, closeTo((55 + 5 + 20) / (50 + 5 + 20) * 100 - 100, 0.01));
     expect(r.up.first.name, 'A');
   });
+
+  test('price on the day an item was added', () {
+    final h = PriceHistory.fromJson({
+      'cols': ['code', 'reg', 'deal'],
+      'days': ['2026-12-17', '2026-12-18', '2026-12-19'],
+      'rows': [
+        ['a', [[0, 10.0]], [[1, 7.0], [2, null]]],
+      ],
+    });
+    final ph = h.of('a')!;
+    expect(priceOn(ph, DateTime(2026, 12, 17, 20)), 10);
+    expect(priceOn(ph, DateTime(2026, 12, 18, 9)), 7);
+    expect(priceOn(ph, DateTime(2026, 12, 1)), isNull);
+  });
 }
