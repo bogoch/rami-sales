@@ -1,4 +1,4 @@
 {
-  "_doc": "Stores to build every day. Add store ids (see stores.json) or use [\"all\"].",
-  "stores": ["23"]
+  "_doc": "Fixed stores: rebuilt every 3 hours. Every other store is rebuilt once a night (the daily workflow passes --stores all at night). Store ids: see stores.json.",
+  "stores": ["23", "12", "1", "22"]
 }

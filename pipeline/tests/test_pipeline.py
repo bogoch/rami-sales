@@ -59,7 +59,109 @@ def test_build():
         assert rows["6"][4] == "kg" and rows["6"][5] == 10.9, rows["6"]
         assert rows["2"][5] == 85.24, rows["2"]
         assert rows["1"][8] == "A" or rows["1"][8] == "F"
+        check_mcp_contract(out, "23")
         print(r)
+
+# Fields that bogoch/yonatan-mcp (src/apps/rami.ts) reads. Adding fields is fine; renaming or removing breaks it.
+MCP_DEAL = {"id", "desc", "pct", "save", "cats", "tags", "items"}
+MCP_DEAL_ITEM = {"code", "name", "regular", "promo", "pct", "save"}
+MCP_CATALOG_COLS = {"code", "name", "manuf", "price", "unit", "perUnit", "min30", "promoId"}
+MCP_STORE = {"id", "name", "address", "city", "hasData", "deals"}
+
+def check_mcp_contract(out, sid):
+    deals = json.loads((out / f"deals/{sid}.json").read_text())
+    assert {"store", "generated", "deals"} <= set(deals)
+    for d in deals["deals"]:
+        assert MCP_DEAL <= set(d), set(d)
+        for it in d["items"]:
+            assert MCP_DEAL_ITEM <= set(it), set(it)
+    cat = json.loads((out / f"catalog/{sid}.json").read_text())
+    assert {"store", "generated", "cols", "rows"} <= set(cat)
+    assert MCP_CATALOG_COLS <= set(cat["cols"]), cat["cols"]
+
+def test_carry_over():
+    live = {
+        "stores.json": {"generated": "2026-12-19T03:30:00+02:00", "stores": [
+            {"id": "23", "hasData": True, "deals": 5, "items": 9},
+            {"id": "12", "hasData": True, "deals": 7, "items": 8, "updated": "2026-12-19T03:31:00+02:00"},
+            {"id": "1", "hasData": True, "deals": 1, "items": 1},
+            {"id": "99", "hasData": False}]},
+        **{f"{k}/{sid}.json": {"store": sid} for k in build.CARRIED_FILES for sid in ("23", "12")},
+        "deals/1.json": {"store": "1"}, "catalog/1.json": "BROKEN", "stats/1.json": {},
+    }
+    def fetch(url):
+        key = url.split("/site/", 1)[1]
+        if key not in live:
+            raise OSError("404")
+        v = live[key]
+        return (v if isinstance(v, str) else json.dumps(v)).encode()
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d)
+        carried = build.carry_over("https://x/site", out, skip={"23"}, fetch=fetch)
+        assert set(carried) == {"12"}, carried  # 23 was rebuilt, 1 has a broken file, 99 has no data
+        assert carried["12"]["updated"] == "2026-12-19T03:31:00+02:00"
+        assert json.loads((out / "catalog/12.json").read_text()) == {"store": "12"}
+        assert not (out / "deals/23.json").exists()
+    def down(url):
+        raise OSError("site down")
+    assert build.carry_over("https://x/site", Path(tempfile.mkdtemp()), set(), fetch=down) == {}
+
+def test_list_retry():
+    import portal
+    calls = []
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise OSError("Temporary failure in name resolution")
+        return ["ok"]
+    orig = portal._list_files
+    portal._list_files = flaky
+    try:
+        assert portal.list_files(wait=0) == ["ok"] and len(calls) == 3
+    finally:
+        portal._list_files = orig
+
+def test_main_keeps_other_stores():
+    """A 3-hourly run builds the fixed stores and republishes the rest from the live site."""
+    import portal
+    from parse import Store
+    files = [portal.RemoteFile("st", "stores", "0", "20261013000000", 1),
+             portal.RemoteFile("p", "pricefull", "23", "20261013000000", 1),
+             portal.RemoteFile("q", "promofull", "23", "20261013000000", 1),
+             portal.RemoteFile("p", "pricefull", "12", "20261013000000", 1)]
+    stores = [Store("23", "גוש עציון", "", "", "", "1"), Store("12", "ביתר עלית", "", "", "", "1"), Store("5", "רב מכר", "", "", "", "1")]
+    live = {"stores.json": {"generated": "G0", "stores": [{"id": "5", "hasData": True, "deals": 3, "items": 4}]},
+            **{f"{k}/5.json": {"store": "5"} for k in build.CARRIED_FILES}}
+    saved = (portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config)
+    class DL:
+        def get(self, name): return FakeDL().get(name) if name != "st" else b""
+    portal.list_files = lambda: files
+    portal.Downloader = DL
+    build.parse_stores = lambda data: stores
+    build.geocode.resolve = lambda ss: {}
+    build._fetch = lambda url, tries=3: json.dumps(live[url.split("/live/", 1)[1]]).encode()
+    build.load_config = lambda: {"stores": ["23", "12"]}
+    argv = sys.argv
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sys.argv = ["build", "--out", f"{d}/site", "--history", f"{d}/h", "--carry-from", "https://x/live/"]
+            assert build.main() == 0
+            st = json.loads(Path(f"{d}/site/stores.json").read_text())
+            rows = {r["id"]: r for r in st["stores"]}
+            assert st["fixedStores"] == ["23", "12"]
+            assert rows["23"]["hasData"] and rows["23"]["fixed"] and rows["23"]["updated"] != "G0"
+            assert rows["5"]["hasData"] and not rows["5"]["fixed"] and rows["5"]["updated"] == "G0" and rows["5"]["deals"] == 3
+            for r in rows.values():
+                assert MCP_STORE <= set(r), r
+            assert json.loads(Path(f"{d}/site/catalog/5.json").read_text()) == {"store": "5"}
+            check_mcp_contract(Path(f"{d}/site"), "12")
+    finally:
+        sys.argv = argv
+        portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config = saved
+
+def test_config():
+    cfg = build.load_config()
+    assert "23" in cfg["stores"] and "all" not in cfg["stores"], cfg
 
 def test_categories():
     c = Categorizer()
@@ -78,4 +180,4 @@ def test_categories():
     assert "cleaning" in c("נייר טואלט לילי")
 
 if __name__ == "__main__":
-    test_build(); test_categories(); print("ok")
+    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_config(); print("ok")

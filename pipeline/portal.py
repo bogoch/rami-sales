@@ -37,7 +37,20 @@ def connect(timeout: int = 120) -> FTP_TLS:
     return ftp
 
 
-def list_files() -> list[RemoteFile]:
+def list_files(tries: int = 5, wait: float = 10) -> list[RemoteFile]:
+    """List the portal, retrying transient failures (DNS hiccups and dropped connections happen on CI)."""
+    for attempt in range(tries):
+        try:
+            return _list_files()
+        except Exception as e:  # noqa: BLE001
+            if attempt == tries - 1:
+                raise
+            print(f"  listing failed ({e!r}), retry {attempt + 1}/{tries - 1}")
+            time.sleep(wait * (attempt + 1))
+    raise AssertionError("unreachable")
+
+
+def _list_files() -> list[RemoteFile]:
     ftp = connect()
     try:
         try:
