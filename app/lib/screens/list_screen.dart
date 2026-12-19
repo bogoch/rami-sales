@@ -288,6 +288,7 @@ class _ListScreenState extends State<ListScreen> {
     Navigator.of(context).push(FluidRoute(
       builder: (_) => StoreModeScreen(
         department: _dept,
+        cost: (i) => _costOf(i)?.cost,
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
