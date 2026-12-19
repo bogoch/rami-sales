@@ -5,8 +5,44 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'safe_load.dart';
 
+/// One line of a finished trip: what was bought, so the trip can be put back on the list later.
+class TripLine {
+  final String name;
+  final String? code;
+  final int qty;
+  /// Weight in kilos for products sold by weight (then [qty] is not used).
+  final double? kg;
+  /// What this line cost at the time (after deals), when the app knew its price.
+  final double? cost;
+  const TripLine(this.name, {this.code, this.qty = 1, this.kg, this.cost});
+
+  Map<String, dynamic> toJson() => {
+        'n': name,
+        if (code != null) 'c': code,
+        if (qty != 1) 'q': qty,
+        if (kg != null) 'kg': kg,
+        if (cost != null) 'p': double.parse(cost!.toStringAsFixed(2)),
+      };
+
+  /// Null for a line that can't be read (no name), so one bad line doesn't lose the whole trip.
+  static TripLine? tryParse(Object? j) {
+    if (j is! Map) return null;
+    final n = j['n'];
+    if (n is! String || n.trim().isEmpty) return null;
+    final c = j['c'], q = j['q'], kg = j['kg'], p = j['p'];
+    return TripLine(n,
+        code: c is String && c.isNotEmpty ? c : null,
+        qty: q is num && q >= 1 ? q.toInt() : 1,
+        kg: kg is num && kg > 0 ? kg.toDouble() : null,
+        cost: p is num && p >= 0 ? p.toDouble() : null);
+  }
+}
+
 /// One finished shopping trip (saved when the cart items are cleared from the list).
 class Trip {
+  /// A big monthly shop fits; beyond that the rest is dropped to keep saved trips small.
+  static const maxLines = 80;
+
   final DateTime at;
   final double total;
   final double saved;
@@ -14,18 +50,30 @@ class Trip {
   /// What was actually paid at the till, when the user typed it. [total] is only the app's estimate
   /// (items without a price, like free text or pasted lines, are not in it).
   final double? paid;
-  const Trip(this.at, this.total, this.saved, this.items, {this.paid});
+  /// What was bought, line by line. Empty for trips saved before lines were kept.
+  final List<TripLine> lines;
+  const Trip(this.at, this.total, this.saved, this.items, {this.paid, this.lines = const []});
 
   /// What this trip counts against the budget: the paid amount when known, else the estimate.
   double get spend => paid ?? total;
 
-  Trip withPaid(double? v) => Trip(at, total, saved, items, paid: v);
+  Trip withPaid(double? v) => Trip(at, total, saved, items, paid: v, lines: lines);
 
-  Map<String, dynamic> toJson() =>
-      {'at': at.millisecondsSinceEpoch, 'total': total, 'saved': saved, 'n': items, if (paid != null) 'paid': paid};
-  factory Trip.fromJson(Map<String, dynamic> j) => Trip(DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt()),
-      (j['total'] as num).toDouble(), (j['saved'] as num?)?.toDouble() ?? 0, (j['n'] as num?)?.toInt() ?? 0,
-      paid: (j['paid'] as num?)?.toDouble());
+  Map<String, dynamic> toJson() => {
+        'at': at.millisecondsSinceEpoch,
+        'total': total,
+        'saved': saved,
+        'n': items,
+        if (paid != null) 'paid': paid,
+        if (lines.isNotEmpty) 'items': [for (final l in lines.take(maxLines)) l.toJson()],
+      };
+  factory Trip.fromJson(Map<String, dynamic> j) {
+    final raw = j['items'];
+    return Trip(DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt()), (j['total'] as num).toDouble(),
+        (j['saved'] as num?)?.toDouble() ?? 0, (j['n'] as num?)?.toInt() ?? 0,
+        paid: (j['paid'] as num?)?.toDouble(),
+        lines: raw is List ? raw.take(maxLines).map(TripLine.tryParse).whereType<TripLine>().toList() : const []);
+  }
 }
 
 /// The amount typed in "how much did you pay", or null when empty, unreadable or not positive.
@@ -117,6 +165,15 @@ class Budget extends ChangeNotifier {
   /// With a month of history it uses the usual daily spend of the last 8 weeks for the days left;
   /// otherwise this month's own pace, once a week has passed.
   double? forecast(DateTime now) => forecastMonth(trips, now);
+
+  /// The newest trip that kept its lines, for "כמו בפעם הקודמת".
+  Trip? get lastWithLines {
+    Trip? best;
+    for (final t in trips) {
+      if (t.lines.isNotEmpty && (best == null || t.at.isAfter(best.at))) best = t;
+    }
+    return best;
+  }
 }
 
 double? forecastMonth(List<Trip> trips, DateTime now) {

@@ -226,7 +226,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
               if (trips.isNotEmpty)
-                Text('לחצו על קנייה כדי לעדכן כמה שילמתם בקופה',
+                Text('לחצו על קנייה כדי לראות מה נקנה ולעדכן כמה שילמתם',
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               for (final t in trips)
                 Dismissible(
@@ -245,6 +245,11 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                     subtitle: _tripNote(t),
                     trailing: Text(nis(t.spend), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
                     onTap: () async {
+                      // trips that kept their lines open a detail sheet first; older ones go straight to "how much"
+                      if (t.lines.isNotEmpty) {
+                        final edit = await showTripSheet(context, t);
+                        if (edit != true || !context.mounted) return;
+                      }
                       final r = await askPaid(context,
                           estimate: t.total, initial: t.paid, title: 'הקנייה מ־${t.at.day}.${t.at.month}');
                       if (r != null) await b.setPaid(t, r.paid);
@@ -253,6 +258,144 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 ),
             ],
           ),
+        );
+      },
+    );
+  }
+}
+
+/// What a past trip bought, with "add it all to the list". Returns true when "how much was paid" was tapped.
+Future<bool?> showTripSheet(BuildContext context, Trip t) {
+  Haptics.select();
+  return showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _TripSheet(trip: t),
+  );
+}
+
+/// Adds [t]'s lines to the shopping list (skipping what is already open there) and says how many were added.
+Future<int> addTripToList(Trip t) async {
+  Haptics.commit();
+  return ShoppingList.instance.addTripLines(t.lines);
+}
+
+String tripAddedText(int n) => n == 0
+    ? 'הכל כבר ברשימה'
+    : n == 1
+        ? 'פריט אחד נוסף לרשימה'
+        : '$n פריטים נוספו לרשימה';
+
+class _TripSheet extends StatefulWidget {
+  final Trip trip;
+  const _TripSheet({required this.trip});
+
+  @override
+  State<_TripSheet> createState() => _TripSheetState();
+}
+
+class _TripSheetState extends State<_TripSheet> {
+  int? _added; // how many lines the last tap added
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final t = widget.trip;
+    return ListenableBuilder(
+      listenable: ShoppingList.instance,
+      builder: (context, _) {
+        final open = ShoppingList.instance.items;
+        final missing = tripLinesToAdd(open, t.lines).toSet();
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.7,
+          maxChildSize: 0.95,
+          builder: (_, ctl) => Column(children: [
+            Expanded(
+              child: ListView(
+                controller: ctl,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                children: [
+                  Text('הקנייה מ־${t.at.day}.${t.at.month}', style: display(context, 22, weight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      t.items == 1 ? 'פריט אחד' : '${t.items} פריטים',
+                      t.paid != null ? 'שולם ${nis(t.paid!)}' : 'בערך ${nis(t.total)}',
+                      if (t.saved > 0.5) 'חסכת ${nis(t.saved)}',
+                    ].join(' · '),
+                    style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final l in t.lines)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      child: Row(children: [
+                        Expanded(
+                          child: Text.rich(
+                            TextSpan(children: [
+                              TextSpan(text: l.name),
+                              if (l.kg != null || l.qty > 1)
+                                TextSpan(
+                                    text: '  ${l.kg != null ? kgText(l.kg!) : '×${l.qty}'}',
+                                    style: TextStyle(color: cs.onSurfaceVariant)),
+                            ]),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.bodyLarge,
+                          ),
+                        ),
+                        if (!missing.contains(l))
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(start: 8),
+                            child: Text('ברשימה', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                          ),
+                        if (l.cost != null)
+                          SizedBox(
+                            width: 64,
+                            child: Text(nis(l.cost!),
+                                textAlign: TextAlign.end,
+                                style: tt.bodyMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                          ),
+                      ]),
+                    ),
+                  if (t.items > t.lines.length)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text('ועוד ${t.items - t.lines.length} פריטים שלא נשמרו',
+                          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                    ),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  FilledButton.icon(
+                    icon: Icon(missing.isEmpty ? Icons.check_rounded : Icons.playlist_add_rounded, size: 20),
+                    label: Text(missing.isEmpty
+                        ? (_added != null ? tripAddedText(_added!) : 'הכל כבר ברשימה')
+                        : 'להוסיף את כל הקנייה לרשימה'),
+                    onPressed: missing.isEmpty
+                        ? null
+                        : () async {
+                            final n = await addTripToList(t);
+                            if (mounted) setState(() => _added = n);
+                          },
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(t.paid == null ? 'כמה שילמתם בקופה?' : 'לעדכן כמה שילמתם'),
+                  ),
+                ]),
+              ),
+            ),
+          ]),
         );
       },
     );

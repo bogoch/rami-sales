@@ -246,12 +246,16 @@ class _ListScreenState extends State<ListScreen> {
   Future<void> _saveTrip(List<ListItem> done) async {
     Haptics.commit();
     var total = 0.0, saved = 0.0, unpriced = 0;
+    final lines = <TripLine>[]; // kept with the trip, to put it back on the list later
     for (final i in done) {
       // only what is in the cart was bought: items left on the list don't complete a "2 ב־X" deal
       final p = _priceOf(i);
       final c = p == null
           ? null
           : lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal, among: done));
+      if (lines.length < Trip.maxLines) {
+        lines.add(TripLine(i.name, code: i.code, qty: i.qty, kg: i.kg, cost: c?.cost));
+      }
       if (c == null) {
         unpriced++;
         continue;
@@ -264,7 +268,7 @@ class _ListScreenState extends State<ListScreen> {
     if (!mounted) return;
     final paid = ask?.paid;
     final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
-    final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid) : null;
+    final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
     final savedBefore = Budget.instance.savedTotal;
     if (trip != null) await Budget.instance.addTrip(trip);
     final milestone = crossedMilestone(savedBefore, Budget.instance.savedTotal);
@@ -608,6 +612,20 @@ class _ListScreenState extends State<ListScreen> {
                 onPressed: _scan,
               ),
             ]),
+            if (Budget.instance.lastWithLines case final last?) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                icon: const Icon(Icons.history_rounded, size: 18),
+                label: const Text('כמו בפעם הקודמת'),
+                onPressed: () async {
+                  final n = await addTripToList(last);
+                  if (!mounted) return;
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(SnackBar(content: Text('${tripAddedText(n)}, מהקנייה של ${last.at.day}.${last.at.month}')));
+                },
+              ),
+            ],
           ]),
         ),
       );

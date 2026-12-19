@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'budget.dart';
 import 'safe_load.dart';
 
 /// Firebase project used for the shared household list. Empty = local-only list.
@@ -194,6 +195,20 @@ class ShoppingList extends ChangeNotifier {
           _addTo(list, a.name, code: a.code, qty: a.qty);
         }
       });
+
+  /// Puts a past trip back on the list ("כמו בפעם הקודמת"). What is already open on the list is left as it is
+  /// (no doubled quantities); weighed products come back with their weight. Returns how many lines were added.
+  Future<int> addTripLines(List<TripLine> lines) async {
+    final fresh = tripLinesToAdd(items, lines);
+    if (fresh.isEmpty) return 0;
+    await _apply((list) {
+      // re-checked here: on a shared list this op is replayed on the remote copy
+      for (final l in tripLinesToAdd(list, fresh)) {
+        list.add(ListItem(id: _rid(10), name: l.name, code: l.code, qty: l.kg == null ? l.qty : 1, kg: l.kg, by: me));
+      }
+    });
+    return fresh.length;
+  }
 
   void _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
     final existing = list.where((i) => !i.done && ((code != null && i.code == code) || (code == null && i.name == name)));
@@ -564,4 +579,18 @@ class Staple {
       {'name': name, 'code': code, if (count > 0) 'n': count, if (last != null) 'l': last, if (gap != null) 'g': gap};
   factory Staple.fromJson(Map<String, dynamic> j) => Staple(j['name'] as String, j['code'] as String?,
       (j['n'] as num?)?.toInt() ?? 0, (j['l'] as num?)?.toInt(), (j['g'] as num?)?.toDouble());
+}
+
+/// The lines of a past trip that are not already open on [list] (same barcode, or same name for free text),
+/// each once.
+List<TripLine> tripLinesToAdd(List<ListItem> list, List<TripLine> lines) {
+  bool same(String? code, String name, String? c2, String n2) =>
+      code != null ? code == c2 : c2 == null && name.trim() == n2.trim();
+  final out = <TripLine>[];
+  for (final l in lines) {
+    if (list.any((i) => !i.done && same(l.code, l.name, i.code, i.name))) continue;
+    if (out.any((o) => same(l.code, l.name, o.code, o.name))) continue;
+    out.add(l);
+  }
+  return out;
 }
