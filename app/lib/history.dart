@@ -78,8 +78,14 @@ class ProductHistory {
 
   Iterable<double> get _known => effective.skip(dealsFrom).whereType<double>();
 
-  /// Days with a known price, all of them (for the chart).
-  int get chartDays => effective.whereType<double>().length;
+  /// Calendar days the chart covers, first known price to the last (a missed pipeline run leaves a gap
+  /// in [days], so counting entries undercounts).
+  int get chartDays {
+    final first = effective.indexWhere((v) => v != null);
+    final last = effective.lastIndexWhere((v) => v != null);
+    if (first < 0) return 0;
+    return calendarDays(days[first], days[last]) + 1;
+  }
 
   /// Days that count for "lowest" (the history grows by one a day).
   int get knownDays => _known.length;

@@ -51,4 +51,10 @@ void main() {
     expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 13)), contains('אתמול'));
     expect(w.waitHint(onDealNow: true), isNull);
   });
+
+  test('chart span counts calendar days, not entries, when a run was missed', () {
+    final h = ProductHistory([DateTime(2026, 11, 20), DateTime(2026, 12, 19)], [4.6, 5.2], [4.6, 5.2]);
+    expect(h.chartDays, 30);
+    expect(const ProductHistory([], [], []).chartDays, 0);
+  });
 }

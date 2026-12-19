@@ -582,17 +582,25 @@ class _ProductSheetState extends State<ProductSheet> {
           const SizedBox(height: 16),
           Row(children: [
             Expanded(
-              child: FilledButton.icon(
-                icon: const Icon(Icons.add_shopping_cart),
-                label: const Text('לרשימת הקניות'),
-                onPressed: () {
-                  Haptics.commit();
-                  final messenger = ScaffoldMessenger.of(context);
-                  ShoppingList.instance.addItem(p.name, code: p.code);
-                  Navigator.of(context).pop();
-                  messenger.showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
-                },
-              ),
+              child: Builder(builder: (context) {
+                // already on the list: say so, and the tap adds one more instead of looking like a duplicate
+                final onList =
+                    ShoppingList.instance.items.where((i) => !i.done && i.code == p.code).firstOrNull;
+                return FilledButton.icon(
+                  icon: Icon(onList == null ? Icons.add_shopping_cart : Icons.add_rounded),
+                  label: Text(onList == null ? 'לרשימת הקניות' : 'ברשימה ×${onList.qty} · עוד אחד'),
+                  onPressed: () {
+                    Haptics.commit();
+                    final messenger = ScaffoldMessenger.of(context);
+                    ShoppingList.instance.addItem(p.name, code: p.code);
+                    Navigator.of(context).pop();
+                    messenger.showSnackBar(SnackBar(
+                        content: Text(onList == null
+                            ? '${p.name} נוסף לרשימה'
+                            : '${p.name}: עכשיו ×${onList.qty + 1} ברשימה')));
+                  },
+                );
+              }),
             ),
             const SizedBox(width: 8),
             ListenableBuilder(
