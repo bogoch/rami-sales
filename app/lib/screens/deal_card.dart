@@ -25,6 +25,8 @@ class DealCard extends StatelessWidget {
     final it = deal.best;
     final ending = endingText(deal, DateTime.now());
     final fresh = isNew(deal, dataDate);
+    // running for months: a calm hint that there's no rush (an ending date wins when it's close)
+    final steady = ending == null && isAlwaysOn(deal, dataDate);
     final pu = unitLabel(it.unit);
     final showPU = pu != null && it.promoPU != null && it.regPU != it.regular;
 
@@ -100,11 +102,12 @@ class DealCard extends StatelessWidget {
                               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                         ),
                     ],
-                    if (fresh || ending != null || deal.tags.isNotEmpty) ...[
+                    if (fresh || ending != null || steady || deal.tags.isNotEmpty) ...[
                       const SizedBox(height: 8),
                       Wrap(spacing: 6, runSpacing: 4, children: [
                         if (fresh) _Tag('חדש היום', color: cs.tertiaryContainer, fg: cs.onTertiaryContainer),
                         if (ending != null) _Tag(ending, color: cs.errorContainer, fg: cs.onErrorContainer),
+                        if (steady) const _Tag('תמיד במבצע'),
                         for (final t in tagTexts(deal)) _Tag(t),
                       ]),
                     ],
@@ -254,6 +257,7 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
             const SizedBox(height: 4),
             Text(
               [
+                if (isAlwaysOn(deal, DateTime.now())) 'תמיד במבצע, מאז ${deal.start!.day}.${deal.start!.month}.${deal.start!.year}',
                 if (deal.end != null) 'בתוקף עד ${deal.end!.day}.${deal.end!.month}.${deal.end!.year}',
                 ...tagTexts(deal),
               ].join(' · '),

@@ -50,6 +50,7 @@ final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
   'sort': (_Kind.integer, null),
   'notifyMode': (_Kind.integer, null),
   'insuranceDefaultApplied': (_Kind.boolean, null),
+  'newMemberDefaultApplied': (_Kind.boolean, null),
   'listByDepartment': (_Kind.boolean, null),
   'swipeTipShown': (_Kind.boolean, null),
   'weeklySummary': (_Kind.boolean, null),

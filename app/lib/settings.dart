@@ -19,6 +19,7 @@ const hideableTags = {
   'coupon': 'קופונים',
   'credit': 'מבצעי אשראי',
   'insurance': 'הטבות ביטוח רמי לוי',
+  'newMember': 'קופונים למצטרפים חדשים למועדון',
   'minBasket': 'מותנה בקנייה מינימלית',
   'limit': 'מוגבל בכמות',
   'inflated': 'מבצעים מנופחים (המחיר הרגיל עלה לפני המבצע)',
@@ -73,6 +74,12 @@ class Settings extends ChangeNotifier {
       hiddenTags.add('insurance');
       await _p.setStringList('hiddenTags', hiddenTags.toList());
       await _p.setBool('insuranceDefaultApplied', true);
+    }
+    // coupons only for brand-new club members ("…מצטרפים") don't apply to the family; hidden by default, once.
+    if (loadOr('newMemberDefaultApplied', null, () => _p.getBool('newMemberDefaultApplied')) != true) {
+      hiddenTags.add('newMember');
+      await _p.setStringList('hiddenTags', hiddenTags.toList());
+      await _p.setBool('newMemberDefaultApplied', true);
     }
     hiddenCats = (loadOr('hiddenCats', null, () => _p.getStringList('hiddenCats')) ?? []).toSet();
     hiddenDeals = (loadOr('hiddenDeals', null, () => _p.getStringList('hiddenDeals')) ?? []).toSet();

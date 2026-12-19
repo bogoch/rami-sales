@@ -55,7 +55,7 @@ class Deal {
         save = _d(j['save']),
         buyQty = _d(j['buyQty'] ?? 1),
         cats = List<String>.from(j['cats'] as List? ?? const []),
-        tags = List<String>.from(j['tags'] as List? ?? const []),
+        tags = withDerivedTags(List<String>.from(j['tags'] as List? ?? const []), j['desc'] as String),
         minBasket = _dn(j['minBasket']),
         limit = (j['limit'] as num?)?.toInt(),
         items = (j['items'] as List)
@@ -87,6 +87,16 @@ class Deal {
 }
 
 const inflatedBelowPct = 10.0;
+
+/// "…ב-9.90 מצטרפים": a coupon only for people who just joined the club. Always the last word of the
+/// description, often glued to the price and sometimes cut to "מצטרפי".
+final _newMemberDesc = RegExp(r'מצטרפי?ם?\s*$');
+
+bool isNewMemberDesc(String desc) => _newMemberDesc.hasMatch(desc.trim());
+
+/// Tags the pipeline doesn't compute, added app-side: 'newMember' (coupons for new club members).
+List<String> withDerivedTags(List<String> tags, String desc) =>
+    isNewMemberDesc(desc) && !tags.contains('newMember') ? [...tags, 'newMember'] : tags;
 
 class DealsFile {
   final String store;

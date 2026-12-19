@@ -49,6 +49,12 @@ int? daysLeft(Deal d, DateTime now) {
   return left < 0 ? null : left;
 }
 
+/// A promo running for this many days is part of the furniture, not a reason to hurry.
+const alwaysOnDays = 90;
+
+/// The deal started more than [alwaysOnDays] days before the data date ("today" of the file).
+bool isAlwaysOn(Deal d, DateTime dataDate) => d.start != null && calendarDays(d.start!, dataDate) > alwaysOnDays;
+
 String? endingText(Deal d, DateTime now) {
   final left = daysLeft(d, now);
   if (left == null || left > 3) return null;
@@ -65,6 +71,7 @@ const tagLabels = {
   'coupon': 'קופון',
   'credit': 'באשראי',
   'insurance': 'הטבת ביטוח',
+  'newMember': 'למצטרפים חדשים',
   'gift': 'מתנה',
   'complex': 'מבצע מורכב',
 };
