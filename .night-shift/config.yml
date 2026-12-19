@@ -1,4 +1,4 @@
-mode: nightly          # nightly | main | per-task-prs
+mode: main             # nightly | main | per-task-prs  (chosen by Yonatan 22:26)
 night_branch: claude/project-thread-h03h1l
 focus: [all]
 end_time: "07:00"
