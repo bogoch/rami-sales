@@ -1,0 +1,26 @@
+mode: nightly          # nightly | main | per-task-prs
+night_branch: claude/project-thread-h03h1l
+focus: [all]
+end_time: "07:00"
+timezone: Asia/Jerusalem
+verify:
+  - "cd app && flutter analyze --no-fatal-infos"
+  - "cd app && flutter test"
+  - "python3 -m pytest -q pipeline/tests"
+  - "/tmp/ns/build_web.sh app <name>   # web build (copy of app, web platform added in the copy)"
+cannot_verify:
+  - "Android APK build (no Android SDK in the cloud session); CI builds it on push to main"
+  - "Product images (img.rami-levy.co.il blocked by the session proxy)"
+  - "Notifications, home widget, camera scanner, voice: device-only"
+main_triggers:
+  - "push to main -> app.yml builds the APK and publishes a GitHub release (users get OTA update)"
+  - "daily.yml runs on a schedule (not on push) and publishes JSON to GitHub Pages"
+never_touch:
+  - ".github/workflows/**"
+  - "signing*, *.jks, *.keystore, *key*, .env*, google-services.json"
+  - "android app id / package name"
+  - "Firebase / Firestore rules"
+  - "JSON field renames/removals in pipeline output (used by yonatan-mcp): additive only"
+  - "multi-store features (family shops only at store 023)"
+wishes: ""
+max_tasks: 20
