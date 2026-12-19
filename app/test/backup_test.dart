@@ -22,6 +22,7 @@ void main() {
       'hiddenTags': ['club', 'insurance'],
       'watchlist': '[{"type":"text","value":"חלב","label":"חלב"}]',
       'notifiedDeals': '{"x":"y"}',
+      'boughtThisTrip': '{"1":null}',
     }, DateTime(2026, 12, 19));
     final v = decodeBackup('גיבוי:\n$text\n');
     expect(v['minPct'], 35.0);
@@ -32,6 +33,7 @@ void main() {
     expect(v['storeId'], '23');
     expect(v['hiddenTags'], ['club', 'insurance']);
     expect(v.containsKey('notifiedDeals'), isFalse);
+    expect(v.containsKey('boughtThisTrip'), isFalse);
     expect(backupSummary(v), contains('1 מעקבים'));
   });
 

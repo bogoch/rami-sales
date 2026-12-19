@@ -1,0 +1,121 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rami_sales/shopping.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  Future<ShoppingList> fresh() async {
+    final sl = ShoppingList();
+    await sl.load();
+    return sl;
+  }
+
+  int count(ShoppingList sl, String code) => sl.bought[code]?.count ?? 0;
+  String idOf(ShoppingList sl, String code, {bool done = false}) =>
+      sl.items.firstWhere((i) => i.code == code && i.done == done).id;
+
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('tick, untick, tick counts the product once', () async {
+    final sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    final id = idOf(sl, '1');
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 1);
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 0, reason: 'a mis-tap that was unticked is taken back');
+    expect(sl.bought.containsKey('1'), isFalse);
+    await sl.toggleDone(id);
+    await sl.toggleDone(id);
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 1);
+  });
+
+  test('untick restores the earlier purchase history', () async {
+    final last = DateTime.now().subtract(const Duration(days: 10)).millisecondsSinceEpoch;
+    SharedPreferences.setMockInitialValues({
+      'boughtCounts': '{"1":{"name":"חלב","code":"1","n":4,"l":$last,"g":7.0}}',
+    });
+    final sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    final id = idOf(sl, '1');
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 5);
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 4);
+    expect(sl.bought['1']!.last, last);
+    expect(sl.bought['1']!.gap, 7.0);
+  });
+
+  test('two rows of the same product in one trip count once', () async {
+    final sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    await sl.toggleDone(idOf(sl, '1'));
+    await sl.addItem('חלב', code: '1'); // a new open row, the first is already in the cart
+    await sl.toggleDone(idOf(sl, '1'));
+    expect(count(sl, '1'), 1);
+    // unticking one of them keeps the count: the other is still in the cart
+    await sl.toggleDone(sl.items.firstWhere((i) => i.code == '1').id);
+    expect(count(sl, '1'), 1);
+  });
+
+  test('the next trip counts again', () async {
+    final sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    await sl.toggleDone(idOf(sl, '1'));
+    await sl.clearDone(); // "סיימתי"
+    await sl.addItem('חלב', code: '1');
+    await sl.toggleDone(idOf(sl, '1'));
+    expect(count(sl, '1'), 2);
+  });
+
+  test('a restart mid-trip does not count again', () async {
+    var sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    await sl.addItem('לחם');
+    await sl.toggleDone(idOf(sl, '1'));
+    await sl.toggleDone(sl.items.firstWhere((i) => i.code == null).id);
+    expect(count(sl, '1'), 1);
+    expect(sl.bought['name:לחם']!.count, 1);
+
+    sl = await fresh(); // app restarted
+    final id = idOf(sl, '1', done: true);
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 0, reason: 'still the same trip, so the untick is taken back');
+    await sl.toggleDone(id);
+    expect(count(sl, '1'), 1);
+
+    sl = await fresh();
+    await sl.addItem('לחם'); // another row of bread after the restart
+    await sl.toggleDone(sl.items.firstWhere((i) => i.code == null && !i.done).id);
+    expect(sl.bought['name:לחם']!.count, 1);
+  });
+
+  test('undoing "finished" does not count the cart again', () async {
+    final sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    await sl.toggleDone(idOf(sl, '1'));
+    final copy = ListItem.fromJson(sl.items.first.toJson());
+    await sl.clearDone();
+    await sl.restore(copy); // "בטל" on the trip snackbar
+    await sl.toggleDone(copy.id);
+    await sl.toggleDone(copy.id);
+    expect(count(sl, '1'), 1);
+  });
+
+  test('items checked off before this was kept are treated as counted', () async {
+    SharedPreferences.setMockInitialValues({
+      'shoppingList': '[{"id":"a","name":"חלב","code":"1","qty":1,"done":true,"by":"","ts":1}]',
+      'boughtCounts': '{"1":{"name":"חלב","code":"1","n":3}}',
+    });
+    final sl = await fresh();
+    await sl.toggleDone('a');
+    expect(count(sl, '1'), 2, reason: 'its tick was counted, so the untick takes it back');
+    await sl.toggleDone('a');
+    expect(count(sl, '1'), 3);
+    await sl.toggleDone('a');
+    await sl.toggleDone('a');
+    expect(count(sl, '1'), 3);
+  });
+}

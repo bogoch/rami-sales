@@ -24,6 +24,7 @@ const _skipKeys = {
   'lastPriceCheck', // price-drop alert state
   'priceSeen',
   'lastWeeklySummary',
+  'boughtThisTrip', // which products this trip already counted; rebuilt from the checked-off items
 };
 const _maxValueChars = 200000; // large caches don't belong in a text backup
 

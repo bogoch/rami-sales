@@ -121,6 +121,11 @@ class ShoppingList extends ChangeNotifier {
   /// How often each product was checked off (key: barcode, or the name for free text), to suggest staples.
   Map<String, Staple> bought = {};
 
+  /// Products counted in [bought] during the current trip (key → its count before this trip, null if
+  /// never bought), so a mis-tap that is unticked is taken back and ticking again doesn't count twice.
+  /// The trip ends when no item with that key is left checked off (the cart is cleared after "סיימתי").
+  Map<String, Staple?> _tripCounted = {};
+
   /// Group the open items by store department instead of the order they were added.
   bool byDepartment = false;
 
@@ -149,11 +154,20 @@ class ShoppingList extends ChangeNotifier {
             }
             return out;
           });
+    final t = str(_tripKey);
+    _tripCounted = t == null
+        ? {}
+        : loadOr(_tripKey, <String, Staple?>{}, () => {
+              for (final e in (jsonDecode(t) as Map<String, dynamic>).entries)
+                e.key: e.value == null ? null : Staple.fromJson(e.value as Map<String, dynamic>),
+            });
+    _syncTrip();
     byDepartment = loadOr('listByDepartment', null, () => _p!.getBool('listByDepartment')) ?? false;
     if (household != null) unawaited(pull());
   }
 
   Future<void> _saveLocal() async {
+    _syncTrip();
     await _p?.setString('shoppingList', jsonEncode(items.map((e) => e.toJson()).toList()));
   }
 
@@ -196,8 +210,20 @@ class ShoppingList extends ChangeNotifier {
       });
 
   Future<void> toggleDone(String id) {
-    for (final x in items.where((x) => x.id == id && !x.done)) {
-      _countBought(x); // counted here, once, not inside the op that is re-applied on the remote copy
+    // counted here, once, not inside the op that is re-applied on the remote copy
+    for (final x in items.where((x) => x.id == id)) {
+      final k = Staple.keyOf(x.name, x.code);
+      if (!x.done) {
+        if (!_tripCounted.containsKey(k)) {
+          _tripCounted[k] = bought[k];
+          _countBought(x);
+          _saveTrip();
+        }
+      } else if (_tripCounted.containsKey(k) &&
+          !items.any((o) => o.id != id && o.done && Staple.keyOf(o.name, o.code) == k)) {
+        _uncountBought(k, _tripCounted.remove(k));
+        _saveTrip();
+      }
     }
     return _apply((list) {
         for (final x in list.where((x) => x.id == id)) {
@@ -278,6 +304,53 @@ class ShoppingList extends ChangeNotifier {
     bought[k] = Staple(i.name, i.code, (prev?.count ?? 0) + 1, last, gap);
     _p?.setString('boughtCounts', jsonEncode(bought.map((k, v) => MapEntry(k, v.toJson()))));
   }
+
+  /// Takes back the count added this trip: back to [before] when the tick was counted here, or one less
+  /// when the item was already checked off and taken as counted (see [_syncTrip]; its tick may have been
+  /// before an undo, a restart from an older version, or on another phone).
+  void _uncountBought(String k, Staple? before) {
+    final cur = bought[k], n = cur?.count ?? 0;
+    if (n == (before?.count ?? 0) + 1) {
+      if (before == null) {
+        bought.remove(k);
+      } else {
+        bought[k] = before;
+      }
+    } else if (cur != null && before != null && n == before.count && n > 0) {
+      if (n == 1) {
+        bought.remove(k);
+      } else {
+        bought[k] = Staple(cur.name, cur.code, n - 1, cur.last, cur.gap);
+      }
+    } else {
+      return;
+    }
+    _p?.setString('boughtCounts', jsonEncode(bought.map((k, v) => MapEntry(k, v.toJson()))));
+  }
+
+  static const _tripKey = 'boughtThisTrip';
+
+  /// Keeps [_tripCounted] in step with what is checked off: a key with nothing checked off any more has
+  /// finished its trip (the next tick counts again); one checked off without a tick here (another phone in
+  /// the household, an undo, a list from before this was kept) is treated as already counted.
+  void _syncTrip() {
+    final done = {for (final i in items) if (i.done) Staple.keyOf(i.name, i.code)};
+    var changed = false;
+    for (final k in _tripCounted.keys.where((k) => !done.contains(k)).toList()) {
+      _tripCounted.remove(k);
+      changed = true;
+    }
+    for (final k in done) {
+      if (!_tripCounted.containsKey(k)) {
+        _tripCounted[k] = bought[k];
+        changed = true;
+      }
+    }
+    if (changed) _saveTrip();
+  }
+
+  void _saveTrip() =>
+      _p?.setString(_tripKey, jsonEncode(_tripCounted.map((k, v) => MapEntry(k, v?.toJson()))));
 
   Future<void> setByDepartment(bool v) async {
     byDepartment = v;
