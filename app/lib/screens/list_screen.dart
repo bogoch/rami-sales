@@ -395,7 +395,15 @@ class _ListScreenState extends State<ListScreen> {
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     if (p == null) return null;
     // by what this many units cost: a single unit gains nothing from "2 ב־22" when another deal sells it at 12
-    return effectivePrice(p, _dealsById, skipTags: _skip, qty: i.kg == null ? i.qty.toDouble() : null);
+    // "any flavour" deals count every list line they cover (by barcode, so no recursion through _priceOf)
+    return effectivePrice(p, _dealsById, skipTags: _skip, qty: i.kg == null ? i.qty.toDouble() : null, groupQty: (d) {
+      final codes = {for (final it in d.items) it.code};
+      var n = 0;
+      for (final x in sl.items) {
+        if (x.kg == null && x.code != null && codes.contains(x.code)) n += x.qty;
+      }
+      return n;
+    });
   }
 
   @override

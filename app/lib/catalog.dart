@@ -138,7 +138,7 @@ int dealUnits(Deal deal, int qty) {
 final _dealIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
 
 /// Every deal line per barcode, built once per deals map.
-List<({Deal deal, DealItem item})> _dealsFor(String code, Map<String, Deal> dealsById) {
+List<({Deal deal, DealItem item})> dealsFor(String code, Map<String, Deal> dealsById) {
   final index = _dealIndex[dealsById] ??= () {
     final m = <String, List<({Deal deal, DealItem item})>>{};
     for (final d in dealsById.values) {
@@ -156,15 +156,17 @@ List<({Deal deal, DealItem item})> _dealsFor(String code, Map<String, Deal> deal
 /// first). Deals carrying any of [skipTags] (e.g. coupons that need clipping, perks the user hid) don't count.
 /// Deals are compared by unit price; with [qty] they are compared by what [qty] units really cost
 /// ("2 ב־22" doesn't help a single unit when another deal sells it at 12), unit price breaking ties.
+/// [groupQty] says how many units in the basket a deal covers altogether ("any flavour"), so a pair made of
+/// two flavours still counts.
 ({double price, Deal? deal, DealItem? item}) effectivePrice(Product p, Map<String, Deal> dealsById,
-    {Set<String> skipTags = const {}, double? qty}) {
+    {Set<String> skipTags = const {}, double? qty, int Function(Deal d)? groupQty}) {
   ({double price, Deal? deal, DealItem? item})? best;
   double? bestCost;
-  for (final e in _dealsFor(p.code, dealsById)) {
+  for (final e in dealsFor(p.code, dealsById)) {
     final d = e.deal, it = e.item;
     if (d.isComplex || it.complex || d.tags.any(skipTags.contains)) continue;
     final cand = (price: it.promo, deal: d, item: it);
-    final cost = qty == null ? it.promo : lineCost(cand, qty).cost;
+    final cost = qty == null ? it.promo : lineCost(cand, qty, groupQty: groupQty?.call(d)).cost;
     if (best == null ||
         cost < bestCost! - 0.001 ||
         (cost < bestCost + 0.001 &&

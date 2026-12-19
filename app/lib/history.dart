@@ -156,24 +156,13 @@ class ProductHistory {
   }
 }
 
-final _plainIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
-
 /// Today's price as the history counts it: the cheapest deal anyone gets at the register (no coupon, club,
 /// card, perk or basket minimum, plus anything in [skipTags]), else the regular price.
 /// Looks at every deal on the product, not only the one the catalog row points to.
 ({double price, Deal? deal}) plainPrice(Product p, Map<String, Deal> dealsById, {Set<String> skipTags = const {}}) {
-  final index = _plainIndex[dealsById] ??= () {
-    final m = <String, List<({Deal deal, DealItem item})>>{};
-    for (final d in dealsById.values) {
-      for (final it in d.items) {
-        (m[it.code] ??= []).add((deal: d, item: it));
-      }
-    }
-    return m;
-  }();
   var best = p.price;
   Deal? bestDeal;
-  for (final e in index[p.code] ?? const <({Deal deal, DealItem item})>[]) {
+  for (final e in dealsFor(p.code, dealsById)) {
     if (e.item.complex || e.deal.tags.any(conditionalTags.contains) || e.deal.tags.any(skipTags.contains)) continue;
     if (e.item.promo < best - 0.001) {
       best = e.item.promo;

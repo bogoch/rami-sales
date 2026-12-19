@@ -69,4 +69,30 @@ void main() {
     expect(ep.price, 8.5);
     expect(effectivePrice(_product('other', 4, null), deals).price, 4);
   });
+
+  test('"any flavour" pair made of two barcodes beats a cheaper single deal on one of them', () {
+    // "2 ב־22" on Bamba original and nougat; original alone is also ₪12. One of each on the list.
+    final pair = Deal.fromJson({
+      'id': 'pair',
+      'desc': '2ב22',
+      'pct': 30,
+      'save': 4.8,
+      'buyQty': 2,
+      'items': [
+        {'code': 'orig', 'name': 'n', 'regular': 15.8, 'promo': 11, 'pct': 30, 'save': 4.8},
+        {'code': 'nougat', 'name': 'n', 'regular': 15.8, 'promo': 11, 'pct': 30, 'save': 4.8},
+      ],
+    });
+    final plain = _deal('plain', 'במבה ב־12', 12, code: 'orig', regular: 15.8);
+    final ds = _byId([pair, plain]);
+    final list = {'orig': 1, 'nougat': 1};
+    int group(Deal d) => d.items.map((it) => list[it.code] ?? 0).fold(0, (a, b) => a + b);
+    final orig = effectivePrice(_product('orig', 15.8, 'pair'), ds, qty: 1, groupQty: group);
+    final nougat = effectivePrice(_product('nougat', 15.8, 'pair'), ds, qty: 1, groupQty: group);
+    expect(orig.deal?.id, 'pair');
+    expect(nougat.deal?.id, 'pair');
+    expect(lineCost(orig, 1, groupQty: 2).cost + lineCost(nougat, 1, groupQty: 2).cost, closeTo(22, 0.001));
+    // without the other flavour on the list, the single deal is cheaper for one bag
+    expect(effectivePrice(_product('orig', 15.8, 'pair'), ds, qty: 1, groupQty: (_) => 1).deal?.id, 'plain');
+  });
 }
