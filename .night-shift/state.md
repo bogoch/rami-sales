@@ -1,9 +1,8 @@
-## עכשיו (23:15)
-רץ: 01 מחיר נכון אחד (סקירה חוזרת), 02 גיבוי בטוח (בנייה)
-נכנסו: 1 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 04 צינור: מבצעי "קבל מתנה" לא מוצגים כ־75% הנחה + תקרת פריסה + carry_over
-בריאות: טסטים pass · analyze 0 errors
-הבא בתור: 03 קוד בית, 05 מבצעים שפגו, 06 מעקב לפי מילה שלמה
+## עכשיו (00:15)
+רץ: 07 ספירת "נקנה" פעם אחת בקנייה (סקירה), 12 רשימה: סכום כן ופחות אדום (בנייה)
+נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
+בריאות: טסטים pass (72 app, 17 pipeline) · analyze 0 errors
+הבא בתור: עיצוב: כרטיסי "הכי שווים", 1280px, snackbars
 לעצירה: לכתוב כאן "עצור"
 
 ## Log
@@ -12,3 +11,6 @@
 - 23:20 01 one true price → main c5d4203 (review: FIX once, then SHIP)
 - 23:35 02 backup safety + household code validation → main (review SHIP)
 - 23:45 05 expired deals never set prices → main (review SHIP). Follow-up idea: 'promo only' filter uses stale promoId
+- 00:05 10 updater URL check → main e507001 (review SHIP; I removed passing sha256 to ota_update: possible commons-codec clash on Android 7-9 can't be verified here)
+- 00:10 06 watch whole words → main 6220088 (review FIX once: תה/תות, מים/מי פה)
+- 00:12 08 notification taps open right tab + promo filter uses live deals → main 844e90c (review SHIP)
