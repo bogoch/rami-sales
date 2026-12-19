@@ -160,6 +160,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _cats = cats;
         _loading = false;
       });
+      _maybeSmartThreshold(r.data);
       updateHomeWidget(r.data, s);
       _onOpenWatch();
     } catch (e) {
@@ -171,6 +172,19 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       });
       _onOpenWatch();
     }
+  }
+
+  /// First run: instead of a fixed 30%, pick the threshold that shows about 25 good deals, and say so.
+  void _maybeSmartThreshold(DealsFile f) {
+    if (!s.thresholdsUntouched || f.deals.length < 10) return;
+    final x = suggestMinPct(f.deals, s);
+    s.setThresholds(pct: x); // saves, so this happens once
+    if (x == 30) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      duration: const Duration(seconds: 6),
+      content: Text('בחרתי סף של ${x.round()}% הנחה, כדי שיוצגו המבצעים הכי טובים בסניף'),
+      action: SnackBarAction(label: 'שינוי', onPressed: _openSettings),
+    ));
   }
 
   void _refreshFailed() {

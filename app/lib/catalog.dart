@@ -11,9 +11,11 @@ class Product {
   final List<String> cats;
   final String? promoId;
   final double? min30; // lowest regular price in the last 30 days, when lower than today's
+  final String? newSince; // "2026-12-17": first seen in this store in the last two weeks
   late final String _search = '$name $manuf $code'.toLowerCase(); // code: search by barcode too
 
-  Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId, [this.min30]);
+  Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId,
+      [this.min30, this.newSince]);
 
   bool matches(List<String> words) => words.every(_search.contains);
 }
@@ -28,7 +30,7 @@ class Catalog {
     int ix(String c) => cols.indexOf(c);
     final iCode = ix('code'), iName = ix('name'), iManuf = ix('manuf'), iPrice = ix('price');
     final iUnit = ix('unit'), iPU = ix('perUnit'), iCats = ix('cats'), iPromo = ix('promoId');
-    final iMin30 = ix('min30');
+    final iMin30 = ix('min30'), iNew = ix('new');
     final out = <Product>[];
     for (final r in (j['rows'] as List)) {
       final row = r as List;
@@ -42,12 +44,17 @@ class Catalog {
         List<String>.from((row[iCats] ?? const []) as List),
         row[iPromo] as String?,
         iMin30 < 0 ? null : (row[iMin30] as num?)?.toDouble(),
+        iNew < 0 || row.length <= iNew ? null : row[iNew] as String?,
       ));
     }
     return Catalog(out);
   }
 
   /// Search by words; products on promotion first, then shortest names (most generic).
+  /// Products that arrived in the store in the last two weeks, newest first.
+  late final List<Product> newProducts = products.where((p) => p.newSince != null).toList()
+    ..sort((a, b) => b.newSince!.compareTo(a.newSince!));
+
   /// Screens call [search] from build(), so the same query runs on every rebuild (list polling, typing in
   /// another field). Recent results are kept; the catalog itself never changes after loading.
   final _searchCache = <String, List<Product>>{};

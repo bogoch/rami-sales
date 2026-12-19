@@ -118,6 +118,9 @@ class Settings extends ChangeNotifier {
     _save();
   }
 
+  /// Nothing chosen yet (first run): the app may pick a threshold that shows a useful number of deals.
+  bool get thresholdsUntouched => !_p.containsKey('minPct');
+
   void setThresholds({double? pct, double? save}) {
     if (pct != null) minPct = pct;
     if (save != null) minSave = save;

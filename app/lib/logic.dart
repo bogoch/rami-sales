@@ -102,6 +102,20 @@ bool _matches(Deal d, Filter f) {
   return true;
 }
 
+/// The highest discount threshold (in 5% steps) that still shows at least [want] deals, given the
+/// user's other filters. Used once on first run instead of a fixed 30%.
+double suggestMinPct(List<Deal> all, Settings s, {int want = 25}) {
+  final pcts = [
+    for (final d in all)
+      if (!d.isComplex && !isExpired(d) && d.save >= s.minSave && !_hiddenByTags(d, s.hiddenTags) && !_hiddenByCats(d, s.hiddenCats))
+        d.pct,
+  ];
+  for (var x = 60.0; x > 15; x -= 5) {
+    if (pcts.where((p) => p >= x).length >= want) return x;
+  }
+  return 15;
+}
+
 List<Deal> goodDeals(List<Deal> all, Settings s, Filter f) {
   final out = all
       .where((d) =>

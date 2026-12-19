@@ -30,9 +30,11 @@ PROMOS = "<Root><Promotions>" + "".join([
 DELTA_PROMO = "<Root><Promotions>" + promo("E", "חומוס ב5.90", [("6", "3", "1", "5.90", "45.87")]) + "</Promotions></Root>"
 DELTA_PRICE = """<Root><Items><Item><ItemCode>5</ItemCode><ItemName>שמיר רמי לוי</ItemName><Quantity>1</Quantity><UnitOfMeasure>יחידות</UnitOfMeasure><bIsWeighted>0</bIsWeighted><ItemPrice>5.50</ItemPrice></Item></Items></Root>"""
 
+PRICES_NEW = PRICES.replace("</Items>", "<Item><ItemCode>7</ItemCode><ItemName>במבה חדשה</ItemName><Quantity>1</Quantity><UnitOfMeasure>יחידות</UnitOfMeasure><bIsWeighted>0</bIsWeighted><ItemPrice>5.00</ItemPrice></Item></Items>")
+
 class FakeDL:
     def get(self, name):
-        return {"p": PRICES, "q": PROMOS, "dq": DELTA_PROMO, "dp": DELTA_PRICE}[name].encode()
+        return {"p": PRICES, "p2": PRICES_NEW, "q": PROMOS, "dq": DELTA_PROMO, "dp": DELTA_PRICE}[name].encode()
 
 class F:
     def __init__(self, n, ts="20261013000000"): self.name = n; self.ts = ts
@@ -76,6 +78,22 @@ def test_build():
         assert hrows["6"][2] == [[0, 5.9], [1, None]], hrows["6"]  # E without the delta is under 10%: no deal
         assert hrows["5"][1] == [[0, 5.5], [1, 4.9]], hrows["5"]  # the delta price on day 1 only
         print(r, r2)
+
+def test_new_products():
+    with tempfile.TemporaryDirectory() as d:
+        out, hist = Path(d) / "site", Path(d) / "hist"
+        def rows(day, price_file):
+            build.process_store("23", F(price_file), F("q"), FakeDL(), Categorizer(), out, hist, day, "x", [])
+            cat = json.loads((out / "catalog/23.json").read_text())
+            i = cat["cols"].index("new")
+            return {r[0]: r[i] for r in cat["rows"]}
+        first = rows("20261013", "p")
+        assert not any(first.values()), "first run must not mark the whole store as new"
+        second = rows("20261014", "p2")
+        assert second["7"] == "2026-10-14" and second["1"] is None, second
+        later = rows("20261030", "p2")
+        assert later["7"] is None, "no longer new after two weeks"
+        check_mcp_contract(out, "23")
 
 # Fields that bogoch/yonatan-mcp (src/apps/rami.ts) reads. Adding fields is fine; renaming or removing breaks it.
 MCP_DEAL = {"id", "desc", "pct", "save", "cats", "tags", "items"}
@@ -243,4 +261,4 @@ def test_insurance_regex():
         assert not INSURANCE_RE.search(d), d
 
 if __name__ == "__main__":
-    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")
+    test_build(); test_new_products(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")
