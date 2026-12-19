@@ -134,7 +134,7 @@ class _ListScreenState extends State<ListScreen> {
   ({double then, bool cheaper})? _sinceAdded(ListItem i, ({double price, Deal? deal, DealItem? item})? ep) {
     final h = _history, code = i.code;
     if (h == null || code == null || ep == null || i.done) return null;
-    final added = DateTime.fromMillisecondsSinceEpoch(i.ts);
+    final added = DateTime.fromMillisecondsSinceEpoch(i.added);
     if (calendarDays(added, DateTime.now()) < 1) return null;
     final ph = h.of(code);
     final then = ph == null ? null : priceOn(ph, added);
@@ -291,7 +291,7 @@ class _ListScreenState extends State<ListScreen> {
         priceText: (i) {
           final p = _priceOf(i);
           if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
-          final c = lineCost(p, i.amount, byWeight: i.kg != null);
+          final c = lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal));
           return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
         },
       ),
@@ -351,7 +351,17 @@ class _ListScreenState extends State<ListScreen> {
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
   ({double cost, double saved})? _costOf(ListItem i) {
     final p = _priceOf(i);
-    return p == null ? null : lineCost(p, i.amount, byWeight: i.kg != null);
+    return p == null ? null : lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal));
+  }
+
+  /// Units on the whole list (open and in the cart) that fall under the same deal: the till counts them together.
+  int? _dealQty(Deal? d) {
+    if (d == null || d.buyQty <= 1) return null;
+    var n = 0;
+    for (final x in sl.items) {
+      if (x.kg == null && x.code != null && _priceOf(x)?.deal?.id == d.id) n += x.qty;
+    }
+    return n;
   }
 
   /// Units to add so the whole quantity gets the deal price ("2 ב־10" with 1 on the list → 1), 0 when complete.
@@ -359,10 +369,11 @@ class _ListScreenState extends State<ListScreen> {
     final d = p?.deal;
     if (d == null || i.kg != null || d.buyQty <= 1 || i.done) return 0;
     final buy = d.buyQty.round();
-    final rest = i.qty % buy;
+    final group = _dealQty(d) ?? i.qty; // other flavours of the same deal count too
+    final rest = group % buy;
     if (rest == 0) return 0;
     final need = buy - rest;
-    return dealUnits(d, i.qty + need) > dealUnits(d, i.qty) ? need : 0;
+    return dealUnits(d, group + need) > dealUnits(d, group) ? need : 0;
   }
 
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) {
@@ -409,7 +420,7 @@ class _ListScreenState extends State<ListScreen> {
     final basketGoals = <({String name, double min})>[];
     for (final i in open) {
       final mb = _priceOf(i)?.deal?.minBasket;
-      if (mb != null && mb > total && !basketGoals.any((g) => g.min == mb && g.name == i.name)) {
+      if (mb != null && mb > total + inCart && !basketGoals.any((g) => g.min == mb && g.name == i.name)) {
         basketGoals.add((name: i.name, min: mb));
       }
     }
@@ -515,7 +526,7 @@ class _ListScreenState extends State<ListScreen> {
                       children: [
                         if (coupons.isNotEmpty) _couponBanner(coupons),
                         if (onDeal > 0) _dealBanner(onDeal),
-                        if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total),
+                        if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total + inCart),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
                             _deptHeader(_dept(open[k]), first: k == 0 && onDeal == 0),
@@ -683,7 +694,7 @@ class _ListScreenState extends State<ListScreen> {
                               ),
                             TextSpan(
                               text: [
-                                if (ep != null) nis(lineCost(ep, i.amount, byWeight: i.kg != null).cost),
+                                if (ep != null) nis(_costOf(i)!.cost),
                                 if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
                                 if (textDeals.isNotEmpty)
                                   textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',

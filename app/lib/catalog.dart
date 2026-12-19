@@ -120,15 +120,20 @@ int dealUnits(Deal deal, int qty) {
 }
 
 /// What a list line really costs at the till, and how much of that is saved by the deal.
+/// [groupQty] is how many units of the same deal are in the basket altogether ("2 ב־10, any flavour": one of
+/// each flavour still gets the deal); the deal units are shared between the lines in proportion.
 ({double cost, double saved}) lineCost(({double price, Deal? deal, DealItem? item}) ep, double amount,
-    {bool byWeight = false}) {
+    {bool byWeight = false, int? groupQty}) {
   final it = ep.item, d = ep.deal;
   if (it == null || d == null) return (cost: ep.price * amount, saved: 0);
   if (byWeight) return (cost: it.promo * amount, saved: (it.regular - it.promo) * amount);
   final n = amount.round();
-  final u = dealUnits(d, n);
+  final g = groupQty == null || groupQty < n ? n : groupQty;
+  if (g <= 0) return (cost: 0, saved: 0);
   final buy = d.buyQty.round() < 1 ? 1 : d.buyQty.round();
-  final dealCost = d.buyQty > 1 ? (u ~/ buy) * dealTotal(d) : u * it.promo;
+  final share = n / g;
+  final u = dealUnits(d, g) * share; // this line's part of the deal units
+  final dealCost = d.buyQty > 1 ? u / buy * snapDealTotal(it.promo, d.buyQty) : u * it.promo;
   return (cost: dealCost + (n - u) * it.regular, saved: u * it.regular - dealCost);
 }
 

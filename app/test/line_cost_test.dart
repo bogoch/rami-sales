@@ -52,4 +52,17 @@ void main() {
     expect(money(12345.6), '12,345.60');
     expect(money(999), '999');
   });
+
+  test('one of each flavour of a "2 for" deal gets the deal together', () {
+    final d = _deal(buy: 2);
+    final c = lineCost(ep(d), 1, groupQty: 2);
+    expect(c.cost, 5);
+    expect(c.saved, 5);
+    expect(lineCost(ep(d), 1, groupQty: 3).cost, closeTo(20 / 3, 0.001)); // basket: a pair for 10 + one at 10, shared by 3
+  });
+
+  test('4.99 x 2 stays 9.98', () {
+    expect(snapDealTotal(4.99, 2), closeTo(9.98, 1e-9));
+    expect(snapDealTotal(6.67, 3), 20);
+  });
 }
