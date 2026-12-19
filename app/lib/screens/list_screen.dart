@@ -225,10 +225,10 @@ class _ListScreenState extends State<ListScreen> {
     Haptics.commit();
     var total = 0.0, saved = 0.0;
     for (final i in done) {
-      final p = _priceOf(i);
-      if (p == null) continue;
-      total += p.price * i.amount;
-      if (p.item != null) saved += (p.item!.regular - p.price) * i.amount;
+      final c = _costOf(i);
+      if (c == null) continue;
+      total += c.cost;
+      saved += c.saved;
     }
     final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
     final trip = total > 0 ? Trip(DateTime.now(), total, saved, done.length) : null;
@@ -271,7 +271,8 @@ class _ListScreenState extends State<ListScreen> {
         priceText: (i) {
           final p = _priceOf(i);
           if (p == null) return _textDeals(i).isEmpty ? null : 'יש מבצע על זה';
-          return '₪${money(p.price * i.amount)}${p.item != null ? ' · במבצע' : ''}';
+          final c = lineCost(p, i.amount, byWeight: i.kg != null);
+          return '₪${money(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
         },
       ),
     ));
@@ -290,7 +291,7 @@ class _ListScreenState extends State<ListScreen> {
         b.write('\n*$dept*\n');
       }
       final p = _priceOf(i);
-      if (p != null) total += p.price * i.amount;
+      if (p != null) total += _costOf(i)!.cost;
       b.write('• ${i.name}${i.kg != null ? ' ${_kgText(i.kg!)}' : i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
     }
     if (total > 0) b.write('\nהערכה: ₪${money(total)}');
@@ -327,6 +328,23 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
+  /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
+  ({double cost, double saved})? _costOf(ListItem i) {
+    final p = _priceOf(i);
+    return p == null ? null : lineCost(p, i.amount, byWeight: i.kg != null);
+  }
+
+  /// Units to add so the whole quantity gets the deal price ("2 ב־10" with 1 on the list → 1), 0 when complete.
+  int _missingForDeal(ListItem i, ({double price, Deal? deal, DealItem? item})? p) {
+    final d = p?.deal;
+    if (d == null || i.kg != null || d.buyQty <= 1 || i.done) return 0;
+    final buy = d.buyQty.round();
+    final rest = i.qty % buy;
+    if (rest == 0) return 0;
+    final need = buy - rest;
+    return dealUnits(d, i.qty + need) > dealUnits(d, i.qty) ? need : 0;
+  }
+
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) {
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     if (p == null) return null;
@@ -353,21 +371,29 @@ class _ListScreenState extends State<ListScreen> {
 
     var inCart = 0.0;
     for (final i in done) {
-      final p = _priceOf(i);
-      if (p != null) inCart += p.price * i.amount;
+      inCart += _costOf(i)?.cost ?? 0;
     }
     final coupons = _couponItems(open);
     var total = 0.0, saved = 0.0;
     var unpriced = 0;
     for (final i in open) {
-      final p = _priceOf(i);
-      if (p == null) {
+      final c = _costOf(i);
+      if (c == null) {
         unpriced++;
         continue;
       }
-      total += p.price * i.amount;
-      if (p.item != null) saved += (p.item!.regular - p.price) * i.amount;
+      total += c.cost;
+      saved += c.saved;
     }
+    // deals that only count above a basket total ("מעל 75"): how far the list is from unlocking them
+    final basketGoals = <({String name, double min})>[];
+    for (final i in open) {
+      final mb = _priceOf(i)?.deal?.minBasket;
+      if (mb != null && mb > total && !basketGoals.any((g) => g.min == mb && g.name == i.name)) {
+        basketGoals.add((name: i.name, min: mb));
+      }
+    }
+    basketGoals.sort((a, b) => a.min.compareTo(b.min));
 
     return Scaffold(
       appBar: AppBar(
@@ -469,6 +495,7 @@ class _ListScreenState extends State<ListScreen> {
                       children: [
                         if (coupons.isNotEmpty) _couponBanner(coupons),
                         if (onDeal > 0) _dealBanner(onDeal),
+                        if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
                             _deptHeader(_dept(open[k]), first: k == 0 && onDeal == 0),
@@ -551,6 +578,10 @@ class _ListScreenState extends State<ListScreen> {
     final c = (p?.cats.isEmpty ?? true) ? null : p!.cats.first;
     final textDeals = i.done ? const <Deal>[] : _textDeals(i);
     final alt = i.done ? null : _alt(i);
+    final need = _missingForDeal(i, ep);
+    final d = ep?.deal;
+    final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
+    final overLimit = !i.done && cap != null && i.qty > cap;
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
@@ -608,7 +639,7 @@ class _ListScreenState extends State<ListScreen> {
                     if (ep != null || i.by.isNotEmpty || textDeals.isNotEmpty)
                       Text(
                         [
-                          if (ep != null) '₪${money(ep.price * i.amount)}',
+                          if (ep != null) '₪${money(lineCost(ep, i.amount, byWeight: i.kg != null).cost)}',
                           if (ep?.item != null) 'במבצע${ep!.deal!.buyQty > 1 ? ' (${offerText(ep.deal!)})' : ''}',
                           if (textDeals.isNotEmpty)
                             textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
@@ -633,6 +664,31 @@ class _ListScreenState extends State<ListScreen> {
                             style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
                           ),
                         ),
+                      ),
+                    if (need > 0)
+                      // "2 ב־10" with one on the list pays full price: one tap completes the deal
+                      Semantics(
+                        button: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            Haptics.commit();
+                            sl.setQty(i.id, i.qty + need);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 2, bottom: 8),
+                            child: Text(
+                              'עוד $need ומקבלים ${offerText(d!)} · הוסף',
+                              style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (overLimit)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('המבצע עד $cap יח׳, השאר במחיר מלא',
+                            style: tt.bodySmall?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
                       ),
                   ]),
                 ),
@@ -736,6 +792,42 @@ class _ListScreenState extends State<ListScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(lines.length == 1 ? 'נוסף פריט אחד' : 'נוספו ${lines.length} פריטים')));
     }
+  }
+
+  Widget _basketBanner(List<({String name, double min})> goals, double total) {
+    final cs = Theme.of(context).colorScheme;
+    final g = goals.first;
+    final more = goals.length - 1;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(Icons.lock_outline_rounded, size: 18, color: cs.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'עוד ₪${money(g.min - total)} בסל ומקבלים את המבצע על ${g.name}${more > 0 ? ' (ועוד $more)' : ''}',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: (total / g.min).clamp(0.0, 1.0),
+            minHeight: 6,
+            backgroundColor: cs.surfaceContainerLow,
+            color: saveGreen(context),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('₪${money(total)} מתוך ₪${money(g.min)}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+      ]),
+    );
   }
 
   Widget _dealBanner(int n) {

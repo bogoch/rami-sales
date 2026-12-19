@@ -106,6 +106,30 @@ class Catalog {
 
 /// Effective unit price for a product given today's deals (promo unit price when on sale).
 /// Deals carrying any of [skipTags] (e.g. coupons that need clipping) don't count.
+/// How many of [qty] units get the deal price: "2 ב־10" only counts full pairs, and units past the deal's limit
+/// pay the regular price. A limit smaller than the pack size counts packs ("limit 1" on "buy 4").
+int dealUnits(Deal deal, int qty) {
+  final buy = deal.buyQty.round() < 1 ? 1 : deal.buyQty.round();
+  var units = (qty ~/ buy) * buy;
+  final lim = deal.limit;
+  if (lim != null && lim > 0) {
+    final cap = lim < buy ? lim * buy : (lim ~/ buy) * buy;
+    if (units > cap) units = cap;
+  }
+  return units;
+}
+
+/// What a list line really costs at the till, and how much of that is saved by the deal.
+({double cost, double saved}) lineCost(({double price, Deal? deal, DealItem? item}) ep, double amount,
+    {bool byWeight = false}) {
+  final it = ep.item, d = ep.deal;
+  if (it == null || d == null) return (cost: ep.price * amount, saved: 0);
+  if (byWeight) return (cost: it.promo * amount, saved: (it.regular - it.promo) * amount);
+  final n = amount.round();
+  final u = dealUnits(d, n);
+  return (cost: u * it.promo + (n - u) * it.regular, saved: u * (it.regular - it.promo));
+}
+
 ({double price, Deal? deal, DealItem? item}) effectivePrice(Product p, Map<String, Deal> dealsById,
     {Set<String> skipTags = const {}}) {
   final d = p.promoId == null ? null : dealsById[p.promoId];
