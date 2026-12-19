@@ -62,6 +62,7 @@ class _ListScreenState extends State<ListScreen> {
     _altOf.clear();
     _dealsForText.clear();
     _deptOf.clear();
+    _basketCache.clear();
   }
 
   /// The cheapest same-kind product (per kg / litre / unit) for a list item, if clearly cheaper.

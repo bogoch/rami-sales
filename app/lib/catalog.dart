@@ -195,8 +195,9 @@ typedef BasketPrice = ({({double price, Deal? deal, DealItem? item}) ep, double 
 /// Prices every line of a basket so the deal each line takes and the group count it is charged by agree.
 /// [lines] are (product, amount, sold by weight). Each line first picks its deal counting every line the deal covers
 /// ("2 ב־10, any flavour"); then the groups are counted from what the lines actually picked, and a line whose group
-/// deal no longer pays on that count (its partner took another deal) falls back to its best price on its own.
-/// Repeats until nothing changes, so a line is never charged more than its best single-line price.
+/// deal no longer pays on that count (its partner took another deal) moves to its best price on its own, but only
+/// when that lowers the whole basket's total. Repeats until nothing changes, so the total is never above the first
+/// pick's (the old list behaviour).
 List<BasketPrice> priceBasket(List<({Product p, double amount, bool byWeight})> lines, Map<String, Deal> dealsById,
     {Set<String> skipTags = const {}}) {
   bool grouped(({Product p, double amount, bool byWeight}) l, Deal? d) => !l.byWeight && d != null && d.buyQty > 1;
@@ -223,22 +224,38 @@ List<BasketPrice> priceBasket(List<({Product p, double amount, bool byWeight})> 
   }
 
   var g = groups();
+  // what the whole basket costs with the current picks (groups recounted from them)
+  double total() {
+    g = groups();
+    var t = 0.0;
+    for (var k = 0; k < lines.length; k++) {
+      final l = lines[k], ep = eps[k];
+      t += lineCost(ep, l.amount, byWeight: l.byWeight, groupQty: grouped(l, ep.deal) ? g[ep.deal!.id] : null).cost;
+    }
+    return t;
+  }
+
+  var cur = total();
   for (var round = 0; round < 6; round++) {
     var changed = false;
     for (var k = 0; k < lines.length; k++) {
-      final l = lines[k], d = eps[k].deal;
-      if (!grouped(l, d)) continue;
-      final inGroup = lineCost(eps[k], l.amount, groupQty: g[d!.id]).cost;
+      final l = lines[k], old = eps[k];
+      if (!grouped(l, old.deal)) continue;
       final alone = effectivePrice(l.p, dealsById, skipTags: skipTags, qty: l.amount);
-      if (alone.deal?.id == d.id) continue; // same deal either way: the shared group count is what the till does
-      if (lineCost(alone, l.amount).cost < inGroup - 0.001) {
-        eps[k] = alone;
+      if (alone.deal?.id == old.deal!.id) continue; // same deal either way: the shared group count is what the till does
+      // judged on the whole basket: leaving a group can break the partners left behind or crowd the deal it joins
+      eps[k] = alone;
+      final t = total();
+      if (t < cur - 0.001) {
+        cur = t;
         changed = true;
+      } else {
+        eps[k] = old;
       }
     }
     if (!changed) break;
-    g = groups();
   }
+  g = groups();
   return [
     for (var k = 0; k < lines.length; k++)
       () {
