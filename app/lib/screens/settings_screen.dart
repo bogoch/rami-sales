@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../backup.dart';
 
 import '../data.dart';
 import '../models.dart';
@@ -116,6 +119,20 @@ class SettingsScreen extends StatelessWidget {
                   ],
                 ),
               const Divider(),
+              _Section('גיבוי'),
+              ListTile(
+                leading: const Icon(Icons.content_copy_rounded),
+                title: const Text('העתקת גיבוי'),
+                subtitle: const Text('הגדרות, סניפים, מעקבים ורשימה. הדבק אותו לעצמך בוואטסאפ או בפתקים'),
+                onTap: () => _copyBackup(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.restore_rounded),
+                title: const Text('שחזור מגיבוי'),
+                subtitle: const Text('אחרי התקנה מחדש או בטלפון חדש'),
+                onTap: () => _restoreBackup(context, s),
+              ),
+              const Divider(),
               _Section('אודות'),
               ListTile(
                 leading: const Icon(Icons.info_outline_rounded),
@@ -150,6 +167,31 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _copyBackup(BuildContext context) async {
+    final text = await exportBackup();
+    await Clipboard.setData(ClipboardData(text: text));
+    Haptics.commit();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('הגיבוי הועתק. הדבק אותו במקום שמור, למשל בצ׳אט עם עצמך')));
+    }
+  }
+
+  Future<void> _restoreBackup(BuildContext context, Settings s) async {
+    final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (!context.mounted) return;
+    final values = await showDialog<Map<String, Object>>(
+      context: context,
+      builder: (_) => _RestoreDialog(initial: clip.contains('rami-sales-backup') ? clip : ''),
+    );
+    if (values == null) return;
+    await restoreBackup(values, s);
+    Haptics.commit();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('הגיבוי שוחזר')));
+    }
+  }
+
   String _hiddenSummary(List<ProductCategory> cats, Settings s) {
     final n = cats.where((c) => s.hiddenCats.contains(c.id)).length;
     if (n == 0) return 'הכל מוצג';
@@ -168,4 +210,89 @@ class _Section extends StatelessWidget {
         child: Text(text,
             style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.primary)),
       );
+}
+
+/// Paste box for a backup. Returns the decoded values when the user confirms.
+class _RestoreDialog extends StatefulWidget {
+  final String initial;
+  const _RestoreDialog({required this.initial});
+
+  @override
+  State<_RestoreDialog> createState() => _RestoreDialogState();
+}
+
+class _RestoreDialogState extends State<_RestoreDialog> {
+  late final _ctrl = TextEditingController(text: widget.initial);
+  Map<String, Object>? _values;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _parse(widget.initial);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _parse(String text) {
+    setState(() {
+      if (text.trim().isEmpty) {
+        _values = null;
+        _error = null;
+        return;
+      }
+      try {
+        _values = decodeBackup(text);
+        _error = null;
+      } on FormatException {
+        _values = null;
+        _error = 'זה לא נראה כמו גיבוי שלם של האפליקציה';
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: const Text('שחזור מגיבוי'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _ctrl,
+            onChanged: _parse,
+            minLines: 3,
+            maxLines: 5,
+            textDirection: TextDirection.ltr,
+            style: tt.bodySmall,
+            decoration: InputDecoration(
+              hintText: 'הדבק כאן את טקסט הגיבוי',
+              hintTextDirection: TextDirection.rtl,
+              errorText: _error,
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          if (_values != null) ...[
+            const SizedBox(height: 12),
+            Text('ישוחזרו: ${backupSummary(_values!)}', style: tt.bodyMedium),
+            const SizedBox(height: 4),
+            Text('מה שיש עכשיו באפליקציה יוחלף.', style: tt.bodySmall),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('ביטול')),
+        FilledButton(
+          onPressed: _values == null ? null : () => Navigator.pop(context, _values),
+          child: const Text('שחזר'),
+        ),
+      ],
+    );
+  }
 }
