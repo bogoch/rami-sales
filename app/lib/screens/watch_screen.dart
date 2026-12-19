@@ -171,9 +171,14 @@ class _WatchScreenState extends State<WatchScreen> {
                 style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),
-          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+            child: Text('מתי להודיע לי', style: tt.titleSmall?.copyWith(color: cs.onSurfaceVariant)),
+          ),
           Card(
             elevation: 0,
+            margin: const EdgeInsets.symmetric(horizontal: 4),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             color: cs.surfaceContainerHigh,
             child: Column(children: [
               for (final m in NotifyMode.values)
