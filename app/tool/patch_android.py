@@ -12,6 +12,7 @@ perms = [
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.RECEIVE_BOOT_COMPLETED",
     "android.permission.CAMERA",
+    "android.permission.RECORD_AUDIO",  # voice search (speech_to_text)
 ]
 for p in perms:
     if p not in s:
@@ -23,6 +24,10 @@ if https_query not in s:
         s = s.replace("<queries>", "<queries>\n        " + https_query, 1)
     else:
         s = s.replace("</manifest>", f"    <queries>{https_query}</queries>\n</manifest>")
+# speech_to_text: Android 11+ only lets the app see the speech recognizer when it is declared
+speech_query = '<intent><action android:name="android.speech.RecognitionService"/></intent>'
+if speech_query not in s:
+    s = s.replace("<queries>", "<queries>\n        " + speech_query, 1)
 # ota_update: FileProvider + install result receiver
 ota = """
         <provider

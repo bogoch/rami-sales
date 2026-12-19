@@ -14,6 +14,9 @@ String? unitLabel(String? unit) => switch (unit) {
       _ => null,
     };
 
+/// "לק״ג" / "לליטר" / "ליחידה", for prices compared per unit of measure.
+String perUnitLabel(String? unit) => unitLabel(unit) ?? 'ליחידה';
+
 DateTime dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
 /// "today" according to the data file, so badges don't depend on the phone clock.

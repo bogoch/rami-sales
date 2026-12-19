@@ -17,6 +17,10 @@ final SpringDescription kSpring = SpringDescription.withDampingRatio(
 /// Shared app-wide scroll feel: soft rubber-band at the edges.
 const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 
+/// Green for "cheaper" text, readable on light and dark surfaces.
+Color saveGreen(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF7BCB8A) : const Color(0xFF2E7D32);
+
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
 /// Haptics only for meaningful moments (selection change, commit).

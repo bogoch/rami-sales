@@ -59,6 +59,15 @@ class ShoppingList extends ChangeNotifier {
   Timer? _poll;
   final List<ListOp> _pending = []; // ops that failed to sync (offline); replayed on next pull
 
+  /// "Regular products": pinned by the user, added back in one tap. Kept on this phone only.
+  List<Staple> staples = [];
+
+  /// How often each product was checked off (key: barcode, or the name for free text), to suggest staples.
+  Map<String, Staple> bought = {};
+
+  /// Group the open items by store department instead of the order they were added.
+  bool byDepartment = false;
+
   bool get canShare => kFirebaseProject.isNotEmpty;
   int get openCount => items.where((i) => !i.done).length;
 
@@ -70,6 +79,16 @@ class ShoppingList extends ChangeNotifier {
         : (jsonDecode(raw) as List).map((e) => ListItem.fromJson(e as Map<String, dynamic>)).toList();
     household = _p!.getString('household');
     me = _p!.getString('memberName') ?? '';
+    final st = _p!.getString('staples');
+    staples = st == null ? [] : (jsonDecode(st) as List).map((e) => Staple.fromJson(e as Map<String, dynamic>)).toList();
+    final b = _p!.getString('boughtCounts');
+    bought = b == null
+        ? {}
+        : {
+            for (final e in (jsonDecode(b) as Map<String, dynamic>).entries)
+              e.key: Staple.fromJson(e.value as Map<String, dynamic>)
+          };
+    byDepartment = _p!.getBool('listByDepartment') ?? false;
     if (household != null) unawaited(pull());
   }
 
@@ -105,12 +124,17 @@ class ShoppingList extends ChangeNotifier {
         }
       });
 
-  Future<void> toggleDone(String id) => _apply((list) {
+  Future<void> toggleDone(String id) {
+    for (final x in items.where((x) => x.id == id && !x.done)) {
+      _countBought(x); // counted here, once, not inside the op that is re-applied on the remote copy
+    }
+    return _apply((list) {
         for (final x in list.where((x) => x.id == id)) {
           x.done = !x.done;
           x.ts = DateTime.now().millisecondsSinceEpoch;
         }
       });
+  }
 
   Future<void> remove(String id) => _apply((list) => list.removeWhere((x) => x.id == id));
 
@@ -119,6 +143,54 @@ class ShoppingList extends ChangeNotifier {
       });
 
   Future<void> clearDone() => _apply((list) => list.removeWhere((x) => x.done));
+
+  // ------------------------------------------------------------------ regular products
+  bool isStaple(String name, String? code) => staples.any((s) => s.key == Staple.keyOf(name, code));
+
+  Future<void> toggleStaple(String name, String? code) async {
+    final k = Staple.keyOf(name, code);
+    if (staples.any((s) => s.key == k)) {
+      staples.removeWhere((s) => s.key == k);
+    } else {
+      staples.add(Staple(name, code));
+    }
+    await _p?.setString('staples', jsonEncode(staples.map((e) => e.toJson()).toList()));
+    notifyListeners();
+  }
+
+  /// True when the product is already on the list and not yet in the cart.
+  bool isOpen(String name, String? code) =>
+      items.any((i) => !i.done && (code != null ? i.code == code : i.code == null && i.name == name));
+
+  /// Often-bought products that are not pinned yet (checked off at least [min] times), most frequent first.
+  List<Staple> frequent({int min = 3, int limit = 8}) {
+    final pinned = staples.map((s) => s.key).toSet();
+    final out = bought.values.where((b) => b.count >= min && !pinned.contains(b.key)).toList()
+      ..sort((a, b) => b.count.compareTo(a.count));
+    return out.take(limit).toList();
+  }
+
+  void _countBought(ListItem i) {
+    final k = Staple.keyOf(i.name, i.code);
+    final prev = bought[k];
+    bought[k] = Staple(i.name, i.code, (prev?.count ?? 0) + 1);
+    _p?.setString('boughtCounts', jsonEncode(bought.map((k, v) => MapEntry(k, v.toJson()))));
+  }
+
+  Future<void> setByDepartment(bool v) async {
+    byDepartment = v;
+    await _p?.setBool('listByDepartment', v);
+    notifyListeners();
+  }
+
+  /// Replaces an item with another product (a cheaper alternative, or a deal for free text), keeping its quantity.
+  Future<void> replaceItem(String id, String name, String code) => _apply((list) {
+        for (final x in list.where((x) => x.id == id)) {
+          x.name = name;
+          x.code = code;
+          x.ts = DateTime.now().millisecondsSinceEpoch;
+        }
+      });
 
   // ------------------------------------------------------------------ household
   String _docUrl(String code) =>
@@ -262,4 +334,19 @@ class ShoppingList extends ChangeNotifier {
     await _p?.remove('household');
     notifyListeners();
   }
+}
+
+/// A product the user buys regularly (or a count of how often it was bought).
+class Staple {
+  final String name;
+  final String? code;
+  final int count;
+  const Staple(this.name, this.code, [this.count = 0]);
+
+  static String keyOf(String name, String? code) => code ?? 'name:$name';
+  String get key => keyOf(name, code);
+
+  Map<String, dynamic> toJson() => {'name': name, 'code': code, if (count > 0) 'n': count};
+  factory Staple.fromJson(Map<String, dynamic> j) =>
+      Staple(j['name'] as String, j['code'] as String?, (j['n'] as num?)?.toInt() ?? 0);
 }
