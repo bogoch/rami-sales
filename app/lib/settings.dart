@@ -147,6 +147,14 @@ class Settings extends ChangeNotifier {
     _save();
   }
 
+  /// Forgets hidden deals that are no longer published (ended), so "show N hidden deals" counts real ones.
+  void pruneHiddenDeals(Iterable<String> liveIds) {
+    final live = liveIds.toSet();
+    final before = hiddenDeals.length;
+    hiddenDeals.removeWhere((id) => !live.contains(id));
+    if (hiddenDeals.length != before) _save();
+  }
+
   void clearHiddenDeals() {
     hiddenDeals.clear();
     _save();

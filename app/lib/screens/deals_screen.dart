@@ -211,6 +211,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _loading = false;
       });
       _maybeSmartThreshold(r.data);
+      if (!r.fromCache && r.data.store == s.storeId) s.pruneHiddenDeals(r.data.deals.map((d) => d.id));
       updateHomeWidget(r.data, s);
       _onOpenWatch();
     } catch (e) {

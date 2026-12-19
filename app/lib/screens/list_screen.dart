@@ -415,7 +415,7 @@ class _ListScreenState extends State<ListScreen> {
             onSelected: (v) => switch (v) {
               'store' => _storeMode(),
               'share' => _shareText(open),
-              'budget' => showBudgetSheet(context),
+              'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
               'paste' => _pasteList(),
               'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),

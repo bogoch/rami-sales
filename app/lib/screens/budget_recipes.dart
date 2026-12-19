@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../budget.dart';
 import '../catalog.dart';
+import '../history.dart';
 import '../logic.dart';
 import '../models.dart';
 import '../recipes.dart';
@@ -14,18 +15,20 @@ const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי',
 
 // ------------------------------------------------------------------ budget
 
-void showBudgetSheet(BuildContext context) {
+/// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it.
+void showBudgetSheet(BuildContext context, {Future<PriceHistory>? history}) {
   Haptics.select();
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => const _BudgetSheet(),
+    builder: (_) => _BudgetSheet(history: history),
   );
 }
 
 class _BudgetSheet extends StatefulWidget {
-  const _BudgetSheet();
+  final Future<PriceHistory>? history;
+  const _BudgetSheet({this.history});
 
   @override
   State<_BudgetSheet> createState() => _BudgetSheetState();
@@ -70,6 +73,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
         final budget = b.monthly;
         final now = DateTime.now();
         final isThisMonth = _month.year == now.year && _month.month == now.month;
+        final f = isThisMonth && trips.isNotEmpty ? b.forecast(now) : null;
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -116,6 +120,17 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   ),
                 ),
               ],
+              if (f != null && f > spent + 1)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    budget != null && f > budget
+                        ? 'בקצב הזה החודש ייגמר בערך ב־${nis(f.roundToDouble())}, ${nis((f - budget).roundToDouble())} מעל התקציב'
+                        : 'בקצב הזה החודש ייגמר בערך ב־${nis(f.roundToDouble())}',
+                    style: tt.bodyMedium?.copyWith(
+                        color: budget != null && f > budget ? cs.error : cs.onSurfaceVariant),
+                  ),
+                ),
               if (saved > 0.5) ...[
                 const SizedBox(height: 10),
                 Text('חסכת ${nis(saved)} במבצעים', style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w700)),
@@ -131,6 +146,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   onPressed: _editBudget,
                 ),
               ),
+              if (widget.history != null) _BasketChange(history: widget.history!),
               const Divider(height: 24),
               if (trips.isEmpty)
                 Text(
@@ -364,6 +380,70 @@ class _RecipeEditorState extends State<_RecipeEditor> {
           ]),
         ]),
       ),
+    );
+  }
+}
+
+/// "Our basket": the regular prices of what this family buys, now vs. a month ago.
+class _BasketChange extends StatelessWidget {
+  final Future<PriceHistory> history;
+  const _BasketChange({required this.history});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return FutureBuilder<PriceHistory>(
+      future: history,
+      builder: (context, snap) {
+        final h = snap.data;
+        if (h == null) return const SizedBox.shrink();
+        final products = [
+          for (final s in ShoppingList.instance.bought.values)
+            if (s.code != null && s.count >= 2) (code: s.code!, name: s.name, weight: s.count),
+          for (final s in ShoppingList.instance.staples)
+            if (s.code != null && (ShoppingList.instance.bought[s.code]?.count ?? 0) < 2)
+              (code: s.code!, name: s.name, weight: 1),
+        ];
+        final r = basketInflation(h, products);
+        if (r == null) return const SizedBox.shrink();
+        final up = r.pct >= 0.5, down = r.pct <= -0.5;
+        return Container(
+          margin: const EdgeInsets.only(top: 12),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('הסל שלנו, לעומת לפני חודש', style: tt.titleSmall),
+            const SizedBox(height: 4),
+            Text(
+              up
+                  ? 'יקר יותר ב־${pctText(r.pct)}'
+                  : down
+                      ? 'זול יותר ב־${pctText(-r.pct)}'
+                      : 'כמעט בלי שינוי',
+              style: display(context, 22, weight: FontWeight.w700, color: up ? cs.error : down ? saveGreen(context) : null),
+            ),
+            Text('לפי המחיר הרגיל של מה שאתם קונים בדרך כלל, בלי מבצעים',
+                style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+            if (r.up.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              for (final m in r.up)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(children: [
+                    Expanded(child: Text(m.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: tt.bodyMedium)),
+                    Text('+${pctText(m.pct)}',
+                        textDirection: TextDirection.ltr,
+                        style: tt.bodyMedium?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+            ],
+          ]),
+        );
+      },
     );
   }
 }

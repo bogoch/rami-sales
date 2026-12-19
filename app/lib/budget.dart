@@ -78,4 +78,26 @@ class Budget extends ChangeNotifier {
   double get savedTotal => trips.fold(0, (a, t) => a + t.saved);
 
   double savedIn(DateTime m) => inMonth(m).fold(0, (a, t) => a + t.saved);
+
+  /// Where this month's spending is heading, or null while there is too little to go on.
+  /// With a month of history it uses the usual daily spend of the last 8 weeks for the days left;
+  /// otherwise this month's own pace, once a week has passed.
+  double? forecast(DateTime now) => forecastMonth(trips, now);
+}
+
+double? forecastMonth(List<Trip> trips, DateTime now) {
+  final monthStart = DateTime(now.year, now.month);
+  final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
+  final daysLeft = daysInMonth - now.day;
+  final spent = trips.where((t) => !t.at.isBefore(monthStart) && !t.at.isAfter(now)).fold(0.0, (a, t) => a + t.total);
+  if (trips.isEmpty) return null;
+  final first = trips.map((t) => t.at).reduce((a, b) => a.isBefore(b) ? a : b);
+  if (now.difference(first).inDays >= 28) {
+    final from = now.subtract(const Duration(days: 56));
+    final span = now.difference(first.isAfter(from) ? first : from).inHours / 24;
+    final recent = trips.where((t) => t.at.isAfter(from) && !t.at.isAfter(now)).fold(0.0, (a, t) => a + t.total);
+    return spent + recent / span * daysLeft;
+  }
+  if (now.day < 8 || spent <= 0) return null;
+  return spent / now.day * daysInMonth;
 }

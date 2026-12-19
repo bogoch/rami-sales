@@ -176,3 +176,25 @@ final _plainIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
   }
   return (price: best, deal: bestDeal);
 }
+
+/// "Our basket": how the regular prices of what this family buys moved over the history window,
+/// each product weighted by how often it is bought. Null with fewer than 3 products to compare.
+({double pct, List<({String name, double pct})> up})? basketInflation(
+    PriceHistory h, List<({String code, String name, int weight})> products) {
+  var before = 0.0, now = 0.0, used = 0;
+  final moves = <({String name, double pct})>[];
+  for (final p in products) {
+    final ph = h.of(p.code);
+    if (ph == null) continue;
+    final known = ph.regular.whereType<double>().toList();
+    if (known.length < 2 || known.first <= 0) continue;
+    used++;
+    before += known.first * p.weight;
+    now += known.last * p.weight;
+    final pct = (known.last / known.first - 1) * 100;
+    if (pct.abs() >= 0.5) moves.add((name: p.name, pct: pct));
+  }
+  if (used < 3 || before <= 0) return null;
+  moves.sort((a, b) => b.pct.compareTo(a.pct));
+  return (pct: (now / before - 1) * 100, up: moves.where((m) => m.pct > 0).take(3).toList());
+}
