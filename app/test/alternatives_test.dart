@@ -79,4 +79,53 @@ void main() {
     expect(dealsMatchingText('חלב', [inflated]).length, 1);
     expect(dealsMatchingText('חלב', [inflated], hiddenTags: {'inflated'}), isEmpty);
   });
+
+  group('free-text deals match whole words and prefer the product itself', () {
+    Deal d(String id, String desc, List<String> names, [double pct = 30]) => Deal.fromJson({
+          'id': id,
+          'desc': desc,
+          'pct': pct,
+          'save': 3,
+          'items': [
+            for (final n in names) {'code': '$id$n', 'name': n, 'regular': 10, 'promo': 7, 'pct': pct, 'save': 3},
+          ],
+        });
+    final deals = [
+      d('milk', 'קופון חלב תנובה קרטון 1לי ב1שח', ['חלב תנובה 3% שומן 1', 'חלב תנובה 1% 1 לי'], 20),
+      d('choc', 'מטבעות שוקולד חלב צוקטה 32 גרם', ['מטבעות שוקולד 32.4 ג'], 45),
+      d('amic', 'אמיצלי 150-187 גרם ב9.90', ["אמיצ'לי אגוז 150 גרם", "אמיצ'לי חלב 150גרם"], 47),
+      d('jam', 'ריבת חלב מיה 9.90', ['ריבת חלב 400 גר מיה'], 23),
+      d('prot', 'יוגורט פרו', ['דנונה פרו 20ג חלבון'], 60),
+      d('noodle', 'אטריות ביצים 400 גרם 2ב10', ['אטריות ביצים רחבות 4'], 38),
+      d('tuna', 'טונה שלישייה בשמן זית', ['טונה בשמן זית פתיחה'], 47),
+      d('oil', 'שמן קנולה 1לי ב2.90', ['שמן קנולה 1 ליטר רמי'], 67),
+      d('olive', 'שמן זית 750 מל רמי לוי', ['שמן זית כתית מעולה'], 40),
+      d('sauce', 'רוטב עגבניות להכנת', ['רוטב עגבניות להכנת ב'], 41),
+      d('tom', 'עגבניות חתוכות שלישייה', ['עגבניות חתוכות דק'], 41),
+      d('bamba', 'קופון במבה מארז', ['במבה חטיף בוטנים אסם'], 94),
+      d('osem', 'מארזי חטיפי אסם 2ב22', ['מארז במבה חטיף בוטני', 'ביסלי גריל'], 31),
+      d('cheese', 'חלומי צוריאל', ['גבינת חלומי מחלב בקר'], 59),
+      d('yellow', 'צהובה מגורדת 500 גרם טרה', ['נעם גבינה צהובה מגורדת'], 13),
+      d('mix', 'מוצרים ב25% הנחה', ['גבינה לבנה 5%', 'חטיף בטעם גבינה צהובה'], 25),
+      d('emek', 'גבינה צהובה עמק 200 גר', ['גבינה צהובה עמק'], 10),
+      d('coffee', 'קפסולות קפה סטארבקס', ['קפסולות סטארבקס קולומביה'], 28),
+      d('nes', 'נסקפה טסטרס צ׳ויס', ['נסקפה טסטרס צ׳ויס 200 גר'], 50),
+    ];
+    List<String> ids(String text) => dealsMatchingText(text, deals, limit: 99).map((x) => x.id).toList();
+
+    test('milk gets milk, not chocolate, milk jam or protein', () => expect(ids('חלב'), ['milk']));
+    test('eggs do not get egg noodles', () => expect(ids('ביצים'), isEmpty));
+    test('oil gets oil, not tuna in oil', () => expect(ids('שמן'), ['oil', 'olive']));
+    test('tomatoes get tomatoes, not tomato sauce', () => expect(ids('עגבניות'), ['tom']));
+    test('lead-in words are skipped', () {
+      expect(ids('במבה'), ['bamba', 'osem']);
+      expect(ids('קפה'), ['nes', 'coffee']); // נסקפה is coffee, as in watch alerts
+    });
+    test('construct form counts', () => expect(ids('גבינה'), ['cheese', 'mix', 'emek']));
+    test('two words must sit in one product name; names that start with them come first', () {
+      expect(ids('גבינה צהובה'), ['emek', 'mix', 'yellow']);
+      expect(ids('שמן זית'), ['olive']); // "בשמן" in the tuna is not the word שמן
+    });
+    test('pasted counts are ignored', () => expect(ids('חלב 2'), ['milk']));
+  });
 }

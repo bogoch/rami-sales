@@ -1,5 +1,6 @@
 import 'catalog.dart';
 import 'models.dart';
+import 'watch.dart';
 
 /// Price per kg / litre / unit today: the deal's unit price when the product is on a deal that counts.
 double? effectivePerUnit(Product p, Map<String, Deal> dealsById, {Set<String> skipTags = const {}}) {
@@ -90,17 +91,54 @@ int departmentRank(String dept) {
   return i < 0 ? departmentOrder.length : i;
 }
 
-/// Deals that match free text the way the deals search does (every word appears), best first.
+/// Words that come before the product kind in deal names ("קופון חלב תנובה", "מארז במבה", "קפסולות קפה").
+const _leadIns = {'קופון', 'מארז', 'מארזי', 'שלישייה', 'שלישיית', 'שלישיה', 'רביעייה', 'רביעיית', 'זוג', 'מגוון', 'קפסולות'};
+
+final _wordSplit = RegExp(r'[^\u0590-\u05FFa-zA-Z]+');
+
+/// The first real word of a deal or product name, skipping numbers and lead-ins: "קופון חלב תנובה" → "חלב".
+String? _leadWord(String name) {
+  for (final w in name.toLowerCase().split(_wordSplit)) {
+    if (w.length < 2 || _leadIns.contains(w)) continue;
+    return w;
+  }
+  return null;
+}
+
+/// Deals on a free-text list item ("חלב", "ביצים" typed or pasted), best first.
+///
+/// The item must match one name of the deal (its description or one product) in whole words, the way watch
+/// alerts do ([textWatchMatches]): "חלב" doesn't hit חלבון, "שמן" doesn't hit "טונה בשמן". A one-word item also
+/// needs that name to start with the word, so "חלב" gets "חלב תנובה 3%" and not "שוקולד חלב" or "ריבת חלב".
+/// Longer items ("גבינה צהובה") are specific enough on their own; names that start with them just come first.
 List<Deal> dealsMatchingText(String text, Iterable<Deal> deals, {Set<String> hiddenTags = const {}, int limit = 6}) {
   final words = text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length >= 2).toList();
   if (words.isEmpty) return const [];
-  final hits = deals
-      .where((d) =>
-          !d.isComplex &&
-          !d.tags.any(hiddenTags.contains) &&
-          !(hiddenTags.contains('inflated') && d.inflated) &&
-          words.every(d.searchText.contains))
-      .toList()
-    ..sort((a, b) => b.pct.compareTo(a.pct));
+  final query = words.join(' ');
+  final strict = words.length == 1;
+  final lead = <Deal, bool>{};
+  final hits = <Deal>[];
+  for (final d in deals) {
+    if (d.isComplex || d.tags.any(hiddenTags.contains) || (hiddenTags.contains('inflated') && d.inflated)) continue;
+    if (!textWatchMatches(query, d.searchText)) continue; // cheap pre-check on the whole deal
+    var matched = false, leads = false;
+    for (final n in [d.desc, ...d.items.map((e) => e.name)]) {
+      if (!textWatchMatches(query, n.toLowerCase())) continue;
+      matched = true;
+      final w = _leadWord(n);
+      if (w != null && textWatchMatches(words.first, w)) {
+        leads = true;
+        break;
+      }
+    }
+    if (!matched || (strict && !leads)) continue;
+    lead[d] = leads;
+    hits.add(d);
+  }
+  int rank(Deal d) => lead[d]! ? 0 : 1;
+  hits.sort((a, b) {
+    final r = rank(a).compareTo(rank(b));
+    return r != 0 ? r : b.pct.compareTo(a.pct);
+  });
   return hits.take(limit).toList();
 }
