@@ -28,7 +28,7 @@ class DealsScreen extends StatefulWidget {
   State<DealsScreen> createState() => _DealsScreenState();
 }
 
-class _DealsScreenState extends State<DealsScreen> {
+class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   DealsFile? _file;
   List<ProductCategory> _cats = [];
   bool _loading = true;
@@ -51,10 +51,18 @@ class _DealsScreenState extends State<DealsScreen> {
     ShoppingList.instance.addListener(_onSettings);
     _load();
     widget.updater.check();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Android keeps the app alive in the background for days: look for a new version when it comes back.
+    if (state == AppLifecycleState.resumed) widget.updater.check();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     s.removeListener(_onSettings);
     widget.updater.removeListener(_onSettings);
     Watchlist.instance.removeListener(_onSettings);
