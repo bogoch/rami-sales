@@ -111,13 +111,18 @@ class ItemDeal:
     complex: bool
 
 
+SAME_PRODUCT_GIFT_RE = re.compile(r"\d\s*\+\s*\d|השני|השלישי|הרביעי|החמישי|קבל\s*\d|\d\s*יח'?\s*ב?מתנה")
+
+
 def is_gift_promo(p: Promotion) -> bool:
     """"Buy N, get X as a gift" promos (same test as the "gift" tag).
 
     Their DiscountedPrice/MinQty describe the purchase condition, not a price: "קנה 4 מארזי ארומה - קבל כוסות מתנה"
     comes as DiscountedPrice 21.90, MinQty 4, while the till charges 4 x 21.90 for the packs.
     """
-    return "מתנה" in p.description
+    d = p.description
+    # same-product gifts ("קנה 2 קבל 1 מתנה", "1+1 מתנה", "השני מתנה") are a real N-for-price deal
+    return "מתנה" in d and not SAME_PRODUCT_GIFT_RE.search(d)
 
 
 def compute_item(pi: PromoItem, item: Item, gift: bool = False) -> ItemDeal | None:

@@ -321,7 +321,8 @@ def test_gift_promo_is_complex_not_n_for_price():
     from parse import parse_prices, parse_promos
     prices = PRICES.replace("</Items>", "<Item><ItemCode>8</ItemCode><ItemName>קפסולות ארומה אמריקנו</ItemName><Quantity>1</Quantity><UnitOfMeasure>יחידות</UnitOfMeasure><bIsWeighted>0</bIsWeighted><ItemPrice>21.90</ItemPrice></Item></Items>")
     xml = "<Root><Promotions>" + promo("AR", "קנה 4 מארזי ארומה - קבל כוסות מתנה", [("8", "1", "4", "21.90", "0")], limit="1", gmin="87.60") \
-        + promo("H", "חומוס 2ב10", [("6", "1", "2", "10.00", "0")]) + "</Promotions></Root>"
+        + promo("H", "חומוס 2ב10", [("6", "1", "2", "10.00", "0")]) \
+        + promo("S", "חומוס קנה 2 קבל 1 מתנה", [("6", "1", "3", "21.80", "33.33")]) + "</Promotions></Root>"
     deals = {d["id"]: d for d in build_deals(parse_promos(xml.encode()), parse_prices(prices.encode()), lambda n: [], {}, "2026-10-13")}
     ar = deals["AR"]  # kept, under gifts & complex
     assert ar["pct"] == 0.0 and ar["save"] == 0.0, ar
@@ -329,6 +330,8 @@ def test_gift_promo_is_complex_not_n_for_price():
     it = ar["items"][0]
     assert it["complex"] is True and it["pct"] == 0.0 and it["promo"] == 21.9 and it["promoPU"] is None, it
     assert deals["H"]["pct"] == 54.1 and "complex" not in deals["H"]["tags"], deals["H"]  # plain N-for-price unchanged
+    # same-product gift: 3 for the price of 2 is a real 33% off
+    assert deals["S"]["pct"] == 33.3 and "complex" not in deals["S"]["tags"] and "gift" in deals["S"]["tags"], deals["S"]
 
 
 def test_decompress_caps_size():
