@@ -11,6 +11,10 @@ RATE_TOLERANCE = 5.0  # max allowed gap between our % and the chain's DiscountRa
 
 
 # ---------------------------------------------------------------- unit price
+# a size in kg/litres in the product name: "2.7 לי", "1.5 ליטר", "2 ק\"ג"
+_NAME_SIZE = re.compile(r'(\d+(?:\.\d+)?)\s*(?:ליטר|לי|ל\b|ק"ג|ק״ג|קג|קילו)')
+
+
 def unit_basis(item: Item) -> tuple[str, float] | None:
     """Return (unit, amount) so that price / amount = price per unit.
 
@@ -25,12 +29,17 @@ def unit_basis(item: Item) -> tuple[str, float] | None:
         return ("kg", q) if 0.005 <= q <= 50 else None
     if q <= 0:
         return None
-    if uom == "100 גרם":
-        kg = q / 1000
-        return ("kg", kg) if 0.001 <= kg <= 50 else None
-    if uom == "100 מיליליטר":
-        lit = q / 1000
-        return ("l", lit) if 0.001 <= lit <= 50 else None
+    if uom in ("100 גרם", "100 מיליליטר"):
+        unit = "kg" if uom == "100 גרם" else "l"
+        # Some items carry the size in kg/litres under a gram/ml unit ("כביסכל 2.7 לי", Quantity 2.7),
+        # which made 49 shekels come out as 18,000 per litre. Trust the name when it agrees.
+        if q < 10:
+            m = _NAME_SIZE.search(item.name)
+            if m and abs(float(m.group(1)) - q) < 0.001:
+                return (unit, q)
+            return None  # a few grams/ml is almost always this mix-up; no per-unit beats a wrong one
+        amount = q / 1000
+        return (unit, amount) if amount <= 50 else None
     if uom == "ליטר":
         return ("l", q) if 0.01 <= q <= 50 else None
     if uom == "יחידות":
