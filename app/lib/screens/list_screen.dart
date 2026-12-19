@@ -1114,6 +1114,8 @@ class _ListScreenState extends State<ListScreen> {
 
   Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
+    final lines = totalBarLines(
+        total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null);
     return Glass(
       child: SafeArea(
         top: false,
@@ -1122,17 +1124,12 @@ class _ListScreenState extends State<ListScreen> {
           child: Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text('הערכה: ${nis(total)}',
+                Text(lines.head,
                     maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: display(context, 20, weight: FontWeight.w700)),
                 Text(
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  [
-                    count == 1 ? 'פריט אחד' : '$count פריטים',
-                    if (inCart > 0) '${nis(inCart)} כבר בעגלה',
-                    if (saved > 0.5) 'חוסכים ${nis(saved)} במבצעים',
-                    if (unpriced > 0) '$unpriced בלי מחיר',
-                  ].join(' · '),
+                  lines.sub,
                   style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
                 ),
               ]),
@@ -1302,6 +1299,38 @@ class _Pill extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Headline and subline of the list's total bar. With no price for any open item, a bold "₪0" would
+/// read as a real estimate, so the headline is the item count and the subline says prices are missing.
+@visibleForTesting
+({String head, String sub}) totalBarLines({
+  required double total,
+  required double saved,
+  required int unpriced,
+  required int count,
+  required double inCart,
+  bool loading = false,
+}) {
+  final items = count == 1 ? 'פריט אחד' : '$count פריטים';
+  if (unpriced >= count && total <= 0) {
+    return (
+      head: items,
+      sub: [
+        if (loading) 'טוען מחירים…' else count == 1 ? 'עוד אין לו מחיר' : 'עוד אין מחיר לפריטים',
+        if (inCart > 0) '${nis(inCart)} כבר בעגלה',
+      ].join(' · '),
+    );
+  }
+  return (
+    head: 'הערכה: ${nis(total)}',
+    sub: [
+      items,
+      if (inCart > 0) '${nis(inCart)} כבר בעגלה',
+      if (saved > 0.5) 'חוסכים ${nis(saved)} במבצעים',
+      if (unpriced > 0) '$unpriced בלי מחיר',
+    ].join(' · '),
+  );
 }
 
 /// Small solid tag on list rows that are on deal now.
