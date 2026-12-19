@@ -103,7 +103,7 @@ def test_carry_over():
         "deals/1.json": {"store": "1"}, "catalog/1.json": "BROKEN", "stats/1.json": {},
         "history/12.json": {"store": "12"},  # optional file: copied when the live site has it
     }
-    def fetch(url):
+    def fetch(url, tries=3):
         key = url.split("/site/", 1)[1]
         if key not in live:
             raise OSError("404")

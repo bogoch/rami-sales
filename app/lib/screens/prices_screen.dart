@@ -280,15 +280,15 @@ class _ProductSheetState extends State<ProductSheet> {
     final tt = Theme.of(context).textTheme;
     final h = _history;
     if (!_historyLoaded) return const SizedBox(height: 8);
-    if (h == null || h.knownDays < 2) {
+    if (h == null || h.chartDays < 2) {
       return p.min30 != null ? _line('הכי זול ב־30 יום', '₪${money(p.min30!)}') : const SizedBox.shrink();
     }
-    final now = effectivePrice(p, widget.dealsById, skipTags: conditionalTags).price;
-    final lo = h.lowest!, day = h.lowestDay;
+    final now = plainPrice(p, widget.dealsById, skipTags: widget.settings.hiddenTags).price;
+    final lo = h.lowest, day = h.lowestDay;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 12),
       Row(children: [
-        Expanded(child: Text('המחיר ב־${h.knownDays} הימים האחרונים', style: tt.titleSmall)),
+        Expanded(child: Text('המחיר ב־${h.chartDays} הימים האחרונים', style: tt.titleSmall)),
         if (h.isLowest(now))
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -300,10 +300,11 @@ class _ProductSheetState extends State<ProductSheet> {
       const SizedBox(height: 8),
       PriceChart(history: h),
       const SizedBox(height: 6),
-      _line(
-        'הכי זול בתקופה',
-        '₪${money(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',
-      ),
+      if (lo != null && h.knownDays >= 2)
+        _line(
+          'הכי זול בתקופה',
+          '₪${money(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',
+        ),
     ]);
   }
 

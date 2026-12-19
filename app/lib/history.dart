@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import 'catalog.dart';
+import 'models.dart';
+
 /// Tags of deals that need something extra at the register (coupon, club, card, basket minimum...).
 /// The price history and price-drop alerts only count deals anyone gets. Same list as the pipeline.
 const conditionalTags = {'coupon', 'club', 'credit', 'insurance', 'minBasket', 'complex', 'gift'};
@@ -52,7 +55,13 @@ class PriceHistory {
           return dl == null ? reg : math.min(reg, dl);
         }(),
     ];
-    return ProductHistory(days, regular, effective);
+    var from = 0; // deal prices are known from dealSince on; before that only regular prices
+    if (since != null) {
+      while (from < days.length && days[from].isBefore(since)) {
+        from++;
+      }
+    }
+    return ProductHistory(days, regular, effective, from);
   }
 }
 
@@ -61,11 +70,18 @@ class ProductHistory {
   final List<DateTime> days;
   final List<double?> regular;
   final List<double?> effective;
-  const ProductHistory(this.days, this.regular, this.effective);
 
-  Iterable<double> get _known => effective.whereType<double>();
+  /// First day whose deal price is known. "Lowest" claims only use days from here on, so a deal that ran
+  /// before deal prices were recorded doesn't make today's deal look like a record.
+  final int dealsFrom;
+  const ProductHistory(this.days, this.regular, this.effective, [this.dealsFrom = 0]);
 
-  /// Days with a known price (the history grows by one a day).
+  Iterable<double> get _known => effective.skip(dealsFrom).whereType<double>();
+
+  /// Days with a known price, all of them (for the chart).
+  int get chartDays => effective.whereType<double>().length;
+
+  /// Days that count for "lowest" (the history grows by one a day).
   int get knownDays => _known.length;
 
   double? get lowest => _known.isEmpty ? null : _known.reduce(math.min);
@@ -75,7 +91,7 @@ class ProductHistory {
   DateTime? get lowestDay {
     final lo = lowest;
     if (lo == null) return null;
-    for (var d = days.length - 1; d >= 0; d--) {
+    for (var d = days.length - 1; d >= dealsFrom; d--) {
       if (effective[d] != null && (effective[d]! - lo).abs() < 0.005) return days[d];
     }
     return null;
@@ -87,4 +103,31 @@ class ProductHistory {
     if (lo == null || hi == null || knownDays < 7 || hi - lo < 0.05) return false;
     return now <= lo + 0.005;
   }
+}
+
+final _plainIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
+
+/// Today's price as the history counts it: the cheapest deal anyone gets at the register (no coupon, club,
+/// card, perk or basket minimum, plus anything in [skipTags]), else the regular price.
+/// Looks at every deal on the product, not only the one the catalog row points to.
+({double price, Deal? deal}) plainPrice(Product p, Map<String, Deal> dealsById, {Set<String> skipTags = const {}}) {
+  final index = _plainIndex[dealsById] ??= () {
+    final m = <String, List<({Deal deal, DealItem item})>>{};
+    for (final d in dealsById.values) {
+      for (final it in d.items) {
+        (m[it.code] ??= []).add((deal: d, item: it));
+      }
+    }
+    return m;
+  }();
+  var best = p.price;
+  Deal? bestDeal;
+  for (final e in index[p.code] ?? const <({Deal deal, DealItem item})>[]) {
+    if (e.item.complex || e.deal.tags.any(conditionalTags.contains) || e.deal.tags.any(skipTags.contains)) continue;
+    if (e.item.promo < best - 0.001) {
+      best = e.item.promo;
+      bestDeal = e.deal;
+    }
+  }
+  return (price: best, deal: bestDeal);
 }

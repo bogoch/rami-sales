@@ -145,7 +145,8 @@ def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 
         blobs = {kind: fetch(f"{base}/{kind}/{sid}.json") for kind in CARRIED_FILES}
         for kind in OPTIONAL_CARRIED:
             try:
-                blobs[kind] = fetch(f"{base}/{kind}/{sid}.json")
+                # one try: on the first runs after a new file is added, it is missing for every store
+                blobs[kind] = fetch(f"{base}/{kind}/{sid}.json", tries=1)
                 json.loads(blobs[kind])
             except Exception:  # noqa: BLE001 - optional: missing or broken, just not carried
                 blobs.pop(kind, None)

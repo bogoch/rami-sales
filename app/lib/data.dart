@@ -113,6 +113,12 @@ extension CatalogApi on Api {
     return f;
   }
 
+  /// Uncached download for the background check, which must know whether the data is current.
+  Future<({Catalog catalog, bool fromCache})> catalogFresh(String storeId) async {
+    final r = await _getJson('catalog/$storeId.json');
+    return (catalog: await compute(_parseCatalog, r.data), fromCache: r.fromCache);
+  }
+
   Future<Catalog> _fetchCatalog(String storeId) async {
     final r = await _getJson('catalog/$storeId.json');
     return compute(_parseCatalog, r.data);

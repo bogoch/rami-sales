@@ -6,7 +6,6 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
-import 'catalog.dart';
 import 'data.dart';
 import 'history.dart';
 import 'logic.dart';
@@ -76,7 +75,8 @@ Future<void> runWatchCheck({DateTime? now}) async {
 
   final storeId = prefs.getString('storeId') ?? '23';
   final hidden = (prefs.getStringList('hiddenTags') ?? []).toSet();
-  final file = (await Api().deals(storeId)).data;
+  final loaded = await Api().deals(storeId);
+  final file = loaded.data;
   final matches = wl.matches(file.deals, hiddenTags: hidden);
 
   final today = '${now.year}-${now.month}-${now.day}';
@@ -131,7 +131,8 @@ Future<void> runWatchCheck({DateTime? now}) async {
   await prefs.setString('endingNotified', jsonEncode(ending));
 
   try {
-    await _priceDrops(prefs, wl, file, storeId, hidden, now, fresh.map((d) => d.id).toSet());
+    // offline: the saved copy may be old, and comparing old prices with new ones would invent price drops
+    if (!loaded.fromCache) await _priceDrops(prefs, wl, file, storeId, hidden, now, notified.keys.toSet());
   } catch (_) {
     // the catalog is big; a failed download just means no price-drop check this time
   }
@@ -143,22 +144,24 @@ const _dropPct = 3.0;
 /// Price-drop alerts for watched products: compares today's price (regular, or a deal anyone gets)
 /// with the price seen at the previous check. Runs at most every 5 hours, because it needs the full catalog.
 Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, String storeId, Set<String> hidden,
-    DateTime now, Set<String> justNotifiedDeals) async {
+    DateTime now, Set<String> notifiedDeals) async {
   final watched = wl.items.where((w) => w.type == 'product').toList();
   if (watched.isEmpty) return;
   final last = DateTime.tryParse(prefs.getString('lastPriceCheck') ?? '');
   if (last != null && now.difference(last) < const Duration(hours: 5)) return;
-  final catalog = await Api().catalog(storeId);
+  final cat = await Api().catalogFresh(storeId);
+  if (cat.fromCache) return;
+  final catalog = cat.catalog;
   final dealsById = {for (final d in file.deals) d.id: d};
   final seen = Map<String, num>.from(jsonDecode(prefs.getString('priceSeen') ?? '{}') as Map);
   final drops = <({String name, double from, double to})>[];
   for (final w in watched) {
     final p = catalog.byCode[w.value];
     if (p == null) continue;
-    final ep = effectivePrice(p, dealsById, skipTags: {...conditionalTags, ...hidden});
+    final ep = plainPrice(p, dealsById, skipTags: hidden);
     final key = '$storeId:${p.code}'; // per store, so switching stores doesn't look like a price change
     final prev = seen[key]?.toDouble();
-    final alreadyTold = ep.deal != null && justNotifiedDeals.contains(ep.deal!.id); // the deal alert said it
+    final alreadyTold = ep.deal != null && notifiedDeals.contains(ep.deal!.id); // a deal alert already said it
     if (prev != null && !alreadyTold && ep.price <= prev * (1 - _dropPct / 100) - 0.001) {
       drops.add((name: p.name, from: prev, to: ep.price));
     }
