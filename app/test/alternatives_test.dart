@@ -108,6 +108,10 @@ void main() {
       d('yellow', 'צהובה מגורדת 500 גרם טרה', ['נעם גבינה צהובה מגורדת'], 13),
       d('mix', 'מוצרים ב25% הנחה', ['גבינה לבנה 5%', 'חטיף בטעם גבינה צהובה'], 25),
       d('emek', 'גבינה צהובה עמק 200 גר', ['גבינה צהובה עמק'], 10),
+      d('wings', 'כנפיים עוף טרי ב7.90', ['כנפיים עוף טרי'], 30),
+      d('chicken', 'עוף טוב שלם', ['עוף שלם טרי'], 20),
+      d('soup', 'מרק בטעם עוף זך', ['מרק עדיף זך טעם עוף'], 44),
+      d('choccut', 'פרוסות שוקולד חלב', ['פרוסות שוקולד חלב'], 70),
       d('coffee', 'קפסולות קפה סטארבקס', ['קפסולות סטארבקס קולומביה'], 28),
       d('nes', 'נסקפה טסטרס צ׳ויס', ['נסקפה טסטרס צ׳ויס 200 גר'], 50),
     ];
@@ -125,6 +129,10 @@ void main() {
     test('two words must sit in one product name; names that start with them come first', () {
       expect(ids('גבינה צהובה'), ['emek', 'mix', 'yellow']);
       expect(ids('שמן זית'), ['olive']); // "בשמן" in the tuna is not the word שמן
+    });
+    test('a cut of the item counts, after names that start with it', () {
+      expect(ids('עוף'), ['chicken', 'wings']); // not the soup "בטעם עוף"
+      expect(ids('חלב'), ['milk']); // "פרוסות שוקולד חלב": חלב is not the second word
     });
     test('pasted counts are ignored', () => expect(ids('חלב 2'), ['milk']));
   });

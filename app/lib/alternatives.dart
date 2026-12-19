@@ -96,12 +96,22 @@ const _leadIns = {'קופון', 'מארז', 'מארזי', 'שלישייה', 'ש�
 
 final _wordSplit = RegExp(r'[^\u0590-\u05FFa-zA-Z]+');
 
-/// The first real word of a deal or product name, skipping numbers and lead-ins: "קופון חלב תנובה" → "חלב".
-String? _leadWord(String name) {
-  for (final w in name.toLowerCase().split(_wordSplit)) {
-    if (w.length < 2 || _leadIns.contains(w)) continue;
-    return w;
-  }
+/// The real words of a deal or product name, skipping numbers and lead-ins: "קופון חלב תנובה" → [חלב, תנובה].
+Iterable<String> _realWords(String name) =>
+    name.toLowerCase().split(_wordSplit).where((w) => w.length >= 2 && !_leadIns.contains(w));
+
+/// Cuts and forms that come before the kind of product: "כנפיים עוף", "פילה סלמון", "נקניקיות עוף".
+const _cutWords = {
+  'חזה', 'כנפיים', 'שוקיים', 'ירכיים', 'כרעיים', 'כבד', 'לבבות', 'שניצל', 'שניצלונים', 'נקניקיות', 'נקניק', //
+  'קציצות', 'פרוסות', 'נתחי', 'נתחוני', 'פילה', 'סטייק', 'קוביות', 'פרגיות', 'המבורגר',
+};
+
+/// How well a name fits [word]: 0 = starts with it, 1 = a cut of it ("חזה עוף"), null = neither.
+int? _leadRank(String name, String word) {
+  final w = _realWords(name).take(2).toList();
+  if (w.isEmpty) return null;
+  if (textWatchMatches(word, w[0])) return 0;
+  if (w.length == 2 && _cutWords.contains(w[0]) && textWatchMatches(word, w[1])) return 1;
   return null;
 }
 
@@ -109,35 +119,32 @@ String? _leadWord(String name) {
 ///
 /// The item must match one name of the deal (its description or one product) in whole words, the way watch
 /// alerts do ([textWatchMatches]): "חלב" doesn't hit חלבון, "שמן" doesn't hit "טונה בשמן". A one-word item also
-/// needs that name to start with the word, so "חלב" gets "חלב תנובה 3%" and not "שוקולד חלב" or "ריבת חלב".
+/// needs that name to start with the word, so "חלב" gets "חלב תנובה 3%" and not "שוקולד חלב" or "ריבת חלב";
+/// a cut of it ("כנפיים עוף", "פילה סלמון") also counts, ranked after.
 /// Longer items ("גבינה צהובה") are specific enough on their own; names that start with them just come first.
 List<Deal> dealsMatchingText(String text, Iterable<Deal> deals, {Set<String> hiddenTags = const {}, int limit = 6}) {
   final words = text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length >= 2).toList();
   if (words.isEmpty) return const [];
   final query = words.join(' ');
   final strict = words.length == 1;
-  final lead = <Deal, bool>{};
+  final rankOf = <Deal, int>{};
   final hits = <Deal>[];
   for (final d in deals) {
     if (d.isComplex || d.tags.any(hiddenTags.contains) || (hiddenTags.contains('inflated') && d.inflated)) continue;
     if (!textWatchMatches(query, d.searchText)) continue; // cheap pre-check on the whole deal
-    var matched = false, leads = false;
+    int? best;
     for (final n in [d.desc, ...d.items.map((e) => e.name)]) {
       if (!textWatchMatches(query, n.toLowerCase())) continue;
-      matched = true;
-      final w = _leadWord(n);
-      if (w != null && textWatchMatches(words.first, w)) {
-        leads = true;
-        break;
-      }
+      final r = _leadRank(n, words.first) ?? 2;
+      if (best == null || r < best) best = r;
+      if (best == 0) break;
     }
-    if (!matched || (strict && !leads)) continue;
-    lead[d] = leads;
+    if (best == null || (strict && best == 2)) continue;
+    rankOf[d] = best;
     hits.add(d);
   }
-  int rank(Deal d) => lead[d]! ? 0 : 1;
   hits.sort((a, b) {
-    final r = rank(a).compareTo(rank(b));
+    final r = rankOf[a]!.compareTo(rankOf[b]!);
     return r != 0 ? r : b.pct.compareTo(a.pct);
   });
   return hits.take(limit).toList();
