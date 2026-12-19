@@ -1,0 +1,24 @@
+# Night shift settings (2026-12-19). Answers pending on cards: recommended defaults used until Yonatan answers.
+mode: nightly          # one night branch (claude/project-thread-y4erxu), one PR to main in the morning
+focus: [all]
+end_time: until-stopped
+timezone: Asia/Jerusalem
+notify: on-trouble
+verify:
+  - "cd app && flutter test"
+  - "cd app && flutter analyze   # no errors or warnings (infos are pre-existing)"
+  - "python3 -m pytest -q pipeline/tests"
+  - "web build of app/ (copy + flutter create --platforms web) for screenshots"
+cannot_verify:
+  - "Android APK build/signing (no Android SDK here); home-screen widget, notifications, background work, barcode camera, speech"
+  - "Firestore sync (not configured)"
+main_triggers:
+  - "push to main touching app/** → builds signed APK and publishes a GitHub release (app.yml)"
+  - "pipeline/** on main → used by the next scheduled data run (daily.yml, every 3h) that publishes GitHub Pages JSON"
+never_touch:
+  - ".github/workflows/*, signing, keystore, secrets, app id"
+  - "JSON contract read by yonatan-mcp: additive changes only (no renames/removals of files or catalog cols)"
+  - "categories.json (needs real-catalog testing per category)"
+  - "multi-branch features (family shops only at 023)"
+wishes: ""
+max_tasks: 40
