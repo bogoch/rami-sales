@@ -22,6 +22,9 @@ import 'store_mode_screen.dart';
 import '../voice.dart';
 import '../list_paste.dart';
 
+/// Set by the "סריקה לרשימה" app shortcut; the list screen opens the scanner and clears it.
+final listScanRequested = ValueNotifier<bool>(false);
+
 /// Shared shopping list with catalog search, promo marks and an estimated total.
 class ListScreen extends StatefulWidget {
   final Settings settings;
@@ -96,6 +99,14 @@ class _ListScreenState extends State<ListScreen> {
     sl.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
     _loadCatalog();
+    listScanRequested.addListener(_onScanRequest);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onScanRequest());
+  }
+
+  void _onScanRequest() {
+    if (!listScanRequested.value || !mounted) return;
+    listScanRequested.value = false;
+    _scan();
   }
 
   bool _loadingCatalog = false;
@@ -138,6 +149,7 @@ class _ListScreenState extends State<ListScreen> {
 
   @override
   void dispose() {
+    listScanRequested.removeListener(_onScanRequest);
     sl.removeListener(_changed);
     _ctl.dispose();
     _focus.dispose();
@@ -367,6 +379,7 @@ class _ListScreenState extends State<ListScreen> {
               'share' => _shareText(open),
               'budget' => showBudgetSheet(context),
               'paste' => _pasteList(),
+              'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
             },
             itemBuilder: (_) => [
@@ -377,6 +390,8 @@ class _ListScreenState extends State<ListScreen> {
               ],
               const PopupMenuItem(
                   value: 'paste', child: ListTile(leading: Icon(Icons.content_paste_rounded), title: Text('הדבקת רשימה'))),
+              const PopupMenuItem(
+                  value: 'claude', child: ListTile(leading: Icon(Icons.auto_awesome_outlined), title: Text('תכנון עם Claude'))),
               const PopupMenuItem(value: 'recipes', child: ListTile(leading: Icon(Icons.menu_book_rounded), title: Text('מתכונים'))),
               const PopupMenuItem(
                   value: 'budget', child: ListTile(leading: Icon(Icons.account_balance_wallet_outlined), title: Text('תקציב והוצאות'))),
@@ -673,6 +688,25 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
+  /// Copies a ready prompt for Claude, which reads this store's deals through the yonatan-mcp rami tools.
+  Future<void> _claudePrompt(List<ListItem> open) async {
+    final s = widget.settings;
+    final b = StringBuffer()
+      ..writeln('אני קונה ברמי לוי, סניף ${s.storeName} (קוד סניף ${s.storeId}).')
+      ..writeln('בעזרת הכלים rami_best_deals ו־rami_search, תכנן לי ארוחות ערב לארבעה ימים שמבוססות על המבצעים הכי טובים בסניף עכשיו.')
+      ..writeln('תן רשימת קניות עם מחיר משוער לכל מוצר וסכום כולל, וסמן מה במבצע.')
+      ..writeln('מבצע טוב בעיניי: לפחות ${s.minPct.round()}% הנחה.');
+    if (open.isNotEmpty) {
+      b.writeln('כבר ברשימה שלי: ${open.map((i) => i.name).join(', ')}. אל תוסיף אותם שוב.');
+    }
+    await Clipboard.setData(ClipboardData(text: b.toString().trim()));
+    Haptics.commit();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('הבקשה הועתקה. הדבק אותה בשיחה עם Claude שמחובר לכלים של רמי לוי')));
+    }
+  }
+
   /// Paste a list from WhatsApp or notes: one product per line or comma, with quantities.
   Future<void> _pasteList() async {
     final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
@@ -727,9 +761,11 @@ class _ListScreenState extends State<ListScreen> {
 
   /// One-tap chips for regular products (pinned, then often bought) that aren't on the list now.
   Widget _staplesRow() {
-    final pinned = sl.staples.where((s) => !sl.isOpen(s.name, s.code)).toList();
-    final freq = sl.frequent().where((s) => !sl.isOpen(s.name, s.code)).toList();
-    if (sl.staples.isEmpty && freq.isEmpty) return const SizedBox.shrink();
+    final due = sl.due();
+    final dueKeys = due.map((s) => s.key).toSet();
+    final pinned = sl.staples.where((s) => !sl.isOpen(s.name, s.code) && !dueKeys.contains(s.key)).toList();
+    final freq = sl.frequent().where((s) => !sl.isOpen(s.name, s.code) && !dueKeys.contains(s.key)).toList();
+    if (sl.staples.isEmpty && freq.isEmpty && due.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: 48,
       child: ListView(
@@ -750,6 +786,11 @@ class _ListScreenState extends State<ListScreen> {
               }
             },
           ),
+          // bought regularly and the usual gap has passed: probably running out
+          for (final s in due) ...[
+            const SizedBox(width: 6),
+            _Pill(icon: Icons.history_rounded, label: 'נגמר? ${_short(s.name)}', onTap: () => _add(s.name, code: s.code)),
+          ],
           for (final s in [...pinned, ...freq]) ...[
             const SizedBox(width: 6),
             _Pill(icon: Icons.add_rounded, label: _short(s.name), onTap: () => _add(s.name, code: s.code)),
