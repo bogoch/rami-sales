@@ -24,3 +24,4 @@
 - 23:55 MOONSHOT 'מתחיל מחר' → draft PR #48 (review SHIP + caps + conditional-tag fix; not in main: pipeline change can't be tested against the real portal)
 - 23:46 20 finish trip asks 'כמה שילמתם בקופה?' (optional), budget uses paid, past trips editable → main (review FIX once: comma decimal, undo by timestamp)
 - 23:50 22 store mode scan-to-tick (add+tick if not on list) → main (review SHIP + 3 follow-ups). Camera flow not run on a device.
+- 23:55 24+28 chart honest while deal history fills (note, 'הכי זול מאז 19.12', no wait verdict; no false 'cheaper since added') → main (review FIX once: off-by-one)
