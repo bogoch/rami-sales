@@ -65,11 +65,56 @@ class _PricesScreenState extends State<PricesScreen> {
     super.dispose();
   }
 
+  /// Runs a search as if it was typed (example chips, voice).
+  void _search(String q) {
+    _ctl.value = TextEditingValue(text: q, selection: TextSelection.collapsed(offset: q.length));
+    setState(() => _q = q.trim());
+  }
+
+  static const _examples = ['חלב', 'ביצים', 'קפה'];
+
+  /// Before the first search, when the household has no regular products yet: what the screen does,
+  /// a few searches to start from, and the scanner for a product in hand.
+  Widget _idle(TextTheme tt, ColorScheme cs) => Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.manage_search_rounded, size: 48, color: cs.outline),
+            const SizedBox(height: 12),
+            Text('כל מוצר בסניף, עם המחיר שלו', style: tt.titleMedium, textAlign: TextAlign.center),
+            const SizedBox(height: 6),
+            Text(
+              'מחיר רגיל, מחיר במבצע ומחיר לק״ג או לליטר',
+              textAlign: TextAlign.center,
+              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 20),
+            Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [
+              for (final q in _examples)
+                ActionChip(
+                  avatar: Icon(Icons.search_rounded, size: 18, color: cs.onSurfaceVariant),
+                  label: Text(q),
+                  tooltip: 'חיפוש $q',
+                  onPressed: () {
+                    Haptics.select();
+                    _search(q);
+                  },
+                ),
+            ]),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+              label: const Text('או סריקת ברקוד'),
+              onPressed: _scan,
+            ),
+          ]),
+        ),
+      );
+
   Future<void> _voice() async {
     final t = await listenOnce(context);
     if (t == null || !mounted) return;
-    _ctl.text = t;
-    setState(() => _q = t);
+    _search(t);
   }
 
   Future<void> _load() async {
@@ -132,7 +177,7 @@ class _PricesScreenState extends State<PricesScreen> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(children: [
             FilterChip(
               label: const Text('רק במבצע'),
@@ -155,7 +200,7 @@ class _PricesScreenState extends State<PricesScreen> {
             ],
             const Spacer(),
             if (cat != null && newList.isEmpty)
-              Text('${cat.products.length} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              Text('${grouped(cat.products.length)} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ]),
         ),
         Expanded(
@@ -186,16 +231,7 @@ class _PricesScreenState extends State<PricesScreen> {
                             for (final p in _ourProducts(cat)) _row(p),
                           ],
                         )
-                      : Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Text(
-                              'חפש כל מוצר בסניף וראה את המחיר הרגיל, המחיר במבצע ומחיר לק״ג או לליטר.',
-                              textAlign: TextAlign.center,
-                              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-                            ),
-                          ),
-                        )
+                      : _idle(tt, cs)
                   : hits.isEmpty
                       ? Center(
                           child: Padding(

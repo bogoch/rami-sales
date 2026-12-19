@@ -51,6 +51,8 @@ void main() {
     expect(lineCost((price: 6.67, deal: d, item: d.items.first), 3).cost, 20);
     expect(money(12345.6), '12,345.60');
     expect(money(999), '999');
+    expect(grouped(13091), '13,091');
+    expect(grouped(950), '950');
   });
 
   test('one of each flavour of a "2 for" deal gets the deal together', () {

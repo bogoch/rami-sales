@@ -8,6 +8,9 @@ String money(double v) {
   return s.replaceAllMapped(RegExp(r'^(-?\d+)'), (m) => m[1]!.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ','));
 }
 
+/// A whole count with thousands separators, "13,091 מוצרים".
+String grouped(int n) => money(n.toDouble());
+
 /// A shekel amount, "₪12.90". One place for the format, so it can change without touching every screen
 /// (bidi marks around it hid the amount in some fonts, so it is plain for now).
 String nis(double v) => '₪${money(v)}';
