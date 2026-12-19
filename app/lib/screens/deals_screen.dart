@@ -314,7 +314,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
     final deals = RefreshIndicator(
         onRefresh: () => _load(manual: true),
-        edgeOffset: 120,
+        edgeOffset: MediaQuery.paddingOf(context).top + 96,
         child: CustomScrollView(
           controller: _dealsScroll,
           physics: kScrollPhysics,
