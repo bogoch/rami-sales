@@ -145,6 +145,7 @@ def test_main_keeps_other_stores():
     try:
         with tempfile.TemporaryDirectory() as d:
             sys.argv = ["build", "--out", f"{d}/site", "--history", f"{d}/h", "--carry-from", "https://x/live/"]
+            files.append(portal.RemoteFile("q", "promofull", "12", "20261013000000", 1))
             assert build.main() == 0
             st = json.loads(Path(f"{d}/site/stores.json").read_text())
             rows = {r["id"]: r for r in st["stores"]}
@@ -174,6 +175,27 @@ def test_file_names():
     assert portal.FILE_RE.match("Stores7290058140886-000-20261219-050000.xml")
     assert portal.FILE_RE.match("Price7290058140886-001-023-202612190600")
     assert not portal.FILE_RE.match(ok + ".locked")
+
+def test_no_promo_file_fails():
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            build.process_store("23", F("p"), None, FakeDL(), Categorizer(), Path(d) / "s", Path(d) / "h", "20261013", "x")
+        except RuntimeError as e:
+            assert "PromoFull" in str(e)
+        else:
+            raise AssertionError("expected failure")
+        assert not (Path(d) / "s" / "deals").exists() and not (Path(d) / "h").exists()
+
+def test_carry_from_local_folder():
+    with tempfile.TemporaryDirectory() as d:
+        prev = Path(d) / "prev"
+        (prev / "deals").mkdir(parents=True)
+        (prev / "stores.json").write_text(json.dumps({"generated": "G", "stores": [{"id": "23", "hasData": True, "deals": 9}]}))
+        for k in build.CARRIED_FILES:
+            (prev / k).mkdir(exist_ok=True)
+            (prev / k / "23.json").write_text('{"store":"23"}')
+        carried = build.carry_over(str(prev), Path(d) / "out", set())
+        assert carried["23"]["deals"] == 9 and (Path(d) / "out/deals/23.json").exists()
 
 def test_config():
     cfg = build.load_config()

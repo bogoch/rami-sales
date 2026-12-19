@@ -12,7 +12,12 @@ on:
         description: "comma separated store ids or all (empty = config.json)"
         required: false
         default: ""
+      restore_run:
+        description: "run id of an earlier good run: stores that can't be built now take their files from it first"
+        required: false
+        default: ""
 permissions:
+  actions: read
   contents: write
   pages: write
   id-token: write
@@ -38,6 +43,17 @@ jobs:
             "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" hist \
             || mkdir -p hist
           rm -rf hist/.git
+      - name: Download the site of an earlier run
+        if: ${{ inputs.restore_run }}
+        uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+          run-id: ${{ inputs.restore_run }}
+          github-token: ${{ github.token }}
+          path: prev-artifact
+      - name: Unpack the earlier site
+        if: ${{ inputs.restore_run }}
+        run: mkdir -p prev && tar -xf prev-artifact/artifact.tar -C prev && ls prev
       - name: Choose stores
         id: scope
         env:
@@ -48,7 +64,7 @@ jobs:
           elif [ "$SCHEDULE" = "23 1 * * *" ]; then echo "args=--stores all --threads 4" >> "$GITHUB_OUTPUT"
           else echo "args=" >> "$GITHUB_OUTPUT"; fi
       - name: Build
-        run: python pipeline/build.py --out site --history hist --carry-from https://bogoch.github.io/rami-sales ${{ steps.scope.outputs.args }}
+        run: python pipeline/build.py --out site --history hist ${{ inputs.restore_run && '--carry-from prev' || '' }} --carry-from https://bogoch.github.io/rami-sales ${{ steps.scope.outputs.args }}
       - name: Save history (single-commit branch)
         if: ${{ !inputs.stores }}  # ad-hoc runs do not overwrite history
         run: |
