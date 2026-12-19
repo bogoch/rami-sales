@@ -634,9 +634,9 @@ class _HeroCard extends StatelessWidget {
     final cat = CategoryStyles.primaryCat(deal);
     final base = CategoryStyles.colorOfCat(cat);
     final it = deal.best;
+    // One solid tone per category, darkened so white text keeps its contrast. No hue gradient, no colored glow.
     final hsl = HSLColor.fromColor(base);
-    final c1 = hsl.withLightness((hsl.lightness - 0.08).clamp(0.0, 1.0)).toColor();
-    final c2 = hsl.withHue((hsl.hue + 28) % 360).withLightness((hsl.lightness + 0.04).clamp(0.0, 1.0)).toColor();
+    final bg = hsl.withLightness((hsl.lightness - 0.1).clamp(0.0, 1.0)).toColor();
     const white = Colors.white;
     return Pressable(
       onTap: () => showDealSheet(context, deal, storeName),
@@ -644,8 +644,7 @@ class _HeroCard extends StatelessWidget {
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(24),
-          gradient: LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: [c1, c2]),
-          boxShadow: [BoxShadow(color: base.withValues(alpha: 0.28), blurRadius: 18, offset: const Offset(0, 8))],
+          color: bg,
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

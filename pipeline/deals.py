@@ -46,6 +46,8 @@ def per_unit(price: float, basis: tuple[str, float] | None) -> float | None:
 
 # ---------------------------------------------------------------- tags
 MIN_BASKET_RE = re.compile(r"מעל\s*(\d+)")
+# Rami Levy insurance perks; descriptions are cut at ~40 chars, so "הטבת ביטוח" can end as "הטבת ביט" or "הטבת ב".
+INSURANCE_RE = re.compile(r"ביטוח|הטבת\s*בי|הטבת\s*ב?$")
 LIMIT_RE = re.compile(r"מוגבל\s*ל\s*-?\s*(\d+)|(?:^|\s)מו\s*(\d+)(?!\d)")
 
 
@@ -63,7 +65,7 @@ def promo_tags(p: Promotion) -> dict:
         tags.append("credit")
     if "מתנה" in d:
         tags.append("gift")
-    if "ביטוח" in d:
+    if INSURANCE_RE.search(d):
         tags.append("insurance")
     gmin = max((i.group_min_purchase for i in p.items), default=0.0)
     m = MIN_BASKET_RE.search(d)

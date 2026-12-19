@@ -128,7 +128,9 @@ String prettyDesc(String s) {
   t = t.replaceAllMapped(RegExp(r'(?<=\s)ב-?(\d+(?:\.\d+)?)'), (m) => 'ב־${m[1]}');
   t = t.replaceAllMapped(RegExp(r'(?<=\s)מו(\d+)(?=\s)'), (m) => '(מוגבל ל־${m[1]})');
   // "ב־1שח-הטבת ביטוח רמילוי" → "ב־₪1 · הטבת ביטוח רמי לוי"
-  t = t.replaceAllMapped(RegExp(r'(\d+(?:\.\d+)?)\s*ש"?ח(?=[\s\-]|$)'), (m) => '₪${m[1]}');
+  t = t.replaceAllMapped(RegExp(r'(?<=[\sב־])(\d+(?:\.\d+)?)(?:\s*ש\s?"?ח|ש)(?=[\s\-])'), (m) => '₪${m[1]}');
+  // descriptions are cut at ~40 chars: "הטבת ביט" / "הטבת ביטוח רמיל" → "הטבת ביטוח"
+  t = t.replaceAll(RegExp(r'\s*-\s*הטבת\s*ב(?:י|יט|יטו|יטוח)?(?:\s+רמי?ל?ו?י?)?\s*$'), ' · הטבת ביטוח ');
   t = t.replaceAll(RegExp(r'\s*-\s*(?=הטב)'), ' · ');
   t = t.replaceAll('רמילוי', 'רמי לוי');
   const words = {
