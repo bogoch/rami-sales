@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../background.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../home_widget.dart';
 import '../logic.dart';
 import '../models.dart';
 import '../product_image.dart';
@@ -127,6 +128,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       _load();
     } else {
       setState(() {});
+      if (_file != null) updateHomeWidget(_file!, s); // thresholds or hidden types changed
     }
   }
 
@@ -153,6 +155,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _cats = cats;
         _loading = false;
       });
+      updateHomeWidget(r.data, s);
       _onOpenWatch();
     } catch (e) {
       if (!mounted) return;

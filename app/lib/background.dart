@@ -8,6 +8,8 @@ import 'package:workmanager/workmanager.dart';
 
 import 'data.dart';
 import 'history.dart';
+import 'home_widget.dart';
+import 'settings.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'watch.dart';
@@ -56,10 +58,21 @@ void callbackDispatcher() {
     WidgetsFlutterBinding.ensureInitialized();
     try {
       await initNotifications();
+      await refreshWidget();
       await runWatchCheck();
     } catch (_) {}
     return true;
   });
+}
+
+/// Keeps the home-screen widget current every two hours, even when the app isn't opened.
+Future<void> refreshWidget() async {
+  try {
+    final s = Settings();
+    await s.load();
+    final file = (await Api().deals(s.storeId)).data;
+    await updateHomeWidget(file, s);
+  } catch (_) {}
 }
 
 bool _quietHours(DateTime t) => t.hour >= 22 || t.hour < 8;
