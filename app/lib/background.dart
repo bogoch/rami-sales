@@ -27,18 +27,32 @@ const _channel = AndroidNotificationDetails(
   color: Color(0xFFD21F2C),
 );
 
-/// Set when the user taps one of our notifications; the deals screen opens "מעקב" in response.
-final ValueNotifier<bool> openWatchRequested = ValueNotifier(false);
+/// What a notification is about, sent as its payload so a tap opens the matching tab.
+const payloadWatch = 'watch', payloadList = 'list', payloadDeals = 'deals';
+
+/// Bottom-bar tab for a tapped notification's payload: 0 deals, 2 list, 3 watch.
+/// Notifications shown before payloads existed carry none; they were all about watched items.
+int tabForPayload(String? payload) => switch (payload) {
+      payloadList => 2,
+      payloadDeals => 0,
+      _ => 3,
+    };
+
+/// Set to a tab index when the user taps one of our notifications; the deals screen opens that tab.
+final ValueNotifier<int?> notificationTabRequested = ValueNotifier(null);
 
 Future<void> initNotifications({bool foreground = false}) async {
   await _notifs.initialize(
     settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_notify')),
-    onDidReceiveNotificationResponse: foreground ? (_) => openWatchRequested.value = true : null,
+    onDidReceiveNotificationResponse:
+        foreground ? (r) => notificationTabRequested.value = tabForPayload(r.payload) : null,
   );
   if (foreground) {
     // The tap callback doesn't fire when the tap is what launched the app.
     final launch = await _notifs.getNotificationAppLaunchDetails();
-    if (launch?.didNotificationLaunchApp ?? false) openWatchRequested.value = true;
+    if (launch?.didNotificationLaunchApp ?? false) {
+      notificationTabRequested.value = tabForPayload(launch!.notificationResponse?.payload);
+    }
   }
 }
 
@@ -121,6 +135,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
       id: 1,
       title: title,
       body: body,
+      payload: payloadWatch,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           _channel.channelId,
@@ -145,6 +160,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
       id: 2,
       title: endingSoon.length == 1 ? 'מבצע שאתה עוקב אחריו נגמר מחר' : '${endingSoon.length} מבצעים שאתה עוקב אחריהם נגמרים מחר',
       body: endingSoon.take(4).map((d) => d.desc).join('\n'),
+      payload: payloadWatch,
       notificationDetails: const NotificationDetails(android: _channel),
     );
     for (final d in endingSoon) {
@@ -240,6 +256,8 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
     id: 5,
     title: text.title,
     body: text.body,
+    // led by list items → the list; otherwise it's about deals they buy or new ones → the deals
+    payload: onDeal.isNotEmpty ? payloadList : payloadDeals,
     notificationDetails: NotificationDetails(
       android: AndroidNotificationDetails(
         _channel.channelId,
@@ -278,6 +296,7 @@ Future<void> _listEndingSoon(SharedPreferences prefs, DealsFile file, Set<String
     id: 4,
     title: names.length == 1 ? 'המבצע על ${names.first} נגמר מחר' : '${names.length} מבצעים על דברים מהרשימה נגמרים מחר',
     body: names.length == 1 ? 'הוא ברשימת הקניות שלך. כדאי לקנות היום או מחר.' : names.take(5).join('\n'),
+    payload: payloadList,
     notificationDetails: const NotificationDetails(android: _channel),
   );
 }
@@ -317,6 +336,7 @@ Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, 
   final body = drops.take(4).map((d) => '${d.name}: מ־${nis(d.from)} ל־${nis(d.to)}').join('\n');
   await _notifs.show(
     id: 3,
+    payload: payloadWatch,
     title: drops.length == 1 ? 'ירד המחיר של ${drops.first.name}' : 'ירד המחיר של ${drops.length} מוצרים שאתה עוקב אחריהם',
     body: body,
     notificationDetails: NotificationDetails(

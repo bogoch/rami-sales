@@ -80,7 +80,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _load();
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
-    openWatchRequested.addListener(_onOpenWatch); // a cold-start tap is handled when the first load finishes
+    notificationTabRequested.addListener(_onNotificationTap); // a cold-start tap is handled when the first load finishes
     _shortcuts();
   }
 
@@ -108,16 +108,13 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     ]).catchError((_) {});
   }
 
-  /// A tapped notification opens "מעקב" (once the deals are in, so it can show what's on sale).
-  void _onOpenWatch() {
-    if (!openWatchRequested.value || !mounted || (_file == null && _loading)) return;
-    openWatchRequested.value = false;
-    _openWatch();
-  }
-
-  void _openWatch() {
+  /// A tapped notification opens its tab (once the deals are in, so it can show what's on sale).
+  void _onNotificationTap() {
+    final tab = notificationTabRequested.value;
+    if (tab == null || !mounted || (_file == null && _loading)) return;
+    notificationTabRequested.value = null;
     Navigator.of(context).popUntil((r) => r.isFirst); // settings, a sheet or the scanner may be on top
-    _goTab(3);
+    _goTab(tab);
   }
 
   void _goTab(int i) {
@@ -162,7 +159,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   void dispose() {
     _searchCtl.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    openWatchRequested.removeListener(_onOpenWatch);
+    notificationTabRequested.removeListener(_onNotificationTap);
     _heroCtl.dispose();
     _dealsScroll.dispose();
     s.removeListener(_onSettings);
@@ -214,7 +211,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       // hidden ids are one set for all stores: only prune when there is one store to compare with
       if (!r.fromCache && r.data.store == s.storeId && s.myStores.length <= 1) s.pruneHiddenDeals(r.data.deals.map((d) => d.id));
       updateHomeWidget(r.data, s);
-      _onOpenWatch();
+      _onNotificationTap();
     } catch (e) {
       if (!mounted || store != s.storeId) return;
       if (_file != null) _refreshFailed(); // the error text only shows when there's nothing on screen
@@ -222,7 +219,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _error = 'לא הצלחתי לטעון את המבצעים.\nבדוק את החיבור לאינטרנט.';
         _loading = false;
       });
-      _onOpenWatch();
+      _onNotificationTap();
     }
   }
 
