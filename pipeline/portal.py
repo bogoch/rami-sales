@@ -98,17 +98,40 @@ def latest_by_store(files: list[RemoteFile], kind: str) -> dict[str, RemoteFile]
     return best
 
 
-def decompress(data: bytes) -> bytes:
-    if data[:2] == b"\x1f\x8b":
-        return gzip.decompress(data)
-    if data[:2] == b"PK":
-        with zipfile.ZipFile(io.BytesIO(data)) as z:
-            return z.read(z.namelist()[0])
-    return data
+# Real files are far smaller (a store's PriceFull XML is tens of MB); the cap only stops a gzip/zip bomb from
+# eating the runner's memory.
+MAX_DECOMPRESSED = 512 * 1024 * 1024
+_CHUNK = 1024 * 1024
 
 
 class NotXML(ValueError):
     pass
+
+
+class TooLarge(NotXML):
+    """Decompressed content over the cap. A NotXML, so the downloader does not fetch it again."""
+
+
+def _read_capped(f, limit: int) -> bytes:
+    out = bytearray()
+    while True:
+        chunk = f.read(_CHUNK)
+        if not chunk:
+            return bytes(out)
+        out += chunk
+        if len(out) > limit:
+            raise TooLarge(f"decompressed size over {limit} bytes")
+
+
+def decompress(data: bytes, limit: int | None = None) -> bytes:
+    limit = MAX_DECOMPRESSED if limit is None else limit
+    if data[:2] == b"\x1f\x8b":
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as g:
+            return _read_capped(g, limit)
+    if data[:2] == b"PK":
+        with zipfile.ZipFile(io.BytesIO(data)) as z, z.open(z.namelist()[0]) as f:
+            return _read_capped(f, limit)
+    return data
 
 
 def looks_like_xml(data: bytes) -> bool:

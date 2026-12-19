@@ -329,3 +329,38 @@ def test_gift_promo_is_complex_not_n_for_price():
     it = ar["items"][0]
     assert it["complex"] is True and it["pct"] == 0.0 and it["promo"] == 21.9 and it["promoPU"] is None, it
     assert deals["H"]["pct"] == 54.1 and "complex" not in deals["H"]["tags"], deals["H"]  # plain N-for-price unchanged
+
+
+def test_decompress_caps_size():
+    import gzip as gz, io, zipfile
+    import pytest
+    import portal
+    xml = b"<Root>" + b" " * 5000 + b"</Root>"
+    assert portal.decompress(gz.compress(xml), limit=10_000) == xml
+    bomb = gz.compress(b"\0" * 3_000_000)  # ~3 KB that inflates to 3 MB
+    assert len(bomb) < 10_000
+    with pytest.raises(portal.TooLarge):
+        portal.decompress(bomb, limit=1_000_000)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("x.xml", b"\0" * 3_000_000)
+    with pytest.raises(portal.TooLarge):
+        portal.decompress(buf.getvalue(), limit=1_000_000)
+    assert portal.decompress(buf.getvalue(), limit=4_000_000)[:1] == b"\0"
+
+    # the downloader gives up at once (no re-download) with an error the per-store handling catches
+    class FakeFTP:
+        calls = 0
+        def retrbinary(self, cmd, cb):
+            FakeFTP.calls += 1
+            cb(bomb)
+    old = portal.MAX_DECOMPRESSED
+    portal.MAX_DECOMPRESSED = 1_000_000
+    try:
+        dl = portal.Downloader()
+        dl._local.ftp = FakeFTP()
+        with pytest.raises(RuntimeError, match="TooLarge"):
+            dl.get("PriceFull7290058140886-001-023-20261013-001009.gz")
+        assert FakeFTP.calls == 1
+    finally:
+        portal.MAX_DECOMPRESSED = old
