@@ -45,7 +45,7 @@ jobs:
           SCHEDULE: ${{ github.event.schedule }}
         run: |
           if [ -n "$INPUT_STORES" ]; then echo "args=--stores $INPUT_STORES" >> "$GITHUB_OUTPUT"
-          elif [ "$SCHEDULE" = "23 1 * * *" ]; then echo "args=--stores all --threads 6" >> "$GITHUB_OUTPUT"
+          elif [ "$SCHEDULE" = "23 1 * * *" ]; then echo "args=--stores all --threads 4" >> "$GITHUB_OUTPUT"
           else echo "args=" >> "$GITHUB_OUTPUT"; fi
       - name: Build
         run: python pipeline/build.py --out site --history hist --carry-from https://bogoch.github.io/rami-sales ${{ steps.scope.outputs.args }}
@@ -60,11 +60,16 @@ jobs:
           git commit -qm "history $(date -u +%F)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" history
       - name: Save geocode cache
+        continue-on-error: true  # never block publishing over a cache commit
         run: |
           git config user.name "rami-sales-bot"
           git config user.email "rami-sales-bot@users.noreply.github.com"
           git add pipeline/data/store_coords.json
-          git diff --cached --quiet || (git commit -m "update store coordinates cache" && git push)
+          if ! git diff --cached --quiet; then
+            git commit -m "update store coordinates cache"
+            git pull --rebase -q origin main  # main may have moved during a long run
+            git push
+          fi
       - name: Publish stats to debug branch (manual runs)
         if: ${{ inputs.stores }}
         run: |
