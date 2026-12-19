@@ -99,7 +99,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
   // forget entries for deals that no longer exist
   final ids = file.deals.map((d) => d.id).toSet();
   notified.removeWhere((k, _) => !ids.contains(k));
-  ending.removeWhere((k, _) => !ids.contains(k));
+  ending.removeWhere((k, _) => !ids.contains(k.startsWith('list:') ? k.substring(5) : k));
 
   final fresh = matches.where((d) => !notified.containsKey(d.id)).toList();
   final digestDue = prefs.getString('lastDigest') != today;

@@ -260,7 +260,7 @@ class _RecipesSheet extends StatelessWidget {
                     trailing: FilledButton(
                       onPressed: () {
                         Haptics.commit();
-                        sl.addItems([for (final i in r.items) (name: i.name, code: i.code)]);
+                        sl.addItems([for (final i in r.items) (name: i.name, code: i.code, qty: i.qty)]);
                         Navigator.of(context).pop();
                         ScaffoldMessenger.of(context)
                             .showSnackBar(SnackBar(content: Text('המצרכים של "${r.name}" נוספו לרשימה')));

@@ -46,8 +46,9 @@ void main() {
       ],
     }).of('1')!;
     expect(w.dealRuns.map((r) => (r.from, r.to, r.price)), [(2, 3, 7.0), (10, 11, 7.5)]);
-    expect(w.waitHint(onDealNow: false), contains('לפני 8 ימים'));
-    expect(w.waitHint(onDealNow: false), contains('כל 8 ימים'));
+    expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 20)), contains('לפני 8 ימים'));
+    expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 20)), contains('כל 8 ימים'));
+    expect(w.waitHint(onDealNow: false, today: DateTime(2026, 12, 13)), contains('אתמול'));
     expect(w.waitHint(onDealNow: true), isNull);
   });
 }

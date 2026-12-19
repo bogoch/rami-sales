@@ -25,15 +25,16 @@ class Recipe {
       (j['items'] as List).map((e) => Ingredient.fromJson(e as Map<String, dynamic>)).toList());
 }
 
-/// "2 ביצים" / "ביצים 2" / "ביצים" → (ביצים, 2). One ingredient per line.
+/// "2 ביצים" / "ביצים x2" / "ביצים" → (ביצים, 2). One ingredient per line (names may contain commas).
+/// A number at the end only counts as a quantity with "x"/"×", because product names end in numbers ("שמנת 15").
 List<Ingredient> parseIngredients(String text) {
   final out = <Ingredient>[];
-  for (var line in text.split(RegExp(r'[\n,]'))) {
+  for (var line in text.split('\n')) {
     line = line.replaceAll(RegExp(r'^[\s•\-*]+'), '').trim();
     if (line.isEmpty) continue;
     var qty = 1;
     final lead = RegExp(r'^(\d{1,2})\s*(?:x|×)?\s+(.+)$').firstMatch(line);
-    final trail = RegExp(r'^(.+?)\s+(?:x|×)?\s*(\d{1,2})$').firstMatch(line);
+    final trail = RegExp(r'^(.+?)\s*(?:x|×)\s*(\d{1,2})$').firstMatch(line);
     if (lead != null) {
       qty = int.parse(lead[1]!);
       line = lead[2]!;

@@ -193,6 +193,10 @@ class _ListScreenState extends State<ListScreen> {
 
   /// "סיימתי": saves what is in the cart as a trip (for the monthly budget) and clears it, with undo.
   Future<void> _finishTrip(List<ListItem> done) async {
+    if (_catalog == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('המחירים עוד נטענים, נסה שוב בעוד רגע')));
+      return;
+    }
     Haptics.commit();
     var total = 0.0, saved = 0.0;
     for (final i in done) {
@@ -213,7 +217,7 @@ class _ListScreenState extends State<ListScreen> {
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(trip == null
-            ? 'העגלה נוקתה'
+            ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
             : 'נשמרה קנייה של ₪${money(total)}${left == null ? '' : left >= 0 ? ' · נשארו ₪${money(left)} החודש' : ' · חריגה של ₪${money(-left)}'}'),
         action: SnackBarAction(
           label: 'בטל',
@@ -644,7 +648,7 @@ class _ListScreenState extends State<ListScreen> {
             onTap: () {
               if (pinned.length > 1) {
                 Haptics.commit();
-                sl.addItems([for (final s in pinned) (name: s.name, code: s.code)]);
+                sl.addItems([for (final s in pinned) (name: s.name, code: s.code, qty: 1)]);
               } else {
                 _staplesSheet();
               }

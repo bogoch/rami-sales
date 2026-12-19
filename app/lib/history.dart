@@ -120,16 +120,17 @@ class ProductHistory {
   }
 
   /// "Worth waiting?": when the product isn't on deal today but was recently, a short hint; null otherwise.
-  String? waitHint({required bool onDealNow}) {
+  String? waitHint({required bool onDealNow, DateTime? today}) {
     if (onDealNow || days.isEmpty) return null;
     final runs = dealRuns;
     if (runs.isEmpty) return null;
     final last = runs.last;
-    final ago = days.length - 1 - last.to;
+    final t = today ?? DateTime.now();
+    final ago = DateTime(t.year, t.month, t.day).difference(days[last.to]).inDays;
     if (ago <= 0) return null;
     final when = ago == 1 ? 'אתמול' : 'לפני $ago ימים';
     if (runs.length >= 2) {
-      final gaps = [for (var k = 1; k < runs.length; k++) runs[k].from - runs[k - 1].from];
+      final gaps = [for (var k = 1; k < runs.length; k++) days[runs[k].from].difference(days[runs[k - 1].from]).inDays];
       final every = (gaps.reduce((a, b) => a + b) / gaps.length).round();
       return 'היה במבצע $when ב־₪${_m(last.price)}, ובערך כל $every ימים. אם זה לא דחוף, כדאי לחכות.';
     }

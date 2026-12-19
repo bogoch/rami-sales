@@ -300,7 +300,7 @@ class _ProductSheetState extends State<ProductSheet> {
       const SizedBox(height: 8),
       PriceChart(history: h),
       const SizedBox(height: 6),
-      if (h.waitHint(onDealNow: now < p.price - 0.005) case final hint?)
+      if (h.waitHint(onDealNow: now < p.price - 0.005, today: DateTime.now()) case final hint?)
         Padding(
           padding: const EdgeInsets.only(top: 4, bottom: 4),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
