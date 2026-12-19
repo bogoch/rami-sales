@@ -89,7 +89,37 @@ class RamiSalesApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) => _PhoneColumn(child: child!),
       home: DealsScreen(settings: settings, api: api, updater: updater),
     );
+  }
+}
+
+/// On a wide window (web, tablet, desktop) the app is a phone layout, so keep it a centered
+/// column instead of stretching it. The navigator sits inside, so the bottom nav, sheets,
+/// dialogs and snackbars stay in the column too. At phone widths the child is returned as is.
+class _PhoneColumn extends StatelessWidget {
+  static const maxWidth = 640.0;
+  final Widget child;
+  const _PhoneColumn({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, box) {
+      if (box.maxWidth <= maxWidth) return child;
+      final mq = MediaQuery.of(context);
+      return ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: Center(
+          child: SizedBox(
+            width: maxWidth,
+            child: MediaQuery(
+              data: mq.copyWith(size: Size(maxWidth, mq.size.height)),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    });
   }
 }
