@@ -11,3 +11,4 @@
 - 23:14 04 gift promos + decompress cap + carry_over ids → main 76c920e (review: FIX once, then SHIP)
 - 23:20 01 one true price → main c5d4203 (review: FIX once, then SHIP)
 - 23:35 02 backup safety + household code validation → main (review SHIP)
+- 23:45 05 expired deals never set prices → main (review SHIP). Follow-up idea: 'promo only' filter uses stale promoId
