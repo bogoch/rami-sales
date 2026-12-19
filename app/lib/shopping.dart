@@ -17,11 +17,29 @@ class ListItem {
   bool done;
   String by;
   int ts;
+  String note; // "3% בלבד", "תנובה": what the person shopping should know
 
-  ListItem({required this.id, required this.name, this.code, this.qty = 1, this.done = false, this.by = '', int? ts})
+  ListItem(
+      {required this.id,
+      required this.name,
+      this.code,
+      this.qty = 1,
+      this.done = false,
+      this.by = '',
+      int? ts,
+      this.note = ''})
       : ts = ts ?? DateTime.now().millisecondsSinceEpoch;
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'code': code, 'qty': qty, 'done': done, 'by': by, 'ts': ts};
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'code': code,
+        'qty': qty,
+        'done': done,
+        'by': by,
+        'ts': ts,
+        if (note.isNotEmpty) 'note': note,
+      };
 
   factory ListItem.fromJson(Map<String, dynamic> j) => ListItem(
         id: j['id'] as String,
@@ -31,6 +49,7 @@ class ListItem {
         done: j['done'] == true,
         by: (j['by'] ?? '') as String,
         ts: (j['ts'] as num?)?.toInt(),
+        note: (j['note'] ?? '') as String,
       );
 }
 
@@ -145,6 +164,12 @@ class ShoppingList extends ChangeNotifier {
         }
       });
   }
+
+  Future<void> setNote(String id, String note) => _apply((list) {
+        for (final x in list.where((x) => x.id == id)) {
+          x.note = note.trim();
+        }
+      });
 
   Future<void> remove(String id) => _apply((list) => list.removeWhere((x) => x.id == id));
 

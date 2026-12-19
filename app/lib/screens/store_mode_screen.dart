@@ -127,6 +127,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                 if (price != null)
                   Text(price,
                       style: TextStyle(fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                if (i.note.isNotEmpty)
+                  Text(i.note, style: TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: cs.onSurface)),
               ]),
             ),
             if (i.qty > 1)

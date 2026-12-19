@@ -20,6 +20,7 @@ import 'prices_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
 import '../voice.dart';
+import '../list_paste.dart';
 
 /// Shared shopping list with catalog search, promo marks and an estimated total.
 class ListScreen extends StatefulWidget {
@@ -172,7 +173,8 @@ class _ListScreenState extends State<ListScreen> {
           api: widget.api,
           dealsById: _dealsById,
           catalog: _catalog,
-          onReplace: (q) => sl.replaceItem(i.id, q.name, q.code));
+          onReplace: (q) => sl.replaceItem(i.id, q.name, q.code),
+          footer: _NoteTile(item: i));
       return;
     }
     Haptics.select();
@@ -260,7 +262,7 @@ class _ListScreenState extends State<ListScreen> {
       }
       final p = _priceOf(i);
       if (p != null) total += p.price * i.qty;
-      b.write('• ${i.name}${i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}\n');
+      b.write('• ${i.name}${i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
     }
     if (total > 0) b.write('\nהערכה: ₪${money(total)}');
     launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(b.toString().trim())}'),
@@ -320,6 +322,12 @@ class _ListScreenState extends State<ListScreen> {
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
     final suggestions = _q.length >= 2 ? (_catalog?.search(_q) ?? const <Product>[]) : const <Product>[];
 
+    var inCart = 0.0;
+    for (final i in done) {
+      final p = _priceOf(i);
+      if (p != null) inCart += p.price * i.qty;
+    }
+    final coupons = _couponItems(open);
     var total = 0.0, saved = 0.0;
     var unpriced = 0;
     for (final i in open) {
@@ -353,6 +361,7 @@ class _ListScreenState extends State<ListScreen> {
               'store' => _storeMode(),
               'share' => _shareText(open),
               'budget' => showBudgetSheet(context),
+              'paste' => _pasteList(),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
             },
             itemBuilder: (_) => [
@@ -361,6 +370,8 @@ class _ListScreenState extends State<ListScreen> {
                     value: 'store', child: ListTile(leading: Icon(Icons.shopping_cart_checkout_rounded), title: Text('אני בסופר'))),
                 PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.send_rounded), title: Text('שלח בוואטסאפ'))),
               ],
+              const PopupMenuItem(
+                  value: 'paste', child: ListTile(leading: Icon(Icons.content_paste_rounded), title: Text('הדבקת רשימה'))),
               const PopupMenuItem(value: 'recipes', child: ListTile(leading: Icon(Icons.menu_book_rounded), title: Text('מתכונים'))),
               const PopupMenuItem(
                   value: 'budget', child: ListTile(leading: Icon(Icons.account_balance_wallet_outlined), title: Text('תקציב והוצאות'))),
@@ -424,6 +435,7 @@ class _ListScreenState extends State<ListScreen> {
                       physics: kScrollPhysics,
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                       children: [
+                        if (coupons.isNotEmpty) _couponBanner(coupons),
                         if (onDeal > 0) _dealBanner(onDeal),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
@@ -433,13 +445,15 @@ class _ListScreenState extends State<ListScreen> {
                         if (done.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
-                            child: Text('בעגלה · ${done.length}', style: tt.titleSmall),
+                            child: Text(
+                                ['בעגלה · ${done.length}', if (inCart > 0) '₪${money(inCart)} עד עכשיו'].join(' · '),
+                                style: tt.titleSmall),
                           ),
                         for (final i in done) _row(i),
                       ],
                     ),
         ),
-        if (open.isNotEmpty) _totalBar(total, saved, unpriced, open.length),
+        if (open.isNotEmpty) _totalBar(total, saved, unpriced, open.length, inCart),
       ]),
     );
   }
@@ -570,6 +584,11 @@ class _ListScreenState extends State<ListScreen> {
                         style: tt.bodySmall?.copyWith(
                             color: ep?.item != null || textDeals.isNotEmpty ? cs.primary : cs.onSurfaceVariant),
                       ),
+                    if (i.note.isNotEmpty)
+                      Text(i.note,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodySmall?.copyWith(color: cs.onSurface, fontStyle: FontStyle.italic)),
                     if (alt != null && !i.done)
                       GestureDetector(
                         onTap: () => _openItem(i),
@@ -592,6 +611,78 @@ class _ListScreenState extends State<ListScreen> {
         ),
       ),
     );
+  }
+
+  /// Open items whose deal is a coupon: it only counts if clipped (Rami Levy app / club) before checkout.
+  List<({ListItem item, Deal deal})> _couponItems(List<ListItem> open) {
+    if (_catalog == null) return const [];
+    final out = <({ListItem item, Deal deal})>[];
+    for (final i in open) {
+      final p = i.code == null ? null : _catalog!.byCode[i.code];
+      final d = p?.promoId == null ? null : _dealsById[p!.promoId];
+      if (d != null && d.tags.contains('coupon') && !isExpired(d)) out.add((item: i, deal: d));
+    }
+    return out;
+  }
+
+  Widget _couponBanner(List<({ListItem item, Deal deal})> list) {
+    final cs = Theme.of(context).colorScheme;
+    final save = list.fold<double>(0, (a, e) => a + e.deal.save * e.item.qty);
+    return Pressable(
+      onTap: () => showModalBottomSheet(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => SafeArea(
+          child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: Text('לגזור לפני הקופה, באפליקציה של רמי לוי או בכרטיס המועדון'),
+            ),
+            for (final e in list)
+              ListTile(
+                title: Text(e.item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(e.deal.desc, maxLines: 2, overflow: TextOverflow.ellipsis),
+                onTap: () => showDealSheet(context, e.deal, widget.settings.storeName),
+              ),
+          ]),
+        ),
+      ),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(14)),
+        child: Row(children: [
+          Icon(Icons.content_cut_rounded, size: 18, color: cs.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              list.length == 1
+                  ? 'יש קופון ל${list.first.item.name}${save >= 1 ? ' (₪${money(save)})' : ''}. לגזור לפני הקנייה'
+                  : '${list.length} קופונים לגזור לפני הקנייה${save >= 1 ? ' · ₪${money(save)}' : ''}',
+              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
+            ),
+          ),
+          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
+        ]),
+      ),
+    );
+  }
+
+  /// Paste a list from WhatsApp or notes: one product per line or comma, with quantities.
+  Future<void> _pasteList() async {
+    final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    if (!mounted) return;
+    final lines = await showDialog<List<({String name, int qty})>>(
+      context: context,
+      builder: (_) => _PasteDialog(initial: clip.contains('rami-sales-backup') ? '' : clip),
+    );
+    if (lines == null || lines.isEmpty) return;
+    Haptics.commit();
+    await sl.addItems([for (final l in lines) (name: l.name, code: null, qty: l.qty)]);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(lines.length == 1 ? 'נוסף פריט אחד' : 'נוספו ${lines.length} פריטים')));
+    }
   }
 
   Widget _dealBanner(int n) {
@@ -695,7 +786,8 @@ class _ListScreenState extends State<ListScreen> {
 
   Widget _qty(ListItem i) => Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
-          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+          padding: EdgeInsets.zero,
           tooltip: i.qty <= 1 ? 'מחק' : 'פחות',
           icon: Icon(i.qty <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
           onPressed: () {
@@ -706,7 +798,9 @@ class _ListScreenState extends State<ListScreen> {
         ),
         Text('${i.qty}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
         IconButton(
-          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+          padding: EdgeInsets.zero,
+          tooltip: 'עוד אחד',
           icon: const Icon(Icons.add_rounded, size: 20),
           onPressed: () {
             Haptics.select();
@@ -715,7 +809,7 @@ class _ListScreenState extends State<ListScreen> {
         ),
       ]);
 
-  Widget _totalBar(double total, double saved, int unpriced, int count) {
+  Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
     return Glass(
       child: SafeArea(
@@ -729,6 +823,7 @@ class _ListScreenState extends State<ListScreen> {
                 Text(
                   [
                     '$count פריטים',
+                    if (inCart > 0) '₪${money(inCart)} כבר בעגלה',
                     if (saved > 0.5) 'חוסכים ₪${money(saved)} במבצעים',
                     if (unpriced > 0) '$unpriced בלי מחיר',
                   ].join(' · '),
@@ -1039,6 +1134,7 @@ class _TextItemSheet extends StatelessWidget {
               ),
             ]),
           ),
+          _NoteTile(item: item),
           if (deals.isNotEmpty) ...[
             Padding(
                 padding: const EdgeInsets.fromLTRB(8, 8, 8, 4), child: Text('במבצע עכשיו', style: tt.titleSmall)),
@@ -1079,6 +1175,113 @@ class _TextItemSheet extends StatelessWidget {
             const Padding(padding: EdgeInsets.all(16), child: Text('אין כרגע מבצע שמתאים לפריט הזה.')),
         ],
       ),
+    );
+  }
+}
+
+/// Note on a list item, edited in place from the item's sheet.
+class _NoteTile extends StatelessWidget {
+  final ListItem item;
+  const _NoteTile({required this.item});
+
+  @override
+  Widget build(BuildContext context) {
+    final sl = ShoppingList.instance;
+    return ListenableBuilder(
+      listenable: sl,
+      builder: (context, _) {
+        final note = sl.items.where((x) => x.id == item.id).firstOrNull?.note ?? item.note;
+        return ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          leading: const Icon(Icons.sticky_note_2_outlined),
+          title: Text(note.isEmpty ? 'הוספת הערה' : note),
+          subtitle: note.isEmpty ? const Text('למשל "3% בלבד" או "של תנובה"') : null,
+          onTap: () async {
+            final ctl = TextEditingController(text: note);
+            final v = await showDialog<String>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                title: Text('הערה ל${item.name}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                content: TextField(
+                  controller: ctl,
+                  autofocus: true,
+                  maxLength: 80,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (t) => Navigator.pop(ctx, t),
+                  decoration: const InputDecoration(hintText: 'מה חשוב לדעת בסופר'),
+                ),
+                actions: [
+                  if (note.isNotEmpty) TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('מחק')),
+                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ביטול')),
+                  FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('שמור')),
+                ],
+              ),
+            );
+            ctl.dispose();
+            if (v != null) {
+              Haptics.select();
+              sl.setNote(item.id, v);
+            }
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Paste box for a list copied from WhatsApp or notes, with a preview of what will be added.
+class _PasteDialog extends StatefulWidget {
+  final String initial;
+  const _PasteDialog({required this.initial});
+
+  @override
+  State<_PasteDialog> createState() => _PasteDialogState();
+}
+
+class _PasteDialogState extends State<_PasteDialog> {
+  late final _ctl = TextEditingController(text: widget.initial);
+  late var _lines = parsePastedList(widget.initial);
+
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return AlertDialog(
+      title: const Text('הדבקת רשימה'),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        TextField(
+          controller: _ctl,
+          minLines: 4,
+          maxLines: 8,
+          onChanged: (t) => setState(() => _lines = parsePastedList(t)),
+          decoration: const InputDecoration(
+            hintText: 'חלב, ביצים\n2 לחם\nעגבניות',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _lines.isEmpty
+              ? 'שורה או פסיק לכל מוצר. מספר לפני או אחרי = כמות.'
+              : _lines.take(6).map((l) => l.qty > 1 ? '${l.name} ×${l.qty}' : l.name).join(' · ') +
+                  (_lines.length > 6 ? ' ועוד ${_lines.length - 6}' : ''),
+          style: tt.bodySmall,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('ביטול')),
+        FilledButton(
+          onPressed: _lines.isEmpty ? null : () => Navigator.pop(context, _lines),
+          child: Text(_lines.isEmpty ? 'הוסף' : 'הוסף ${_lines.length}'),
+        ),
+      ],
     );
   }
 }
