@@ -202,11 +202,14 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
   final live = liveDeals(file.deals, now);
   // deals anyone gets: coupons need clipping, so they don't count as "on deal" here
   final usable = live.where((d) => !d.isComplex && !d.tags.contains('coupon') && !d.tags.any(hidden.contains));
-  final byCode = <String, DealItem>{
-    for (final d in usable)
-      for (final it in d.items)
-        if (!it.complex) it.code: it,
-  };
+  // a product on several deals: the cheapest one (not whichever comes last)
+  final byCode = <String, DealItem>{};
+  for (final d in usable) {
+    for (final it in d.items) {
+      final had = byCode[it.code];
+      if (!it.complex && (had == null || it.promo < had.promo)) byCode[it.code] = it;
+    }
+  }
   final raw = prefs.getString('shoppingList');
   final open = raw == null
       ? const <ListItem>[]

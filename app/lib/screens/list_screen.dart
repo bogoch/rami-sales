@@ -394,7 +394,8 @@ class _ListScreenState extends State<ListScreen> {
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) {
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     if (p == null) return null;
-    return effectivePrice(p, _dealsById, skipTags: _skip);
+    // by what this many units cost: a single unit gains nothing from "2 ב־22" when another deal sells it at 12
+    return effectivePrice(p, _dealsById, skipTags: _skip, qty: i.kg == null ? i.qty.toDouble() : null);
   }
 
   @override

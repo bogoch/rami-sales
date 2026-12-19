@@ -104,8 +104,6 @@ class Catalog {
   }
 }
 
-/// Effective unit price for a product given today's deals (promo unit price when on sale).
-/// Deals carrying any of [skipTags] (e.g. coupons that need clipping) don't count.
 /// How many of [qty] units get the deal price: "2 ב־10" only counts full pairs, and units past the deal's limit
 /// pay the regular price. A limit smaller than the pack size counts packs ("limit 1" on "buy 4").
 int dealUnits(Deal deal, int qty) {
@@ -137,13 +135,43 @@ int dealUnits(Deal deal, int qty) {
   return (cost: dealCost + (n - u) * it.regular, saved: u * it.regular - dealCost);
 }
 
+final _dealIndex = Expando<Map<String, List<({Deal deal, DealItem item})>>>();
+
+/// Every deal line per barcode, built once per deals map.
+List<({Deal deal, DealItem item})> _dealsFor(String code, Map<String, Deal> dealsById) {
+  final index = _dealIndex[dealsById] ??= () {
+    final m = <String, List<({Deal deal, DealItem item})>>{};
+    for (final d in dealsById.values) {
+      for (final it in d.items) {
+        (m[it.code] ??= []).add((deal: d, item: it));
+      }
+    }
+    return m;
+  }();
+  return index[code] ?? const [];
+}
+
+/// Today's price of [p]: the best deal it is on, else the regular price.
+/// Looks at every deal on the barcode, not only the one the catalog row points to (the pipeline keeps just the
+/// first). Deals carrying any of [skipTags] (e.g. coupons that need clipping, perks the user hid) don't count.
+/// Deals are compared by unit price; with [qty] they are compared by what [qty] units really cost
+/// ("2 ב־22" doesn't help a single unit when another deal sells it at 12), unit price breaking ties.
 ({double price, Deal? deal, DealItem? item}) effectivePrice(Product p, Map<String, Deal> dealsById,
-    {Set<String> skipTags = const {}}) {
-  final d = p.promoId == null ? null : dealsById[p.promoId];
-  if (d != null && !d.isComplex && !d.tags.any(skipTags.contains)) {
-    for (final it in d.items) {
-      if (it.code == p.code && !it.complex) return (price: it.promo, deal: d, item: it);
+    {Set<String> skipTags = const {}, double? qty}) {
+  ({double price, Deal? deal, DealItem? item})? best;
+  double? bestCost;
+  for (final e in _dealsFor(p.code, dealsById)) {
+    final d = e.deal, it = e.item;
+    if (d.isComplex || it.complex || d.tags.any(skipTags.contains)) continue;
+    final cand = (price: it.promo, deal: d, item: it);
+    final cost = qty == null ? it.promo : lineCost(cand, qty).cost;
+    if (best == null ||
+        cost < bestCost! - 0.001 ||
+        (cost < bestCost + 0.001 &&
+            (it.promo < best.price - 0.001 || (it.promo < best.price + 0.001 && d.id == p.promoId)))) {
+      best = cand;
+      bestCost = cost;
     }
   }
-  return (price: p.price, deal: null, item: null);
+  return best ?? (price: p.price, deal: null, item: null);
 }

@@ -268,7 +268,7 @@ class _PricesScreenState extends State<PricesScreen> {
 
   Widget _row(Product p) {
     final cs = Theme.of(context).colorScheme;
-    final ep = effectivePrice(p, _dealsById);
+    final ep = effectivePrice(p, _dealsById, skipTags: widget.settings.hiddenTags);
     final c = p.cats.isEmpty ? null : p.cats.first;
     final ul = unitLabel(p.unit);
     return ListTile(
@@ -280,7 +280,7 @@ class _PricesScreenState extends State<PricesScreen> {
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
         if (p.manuf.isNotEmpty) p.manuf,
-        if (p.perUnit != null && ul != null) '${nis(effectivePerUnit(p, _dealsById)!)} $ul',
+        if (p.perUnit != null && ul != null) '${nis(effectivePerUnit(p, _dealsById, skipTags: widget.settings.hiddenTags)!)} $ul',
         if (p.shrink != null) 'האריזה קטנה, יקר ב־${pctText(p.shrink!.pct)}',
         if (p.newSince != null)
           'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
@@ -433,13 +433,13 @@ class _ProductSheetState extends State<ProductSheet> {
   /// Coupons and insurance perks need extra steps, so they don't make a product "cheaper".
   late final List<Alternative> _alts = widget.catalog == null
       ? const []
-      : cheaperAlternatives(p, widget.catalog!, widget.dealsById,
-          skipTags: {...widget.settings.hiddenTags, 'coupon', 'insurance'});
+      : cheaperAlternatives(p, widget.catalog!, widget.dealsById, skipTags: _altSkip);
+  late final _altSkip = {...widget.settings.hiddenTags, 'coupon', 'insurance'};
 
   Widget _altRow(Alternative a) {
     final cs = Theme.of(context).colorScheme;
     final q = a.product;
-    final ep = effectivePrice(q, widget.dealsById);
+    final ep = effectivePrice(q, widget.dealsById, skipTags: _altSkip);
     final c = q.cats.isEmpty ? null : q.cats.first;
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -492,7 +492,7 @@ class _ProductSheetState extends State<ProductSheet> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final s = widget.settings;
-    final ep = effectivePrice(p, widget.dealsById);
+    final ep = effectivePrice(p, widget.dealsById, skipTags: s.hiddenTags);
     final ul = unitLabel(p.unit);
     final c = p.cats.isEmpty ? null : p.cats.first;
     final alts = _alts;
