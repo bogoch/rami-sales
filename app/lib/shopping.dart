@@ -226,10 +226,28 @@ class ShoppingList extends ChangeNotifier {
     return out.take(limit).toList();
   }
 
+  /// Products that are probably running out: bought regularly, and the usual gap since the last time has passed.
+  List<Staple> due({DateTime? now, int limit = 5}) {
+    now ??= DateTime.now();
+    final out = [
+      for (final b in bought.values)
+        if ((b.dueRatio(now) ?? 0) >= 0.9 && !isOpen(b.name, b.code)) b,
+    ]..sort((a, b) => b.dueRatio(now!)!.compareTo(a.dueRatio(now)!));
+    return out.take(limit).toList();
+  }
+
   void _countBought(ListItem i) {
     final k = Staple.keyOf(i.name, i.code);
     final prev = bought[k];
-    bought[k] = Staple(i.name, i.code, (prev?.count ?? 0) + 1);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    var last = prev?.last, gap = prev?.gap;
+    final days = last == null ? null : (now - last) / Duration.millisecondsPerDay;
+    if (days == null || days >= 0.5) {
+      // same trip (checked twice within hours) doesn't count as a new gap
+      if (days != null) gap = gap == null ? days : gap * 0.6 + days * 0.4;
+      last = now;
+    }
+    bought[k] = Staple(i.name, i.code, (prev?.count ?? 0) + 1, last, gap);
     _p?.setString('boughtCounts', jsonEncode(bought.map((k, v) => MapEntry(k, v.toJson()))));
   }
 
@@ -405,12 +423,21 @@ class Staple {
   final String name;
   final String? code;
   final int count;
-  const Staple(this.name, this.code, [this.count = 0]);
+  final int? last; // when it was last checked off (ms since epoch)
+  final double? gap; // usual days between purchases (moving average)
+  const Staple(this.name, this.code, [this.count = 0, this.last, this.gap]);
+
+  /// How far past its usual purchase gap this product is (1 = exactly due), null when unknown.
+  double? dueRatio(DateTime now) {
+    if (last == null || gap == null || gap! < 2 || count < 3) return null;
+    return now.difference(DateTime.fromMillisecondsSinceEpoch(last!)).inHours / 24 / gap!;
+  }
 
   static String keyOf(String name, String? code) => code ?? 'name:$name';
   String get key => keyOf(name, code);
 
-  Map<String, dynamic> toJson() => {'name': name, 'code': code, if (count > 0) 'n': count};
-  factory Staple.fromJson(Map<String, dynamic> j) =>
-      Staple(j['name'] as String, j['code'] as String?, (j['n'] as num?)?.toInt() ?? 0);
+  Map<String, dynamic> toJson() =>
+      {'name': name, 'code': code, if (count > 0) 'n': count, if (last != null) 'l': last, if (gap != null) 'g': gap};
+  factory Staple.fromJson(Map<String, dynamic> j) => Staple(j['name'] as String, j['code'] as String?,
+      (j['n'] as num?)?.toInt() ?? 0, (j['l'] as num?)?.toInt(), (j['g'] as num?)?.toDouble());
 }

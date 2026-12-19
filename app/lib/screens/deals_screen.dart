@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:quick_actions/quick_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../background.dart';
@@ -60,6 +62,31 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
     openWatchRequested.addListener(_onOpenWatch); // a cold-start tap is handled when the first load finishes
+    _shortcuts();
+  }
+
+  /// Long-press on the app icon: straight to the list, the barcode scanner or prices.
+  void _shortcuts() {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    const qa = QuickActions();
+    qa.initialize((type) {
+      if (!mounted) return;
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      switch (type) {
+        case 'scan':
+          listScanRequested.value = true; // the list tab may not be built yet; it picks this up
+          _goTab(2);
+        case 'prices':
+          _goTab(1);
+        default:
+          _goTab(2);
+      }
+    });
+    qa.setShortcutItems(const [
+      ShortcutItem(type: 'list', localizedTitle: 'רשימת קניות'),
+      ShortcutItem(type: 'scan', localizedTitle: 'סריקה לרשימה'),
+      ShortcutItem(type: 'prices', localizedTitle: 'בדיקת מחיר'),
+    ]).catchError((_) {});
   }
 
   /// A tapped notification opens "מעקב" (once the deals are in, so it can show what's on sale).
