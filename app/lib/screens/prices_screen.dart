@@ -34,6 +34,7 @@ class _PricesScreenState extends State<PricesScreen> {
   String? _error;
   String _q = '';
   bool _promoOnly = false;
+  bool _newOnly = false;
   late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
   late String _store = widget.settings.storeId;
 
@@ -87,7 +88,19 @@ class _PricesScreenState extends State<PricesScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final cat = _catalog;
-    final hits = cat == null || _q.length < 2 ? const <Product>[] : cat.search(_q, limit: 80, onPromoOnly: _promoOnly);
+    final newList = cat?.newProducts ?? const <Product>[];
+    final showNew = _newOnly && newList.isNotEmpty;
+    final hits = cat == null
+        ? const <Product>[]
+        : showNew
+            ? newList
+                .where((p) =>
+                    (!_promoOnly || p.promoId != null) &&
+                    (_q.length < 2 || p.matches(_q.toLowerCase().split(RegExp(r'\s+')))))
+                .toList()
+            : _q.length < 2
+                ? const <Product>[]
+                : cat.search(_q, limit: 80, onPromoOnly: _promoOnly);
     return Scaffold(
       appBar: AppBar(title: Text('מחירים · ${widget.settings.storeName}')),
       body: Column(children: [
@@ -123,8 +136,19 @@ class _PricesScreenState extends State<PricesScreen> {
                 setState(() => _promoOnly = v);
               },
             ),
+            if (newList.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              FilterChip(
+                label: Text('חדש על המדף · ${newList.length}'),
+                selected: _newOnly,
+                onSelected: (v) {
+                  Haptics.select();
+                  setState(() => _newOnly = v);
+                },
+              ),
+            ],
             const Spacer(),
-            if (cat != null)
+            if (cat != null && newList.isEmpty)
               Text('${cat.products.length} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ]),
         ),
@@ -138,7 +162,7 @@ class _PricesScreenState extends State<PricesScreen> {
                           FilledButton.tonal(onPressed: _load, child: const Text('נסה שוב')),
                         ]),
                 )
-              : _q.length < 2
+              : _q.length < 2 && !showNew
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(32),
@@ -170,7 +194,9 @@ class _PricesScreenState extends State<PricesScreen> {
       _sheet(p);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_catalog == null ? 'המחירים עוד נטענים, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
+        content: Text(_catalog == null
+            ? 'המחירים עוד נטענים, נסה שוב בעוד רגע'
+            : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
       ));
     }
   }
@@ -190,6 +216,8 @@ class _PricesScreenState extends State<PricesScreen> {
       subtitle: Text([
         if (p.manuf.isNotEmpty) p.manuf,
         if (p.perUnit != null && ul != null) '₪${money(p.perUnit!)} $ul',
+        if (p.newSince != null)
+          'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
       ].join(' · ')),
       trailing: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -210,8 +238,8 @@ class _PricesScreenState extends State<PricesScreen> {
     );
   }
 
-  void _sheet(Product p) =>
-      showProductSheet(context, p, settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog);
+  void _sheet(Product p) => showProductSheet(context, p,
+      settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog);
 }
 
 /// Product details: prices, cheaper alternatives, other stores, add to list / follow / pin as a regular product.
@@ -232,7 +260,13 @@ void showProductSheet(
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => ProductSheet(
-        product: p, settings: settings, api: api, dealsById: dealsById, catalog: catalog, onReplace: onReplace, footer: footer),
+        product: p,
+        settings: settings,
+        api: api,
+        dealsById: dealsById,
+        catalog: catalog,
+        onReplace: onReplace,
+        footer: footer),
   );
 }
 
@@ -273,11 +307,15 @@ class _ProductSheetState extends State<ProductSheet> {
   @override
   void initState() {
     super.initState();
-    widget.api.history(widget.settings.storeId).then((h) {
-      if (mounted) setState(() => _history = h.of(p.code));
-    }).catchError((_) {}).whenComplete(() {
-      if (mounted) setState(() => _historyLoaded = true);
-    });
+    widget.api
+        .history(widget.settings.storeId)
+        .then((h) {
+          if (mounted) setState(() => _history = h.of(p.code));
+        })
+        .catchError((_) {})
+        .whenComplete(() {
+          if (mounted) setState(() => _historyLoaded = true);
+        });
   }
 
   Widget _historySection() {
@@ -352,7 +390,8 @@ class _ProductSheetState extends State<ProductSheet> {
               },
               child: const Text('החלף'),
             )
-          : Text('₪${money(ep.price)}', style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
+          : Text('₪${money(ep.price)}',
+              style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
       // opens on top of this sheet; replacing from there closes both
       onTap: () => showProductSheet(context, q,
           settings: widget.settings,
@@ -440,7 +479,8 @@ class _ProductSheetState extends State<ProductSheet> {
                   (s.storeName, p.price as double?),
                   for (final m in s.myStores.where((m) => m.id != s.storeId)) (m.name, snap.data![m.id]),
                 ];
-                final cheapest = rows.map((r) => r.$2).whereType<double>().fold<double?>(null, (a, b) => a == null || b < a ? b : a);
+                final cheapest =
+                    rows.map((r) => r.$2).whereType<double>().fold<double?>(null, (a, b) => a == null || b < a ? b : a);
                 return Column(children: [
                   for (final r in rows)
                     _line(r.$1, r.$2 == null ? 'לא נמכר / אין נתונים' : '₪${money(r.$2!)}',

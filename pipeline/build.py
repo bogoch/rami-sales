@@ -39,6 +39,7 @@ from parse import parse_prices, parse_promos, parse_stores  # noqa: E402
 
 TZ = ZoneInfo("Asia/Jerusalem")
 HISTORY_DAYS = 30
+NEW_PRODUCT_DAYS = 14  # catalog column "new": first seen in the store within this many days
 SCHEMA = 1
 
 
@@ -232,6 +233,21 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
             del deal_h[code]
     promos_h = hist["promos"]
     iso_today = f"{today[:4]}-{today[4:6]}-{today[6:]}"
+    # first day each barcode appeared in this store's price file ("new on the shelf"). Products already
+    # there when tracking started have no date, so the first run doesn't mark the whole store as new.
+    seen_h = hist.setdefault("firstSeen", {})
+    tracking = "productsSince" in hist
+    hist.setdefault("productsSince", today)
+    for code in items:
+        if code not in seen_h:
+            seen_h[code] = iso_today if tracking else ""
+    iso_cutoff = f"{cutoff[:4]}-{cutoff[4:6]}-{cutoff[6:]}"
+    # past the window a date only means "old". Codes missing today are kept, so a product that drops
+    # out of one price file isn't marked new when it comes back.
+    for c, d in seen_h.items():
+        if d and d <= iso_cutoff:
+            seen_h[c] = ""
+    new_since = (datetime.strptime(today, "%Y%m%d") - timedelta(days=NEW_PRODUCT_DAYS)).strftime("%Y-%m-%d")
     for p in promos:
         if p.id not in promos_h:
             # On the very first run we don't know what is new; fall back to the promo start date.
@@ -289,12 +305,13 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
             list(cat(it.name)),
             m if m is not None and m < it.price - 0.01 else None,
             on_promo.get(code),
+            seen_h.get(code) if seen_h.get(code, "") > new_since else None,
         ])
     dump(out / "catalog" / f"{store_id}.json", {
         "schema": SCHEMA,
         "store": store_id,
         "generated": generated,
-        "cols": ["code", "name", "manuf", "price", "unit", "perUnit", "cats", "min30", "promoId"],
+        "cols": ["code", "name", "manuf", "price", "unit", "perUnit", "cats", "min30", "promoId", "new"],
         "rows": rows,
     })
     # category coverage stats (for tuning categories.json)

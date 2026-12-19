@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/logic.dart';
 import 'package:rami_sales/models.dart';
+import 'package:rami_sales/settings.dart';
 
 Deal deal(String id, {String? end, String? firstSeen}) => Deal.fromJson({
       'id': id,
@@ -29,5 +30,19 @@ void main() {
     final yesterday = deal('a', firstSeen: '2026-12-19');
     expect(isNew(yesterday, file.generated), file.generated.timeZoneOffset.inHours == 2 ? isFalse : anything);
     expect(isNew(deal('b', firstSeen: '2026-12-20'), file.generated), file.generated.timeZoneOffset.inHours == 2 ? isTrue : anything);
+  });
+
+  test('smart threshold shows at least 25 deals', () {
+    Deal d(int i, double pct) => Deal.fromJson({
+          'id': '$i',
+          'desc': 'd',
+          'pct': pct,
+          'save': 5,
+          'items': [
+            {'code': '$i', 'name': 'n', 'regular': 10, 'promo': 5, 'pct': pct, 'save': 5},
+          ],
+        });
+    final all = [for (var i = 0; i < 100; i++) d(i, 10.0 + i * 0.5)]; // 10% .. 59.5%
+    expect(suggestMinPct(all, Settings()), 45); // 30 deals at >= 45%, 20 at >= 50%
   });
 }
