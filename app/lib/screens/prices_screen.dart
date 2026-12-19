@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
@@ -12,6 +13,7 @@ import '../ui.dart';
 import '../watch.dart';
 import 'deal_card.dart';
 import 'scan_screen.dart';
+import '../voice.dart';
 
 /// Every product in the store with its full price (from the PriceFull transparency file), not only deals.
 class PricesScreen extends StatefulWidget {
@@ -26,6 +28,7 @@ class PricesScreen extends StatefulWidget {
 
 class _PricesScreenState extends State<PricesScreen> {
   Catalog? _catalog;
+  final _ctl = TextEditingController();
   String? _error;
   String _q = '';
   bool _promoOnly = false;
@@ -53,6 +56,19 @@ class _PricesScreenState extends State<PricesScreen> {
     }
   }
 
+  @override
+  void dispose() {
+    _ctl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _voice() async {
+    final t = await listenOnce(context);
+    if (t == null || !mounted) return;
+    _ctl.text = t;
+    setState(() => _q = t);
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     final store = widget.settings.storeId;
@@ -76,16 +92,20 @@ class _PricesScreenState extends State<PricesScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: TextField(
+            controller: _ctl,
             autofocus: true,
             textInputAction: TextInputAction.search,
             decoration: InputDecoration(
               prefixIcon: const Icon(Icons.search),
               hintText: 'שם מוצר, חברה או ברקוד',
-              suffixIcon: IconButton(
-                tooltip: 'סריקת ברקוד',
-                icon: const Icon(Icons.qr_code_scanner_rounded),
-                onPressed: _scan,
-              ),
+              suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: 'חיפוש קולי', icon: const Icon(Icons.mic_none_rounded), onPressed: _voice),
+                IconButton(
+                  tooltip: 'סריקת ברקוד',
+                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                  onPressed: _scan,
+                ),
+              ]),
             ),
             onChanged: (v) => setState(() => _q = v.trim()),
           ),
@@ -188,33 +208,102 @@ class _PricesScreenState extends State<PricesScreen> {
     );
   }
 
-  void _sheet(Product p) {
-    Haptics.select();
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _ProductSheet(product: p, settings: widget.settings, api: widget.api, dealsById: _dealsById),
-    );
-  }
+  void _sheet(Product p) =>
+      showProductSheet(context, p, settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog);
 }
 
-class _ProductSheet extends StatefulWidget {
+/// Product details: prices, cheaper alternatives, other stores, add to list / follow / pin as a regular product.
+/// [onReplace] (from the shopping list) swaps the list item for an alternative instead of adding it.
+void showProductSheet(
+  BuildContext context,
+  Product p, {
+  required Settings settings,
+  required Api api,
+  required Map<String, Deal> dealsById,
+  Catalog? catalog,
+  void Function(Product)? onReplace,
+}) {
+  Haptics.select();
+  showModalBottomSheet(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => ProductSheet(
+        product: p, settings: settings, api: api, dealsById: dealsById, catalog: catalog, onReplace: onReplace),
+  );
+}
+
+class ProductSheet extends StatefulWidget {
   final Product product;
   final Settings settings;
   final Api api;
   final Map<String, Deal> dealsById;
-  const _ProductSheet({required this.product, required this.settings, required this.api, required this.dealsById});
+  final Catalog? catalog;
+  final void Function(Product)? onReplace;
+  const ProductSheet(
+      {super.key,
+      required this.product,
+      required this.settings,
+      required this.api,
+      required this.dealsById,
+      this.catalog,
+      this.onReplace});
 
   @override
-  State<_ProductSheet> createState() => _ProductSheetState();
+  State<ProductSheet> createState() => _ProductSheetState();
 }
 
-class _ProductSheetState extends State<_ProductSheet> {
+class _ProductSheetState extends State<ProductSheet> {
   /// Regular price of this product in the user's other stores (null = not sold there / failed to load).
   late final Future<Map<String, double?>> _others = _loadOthers();
 
   Product get p => widget.product;
+
+  /// Coupons and insurance perks need extra steps, so they don't make a product "cheaper".
+  late final List<Alternative> _alts = widget.catalog == null
+      ? const []
+      : cheaperAlternatives(p, widget.catalog!, widget.dealsById,
+          skipTags: {...widget.settings.hiddenTags, 'coupon', 'insurance'});
+
+  Widget _altRow(Alternative a) {
+    final cs = Theme.of(context).colorScheme;
+    final q = a.product;
+    final ep = effectivePrice(q, widget.dealsById);
+    final c = q.cats.isEmpty ? null : q.cats.first;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: ProductImage(
+        code: q.code,
+        size: 40,
+        fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
+      ),
+      title: Text(q.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text('₪${money(a.perUnit)} ${perUnitLabel(q.unit)} · זול ב־${pctText(a.pctCheaper)}',
+          style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w600)),
+      trailing: widget.onReplace != null
+          ? TextButton(
+              onPressed: () {
+                Haptics.commit();
+                widget.onReplace!(q);
+                Navigator.of(context).pop();
+              },
+              child: const Text('החלף'),
+            )
+          : Text('₪${money(ep.price)}', style: TextStyle(fontWeight: FontWeight.w700, color: ep.item != null ? cs.primary : null)),
+      // opens on top of this sheet; replacing from there closes both
+      onTap: () => showProductSheet(context, q,
+          settings: widget.settings,
+          api: widget.api,
+          dealsById: widget.dealsById,
+          catalog: widget.catalog,
+          onReplace: widget.onReplace == null
+              ? null
+              : (x) {
+                  widget.onReplace!(x);
+                  if (mounted) Navigator.of(context).pop();
+                }),
+    );
+  }
 
   Future<Map<String, double?>> _loadOthers() async {
     final s = widget.settings;
@@ -234,6 +323,7 @@ class _ProductSheetState extends State<_ProductSheet> {
     final ep = effectivePrice(p, widget.dealsById);
     final ul = unitLabel(p.unit);
     final c = p.cats.isEmpty ? null : p.cats.first;
+    final alts = _alts;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -268,6 +358,12 @@ class _ProductSheetState extends State<_ProductSheet> {
                 onPressed: () => showDealSheet(context, ep.deal!, s.storeName),
               ),
             ),
+          if (alts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text('זול יותר ${perUnitLabel(p.unit)}', style: tt.titleSmall),
+            const SizedBox(height: 4),
+            for (final a in alts) _altRow(a),
+          ],
           if (s.myStores.length > 1) ...[
             const SizedBox(height: 12),
             Text('בסניפים שלך (מחיר רגיל)', style: tt.titleSmall),
@@ -304,6 +400,21 @@ class _ProductSheetState extends State<_ProductSheet> {
                   messenger.showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
                 },
               ),
+            ),
+            const SizedBox(width: 8),
+            ListenableBuilder(
+              listenable: ShoppingList.instance,
+              builder: (_, __) {
+                final on = ShoppingList.instance.isStaple(p.name, p.code);
+                return IconButton.filledTonal(
+                  icon: Icon(on ? Icons.push_pin_rounded : Icons.push_pin_outlined),
+                  tooltip: on ? 'הסר ממוצרים קבועים' : 'מוצר קבוע (הוספה בלחיצה אחת)',
+                  onPressed: () {
+                    Haptics.select();
+                    ShoppingList.instance.toggleStaple(p.name, p.code);
+                  },
+                );
+              },
             ),
             const SizedBox(width: 8),
             ListenableBuilder(

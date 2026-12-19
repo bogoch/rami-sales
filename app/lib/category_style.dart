@@ -74,6 +74,8 @@ class CategoryStyles {
       ..addEntries(cats.map((c) => MapEntry(c.id, c.group)));
   }
 
+  static String? groupOfCat(String? catId) => catId == null ? null : _groupOf[catId];
+
   static GroupStyle group(String group) => _groupStyles[group] ?? _fallback;
 
   static Color colorOfCat(String? catId) =>

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
@@ -12,7 +13,9 @@ import '../shopping.dart';
 import '../ui.dart';
 import 'compare_sheet.dart';
 import 'deal_card.dart';
+import 'prices_screen.dart';
 import 'scan_screen.dart';
+import '../voice.dart';
 
 /// Shared shopping list with catalog search, promo marks and an estimated total.
 class ListScreen extends StatefulWidget {
@@ -32,8 +35,52 @@ class _ListScreenState extends State<ListScreen> {
   String _q = '';
   late Map<String, Deal> _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
   late String _store = widget.settings.storeId;
+  late String _hiddenKey = _skipKey;
+
+  String get _skipKey => (_skip.toList()..sort()).join(',');
 
   ShoppingList get sl => ShoppingList.instance;
+
+  // per-catalog caches, reset in _resetCaches()
+  final _altOf = <String, Alternative?>{};
+  final _dealsForText = <String, List<Deal>>{};
+  final _deptOf = <String, String>{};
+
+  void _resetCaches() {
+    _altOf.clear();
+    _dealsForText.clear();
+    _deptOf.clear();
+  }
+
+  /// The cheapest same-kind product (per kg / litre / unit) for a list item, if clearly cheaper.
+  Alternative? _alt(ListItem i) {
+    final c = _catalog, code = i.code;
+    if (c == null || code == null) return null;
+    return _altOf.putIfAbsent(code, () {
+      final p = c.byCode[code];
+      if (p == null) return null;
+      final a = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
+      return a.isEmpty ? null : a.first;
+    });
+  }
+
+  /// Deals on a free-text item ("חלב"), so the list shows what is on sale even before picking a product.
+  List<Deal> _textDeals(ListItem i) => i.code != null
+      ? const []
+      : _dealsForText.putIfAbsent(
+          i.name, () => dealsMatchingText(i.name, _dealsById.values, hiddenTags: _skip));
+
+  /// Store department of an item: its product's category group, or the best catalog match for free text.
+  String _dept(ListItem i) => _deptOf.putIfAbsent(i.code ?? 'name:${i.name}', () {
+        final c = _catalog;
+        if (c == null) return otherDepartment;
+        final p = i.code != null ? c.byCode[i.code] : (c.search(i.name, limit: 1).firstOrNull);
+        for (final cat in p?.cats ?? const <String>[]) {
+          final g = CategoryStyles.groupOfCat(cat);
+          if (g != null) return g;
+        }
+        return otherDepartment;
+      });
 
   /// Coupons / insurance perks need extra steps, so the estimate ignores them (plus anything the user hid).
   Set<String> get _skip => {...widget.settings.hiddenTags, 'coupon', 'insurance'};
@@ -46,11 +93,19 @@ class _ListScreenState extends State<ListScreen> {
     _loadCatalog();
   }
 
+  bool _loadingCatalog = false;
+
   void _loadCatalog() {
     final store = widget.settings.storeId;
+    _loadingCatalog = true;
     widget.api.catalog(store).then((c) {
-      if (mounted && store == widget.settings.storeId) setState(() => _catalog = c);
-    }).catchError((_) {});
+      if (mounted && store == widget.settings.storeId) {
+        setState(() {
+          _catalog = c;
+          _resetCaches();
+        });
+      }
+    }).catchError((_) {}).whenComplete(() => _loadingCatalog = false);
   }
 
   /// Kept alive in a tab: when the store or the day's data changes, refresh what depends on it (keeping the search).
@@ -59,6 +114,14 @@ class _ListScreenState extends State<ListScreen> {
     super.didUpdateWidget(old);
     if (!identical(old.file, widget.file)) {
       _dealsById = {for (final d in widget.file?.deals ?? <Deal>[]) d.id: d};
+      _resetCaches();
+    }
+    if (_catalog == null && !_loadingCatalog && _store == widget.settings.storeId) {
+      _loadCatalog(); // an earlier load failed (offline): try again when the tab is rebuilt
+    }
+    if (_hiddenKey != _skipKey) {
+      _hiddenKey = _skipKey; // hidden deal types changed in settings: alternatives and deal marks depend on them
+      _resetCaches();
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
     if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
@@ -88,15 +151,64 @@ class _ListScreenState extends State<ListScreen> {
     await sl.addItem(name.trim(), code: code);
   }
 
+  Future<void> _voice() async {
+    final t = await listenOnce(context);
+    if (t == null || !mounted) return;
+    _ctl.text = t;
+    setState(() => _q = t);
+    _focus.requestFocus();
+  }
+
+  /// Item details: for a product, prices and cheaper alternatives (with "החלף"); for free text, matching deals.
+  void _openItem(ListItem i) {
+    final p = i.code == null ? null : _catalog?.byCode[i.code];
+    if (p != null) {
+      showProductSheet(context, p,
+          settings: widget.settings,
+          api: widget.api,
+          dealsById: _dealsById,
+          catalog: _catalog,
+          onReplace: (q) => sl.replaceItem(i.id, q.name, q.code));
+      return;
+    }
+    Haptics.select();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _TextItemSheet(
+        item: i,
+        deals: _textDeals(i),
+        catalog: _catalog,
+        dealsById: _dealsById,
+        skip: _skip,
+        storeName: widget.settings.storeName,
+      ),
+    );
+  }
+
   Future<void> _scan() async {
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
     final p = _catalog?.byCode[code];
     if (p != null) {
       await _add(p.name, code: p.code);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
-      }
+      if (!mounted) return;
+      final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(alts.isEmpty
+            ? '${p.name} נוסף לרשימה'
+            : 'נוסף. יש דומה זול ב־${pctText(alts.first.pctCheaper)} ${perUnitLabel(p.unit)}'),
+        action: alts.isEmpty
+            ? null
+            : SnackBarAction(
+                label: 'הצג',
+                onPressed: () {
+                  final item = sl.items.where((x) => !x.done && x.code == p.code).firstOrNull;
+                  if (item != null) _openItem(item);
+                },
+              ),
+      ));
     } else {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(_catalog == null ? 'הקטלוג עוד נטען, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
@@ -115,6 +227,16 @@ class _ListScreenState extends State<ListScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final open = sl.items.where((i) => !i.done).toList()..sort((a, b) => a.ts.compareTo(b.ts));
+    final byDept = sl.byDepartment && _catalog != null;
+    if (byDept) {
+      // stable: within a department, keep the order items were added
+      final order = {for (var k = 0; k < open.length; k++) open[k].id: k};
+      open.sort((a, b) {
+        final r = departmentRank(_dept(a)).compareTo(departmentRank(_dept(b)));
+        return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
+      });
+    }
+    final onDeal = open.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
     final suggestions = _q.length >= 2 ? (_catalog?.search(_q) ?? const <Product>[]) : const <Product>[];
 
@@ -134,6 +256,17 @@ class _ListScreenState extends State<ListScreen> {
       appBar: AppBar(
         title: const Text('רשימת קניות'),
         actions: [
+          if (open.length > 1)
+            IconButton(
+              tooltip: sl.byDepartment ? 'לפי סדר ההוספה' : 'סדר לפי מחלקות בסופר',
+              isSelected: sl.byDepartment,
+              icon: const Icon(Icons.storefront_outlined),
+              selectedIcon: const Icon(Icons.storefront_rounded),
+              onPressed: () {
+                Haptics.select();
+                sl.setByDepartment(!sl.byDepartment);
+              },
+            ),
           if (sl.canShare)
             IconButton(
               tooltip: 'שיתוף עם הבית',
@@ -171,7 +304,11 @@ class _ListScreenState extends State<ListScreen> {
               hintText: 'מה צריך לקנות?',
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded),
               suffixIcon: _q.isEmpty
-                  ? IconButton(tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan)
+                  ? Row(mainAxisSize: MainAxisSize.min, children: [
+                      IconButton(tooltip: 'הוספה בקול', icon: const Icon(Icons.mic_none_rounded), onPressed: _voice),
+                      IconButton(
+                          tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan),
+                    ])
                   : IconButton(icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
               filled: true,
               fillColor: cs.surfaceContainerHigh,
@@ -181,6 +318,7 @@ class _ListScreenState extends State<ListScreen> {
             ),
           ),
         ),
+        if (_q.isEmpty) _staplesRow(),
         Expanded(
           child: suggestions.isNotEmpty
               ? _suggestions(suggestions)
@@ -190,7 +328,12 @@ class _ListScreenState extends State<ListScreen> {
                       physics: kScrollPhysics,
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
                       children: [
-                        for (final i in open) _row(i),
+                        if (onDeal > 0) _dealBanner(onDeal),
+                        for (var k = 0; k < open.length; k++) ...[
+                          if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
+                            _deptHeader(_dept(open[k]), first: k == 0 && onDeal == 0),
+                          _row(open[k]),
+                        ],
                         if (done.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
@@ -264,6 +407,8 @@ class _ListScreenState extends State<ListScreen> {
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     final ep = _priceOf(i);
     final c = (p?.cats.isEmpty ?? true) ? null : p!.cats.first;
+    final textDeals = i.done ? const <Deal>[] : _textDeals(i);
+    final alt = i.done ? null : _alt(i);
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
@@ -288,7 +433,7 @@ class _ListScreenState extends State<ListScreen> {
             Haptics.select();
             sl.toggleDone(i.id);
           },
-          onLongPress: ep?.deal == null ? null : () => showDealSheet(context, ep!.deal!, widget.settings.storeName),
+          onLongPress: () => _openItem(i),
           child: AnimatedOpacity(
             duration: const Duration(milliseconds: 200),
             opacity: i.done ? 0.5 : 1,
@@ -317,23 +462,125 @@ class _ListScreenState extends State<ListScreen> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: tt.bodyLarge?.copyWith(decoration: i.done ? TextDecoration.lineThrough : null)),
-                    if (ep != null || i.by.isNotEmpty)
+                    if (ep != null || i.by.isNotEmpty || textDeals.isNotEmpty)
                       Text(
                         [
                           if (ep != null) '₪${money(ep.price * i.qty)}',
                           if (ep?.item != null) 'במבצע${ep!.deal!.buyQty > 1 ? ' (${offerText(ep.deal!)})' : ''}',
+                          if (textDeals.isNotEmpty)
+                            textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
                           if (i.by.isNotEmpty && sl.household != null) 'הוסיף/ה: ${i.by}',
                         ].join(' · '),
-                        style: tt.bodySmall?.copyWith(color: ep?.item != null ? cs.primary : cs.onSurfaceVariant),
+                        style: tt.bodySmall?.copyWith(
+                            color: ep?.item != null || textDeals.isNotEmpty ? cs.primary : cs.onSurfaceVariant),
+                      ),
+                    if (alt != null && !i.done)
+                      GestureDetector(
+                        onTap: () => _openItem(i),
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: Text(
+                            'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(alt.product.unit)} ‹',
+                            style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
+                          ),
+                        ),
                       ),
                   ]),
                 ),
+                if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
+                  _DealPill(text: ep?.item != null ? '−${pctText(ep!.item!.pct)}' : 'מבצע'),
                 if (!i.done) _qty(i),
               ]),
             ),
           ),
         ),
       ),
+    );
+  }
+
+  Widget _dealBanner(int n) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [
+        Icon(Icons.local_offer_rounded, size: 18, color: cs.onSecondaryContainer),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(
+              n == 1 ? 'פריט אחד ברשימה במבצע עכשיו' : '$n פריטים ברשימה במבצע עכשיו',
+              style: TextStyle(color: cs.onSecondaryContainer, fontWeight: FontWeight.w600),
+            ),
+            Text('לחיצה ארוכה על פריט מראה את המבצע וחלופות זולות',
+                style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _deptHeader(String dept, {bool first = false}) {
+    final g = CategoryStyles.group(dept);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(8, first ? 4 : 14, 8, 4),
+      child: Row(children: [
+        Container(width: 8, height: 8, decoration: BoxDecoration(color: g.color, shape: BoxShape.circle)),
+        const SizedBox(width: 8),
+        Text(dept, style: Theme.of(context).textTheme.titleSmall),
+      ]),
+    );
+  }
+
+  /// One-tap chips for regular products (pinned, then often bought) that aren't on the list now.
+  Widget _staplesRow() {
+    final pinned = sl.staples.where((s) => !sl.isOpen(s.name, s.code)).toList();
+    final freq = sl.frequent().where((s) => !sl.isOpen(s.name, s.code)).toList();
+    if (sl.staples.isEmpty && freq.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 48,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        physics: kScrollPhysics,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        children: [
+          _Pill(
+            icon: Icons.push_pin_outlined,
+            label: pinned.length > 1 ? 'קבועים · הוסף הכל' : 'קבועים',
+            strong: true,
+            onTap: () {
+              if (pinned.length > 1) {
+                Haptics.commit();
+                sl.addItems([for (final s in pinned) (name: s.name, code: s.code)]);
+              } else {
+                _staplesSheet();
+              }
+            },
+          ),
+          for (final s in [...pinned, ...freq]) ...[
+            const SizedBox(width: 6),
+            _Pill(icon: Icons.add_rounded, label: _short(s.name), onTap: () => _add(s.name, code: s.code)),
+          ],
+          const SizedBox(width: 6),
+          _Pill(icon: Icons.tune_rounded, label: 'עריכה', onTap: _staplesSheet),
+        ],
+      ),
+    );
+  }
+
+  static String _short(String name) {
+    final w = name.split(RegExp(r'\s+'));
+    return w.length <= 3 ? name : w.take(3).join(' ');
+  }
+
+  void _staplesSheet() {
+    Haptics.select();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => const _StaplesSheet(),
     );
   }
 
@@ -512,6 +759,230 @@ class _ShareHouseholdState extends State<_ShareHousehold> {
         if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
         if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!)),
       ]),
+    );
+  }
+}
+
+/// Compact tappable pill for the regular-products row (sized to its text; chips clip Hebrew labels on web).
+class _Pill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool strong;
+  const _Pill({required this.icon, required this.label, required this.onTap, this.strong = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final fg = strong ? cs.onSecondaryContainer : cs.onSurface;
+    return Pressable(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 14, 0),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: strong ? cs.secondaryContainer : cs.surfaceContainerLowest,
+          borderRadius: BorderRadius.circular(20),
+          border: strong ? null : Border.all(color: cs.outlineVariant),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 18, color: strong ? fg : cs.primary),
+          const SizedBox(width: 6),
+          Text(label, softWrap: false, style: TextStyle(color: fg, fontSize: 14, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Small solid tag on list rows that are on deal now.
+class _DealPill extends StatelessWidget {
+  final String text;
+  const _DealPill({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsetsDirectional.only(start: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(8)),
+      child: Text(text,
+          textDirection: TextDirection.ltr,
+          style: TextStyle(color: cs.onPrimary, fontSize: 12, fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// Manage regular products: pinned ones, often-bought suggestions, and items on the list now.
+class _StaplesSheet extends StatelessWidget {
+  const _StaplesSheet();
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: ShoppingList.instance,
+      builder: (context, _) {
+        final sl = ShoppingList.instance;
+        final freq = sl.frequent(min: 2, limit: 12);
+        final onList = [
+          for (final i in sl.items)
+            if (!sl.isStaple(i.name, i.code)) Staple(i.name, i.code),
+        ];
+        Widget tile(Staple s, bool pinned) => ListTile(
+              dense: true,
+              title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: s.count > 0 ? Text('נקנה ${s.count} פעמים') : null,
+              trailing: IconButton(
+                icon: Icon(pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+                    color: pinned ? cs.primary : null),
+                tooltip: pinned ? 'הסר מהקבועים' : 'הוסף לקבועים',
+                onPressed: () {
+                  Haptics.select();
+                  sl.toggleStaple(s.name, s.code);
+                },
+              ),
+            );
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          maxChildSize: 0.92,
+          builder: (_, ctl) => ListView(
+            controller: ctl,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text('מוצרים קבועים', style: display(context, 22, weight: FontWeight.w700)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                child: Text('מה שמסומן כאן מופיע מעל הרשימה, ומוסיפים אותו בלחיצה אחת.',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ),
+              if (sl.staples.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(8),
+                  child: Text('עוד אין קבועים. סמן נעץ ליד מוצר כדי להוסיף.'),
+                ),
+              for (final s in sl.staples) tile(s, true),
+              if (freq.isNotEmpty) ...[
+                Padding(padding: const EdgeInsets.fromLTRB(8, 16, 8, 4), child: Text('קונה הרבה', style: tt.titleSmall)),
+                for (final s in freq) tile(s, false),
+              ],
+              if (onList.isNotEmpty) ...[
+                Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 16, 8, 4), child: Text('ברשימה עכשיו', style: tt.titleSmall)),
+                for (final s in onList) tile(s, false),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A free-text item ("חלב"): today's deals that match it, and a way to turn it into a specific product.
+class _TextItemSheet extends StatelessWidget {
+  final ListItem item;
+  final List<Deal> deals;
+  final Catalog? catalog;
+  final Map<String, Deal> dealsById;
+  final Set<String> skip;
+  final String storeName;
+  const _TextItemSheet({
+    required this.item,
+    required this.deals,
+    required this.catalog,
+    required this.dealsById,
+    required this.skip,
+    required this.storeName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+    final sl = ShoppingList.instance;
+    // cheapest matching products per kg / litre, to pick one
+    final products = (catalog?.search(item.name, limit: 40) ?? const <Product>[])
+        .where((p) => p.perUnit != null && p.unit != null)
+        .map((p) => (p: p, pu: effectivePerUnit(p, dealsById, skipTags: skip)!))
+        .toList()
+      ..sort((a, b) => a.pu.compareTo(b.pu));
+    final units = products.map((e) => e.p.unit).toSet();
+    final cheapest = units.length == 1 ? products.take(5).toList() : const <({Product p, double pu})>[];
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.6,
+      maxChildSize: 0.92,
+      builder: (_, ctl) => ListView(
+        controller: ctl,
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(children: [
+              Expanded(child: Text(item.name, style: display(context, 22, weight: FontWeight.w700))),
+              ListenableBuilder(
+                listenable: sl,
+                builder: (_, __) {
+                  final on = sl.isStaple(item.name, null);
+                  return IconButton(
+                    icon: Icon(on ? Icons.push_pin_rounded : Icons.push_pin_outlined, color: on ? cs.primary : null),
+                    tooltip: on ? 'הסר מהקבועים' : 'מוצר קבוע',
+                    onPressed: () {
+                      Haptics.select();
+                      sl.toggleStaple(item.name, null);
+                    },
+                  );
+                },
+              ),
+            ]),
+          ),
+          if (deals.isNotEmpty) ...[
+            Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 4), child: Text('במבצע עכשיו', style: tt.titleSmall)),
+            for (final d in deals)
+              ListTile(
+                title: Text(d.desc, maxLines: 2, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${offerText(d)} · ${pctText(d.pct)} הנחה'),
+                trailing: TextButton(
+                  onPressed: () {
+                    Haptics.commit();
+                    sl.replaceItem(item.id, d.best.name, d.best.code);
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('בחר'),
+                ),
+                onTap: () => showDealSheet(context, d, storeName),
+              ),
+          ],
+          if (cheapest.isNotEmpty) ...[
+            Padding(
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 4),
+                child: Text('הכי זול ${perUnitLabel(cheapest.first.p.unit)}', style: tt.titleSmall)),
+            for (final e in cheapest)
+              ListTile(
+                title: Text(e.p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('₪${money(e.pu)} ${perUnitLabel(e.p.unit)}'),
+                trailing: TextButton(
+                  onPressed: () {
+                    Haptics.commit();
+                    sl.replaceItem(item.id, e.p.name, e.p.code);
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('בחר'),
+                ),
+              ),
+          ],
+          if (deals.isEmpty && cheapest.isEmpty)
+            const Padding(padding: EdgeInsets.all(16), child: Text('אין כרגע מבצע שמתאים לפריט הזה.')),
+        ],
+      ),
     );
   }
 }

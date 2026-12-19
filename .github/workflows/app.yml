@@ -26,9 +26,11 @@ jobs:
         run: |
           flutter --version
           flutter create . --platforms=android --org com.bogoch --project-name rami_sales
-          rm -rf test
+          rm -f test/widget_test.dart  # the template test; our own tests stay
           python3 tool/patch_android.py
       - run: flutter pub get
+      - name: Tests
+        run: flutter test
       - name: App icon and splash
         run: |
           dart run flutter_launcher_icons
@@ -103,7 +105,7 @@ jobs:
       - name: Build web
         run: |
           flutter create . --platforms=web --org com.bogoch --project-name rami_sales
-          rm -rf test
+          rm -f test/widget_test.dart
           flutter build web --release --base-href /
       - uses: actions/setup-python@v6
         with: { python-version: "3.12" }
