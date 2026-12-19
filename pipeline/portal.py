@@ -16,7 +16,10 @@ CHAIN_ID = "7290058140886"
 
 # PriceFull7290058140886-001-023-20261013-001009.gz
 FILE_RE = re.compile(
-    r"^(?P<kind>PriceFull|PromoFull|Price|Promo|Stores)(?P<chain>\d+)-(?:(?P<sub>\d+)-)?(?P<store>\d+)-(?P<ts>\d{8}-?\d{4,6})",
+    r"^(?P<kind>PriceFull|PromoFull|Price|Promo|Stores)(?P<chain>\d+)-(?:(?P<sub>\d+)-)?(?P<store>\d+)-(?P<ts>\d{8}-?\d{4,6})"
+    # only real data files: on 2026-12-19 the portal also served "<name>.gz.locked" files whose content starts
+    # with b"RNSMWARE" (not gzip, not XML), so anything with another extension is ignored
+    r"(?:\.(?:gz|zip|xml))?$",
     re.I,
 )
 
@@ -63,9 +66,12 @@ def _list_files() -> list[RemoteFile]:
         except Exception:  # noqa: BLE001
             ftp.close()
     out = []
+    odd = []
     for name, size in raw:
         m = FILE_RE.match(name)
         if not m:
+            if name[:4] in ("Pric", "Prom", "Stor"):
+                odd.append(name)
             continue
         out.append(
             RemoteFile(
@@ -76,6 +82,8 @@ def _list_files() -> list[RemoteFile]:
                 size=size,
             )
         )
+    if odd:
+        print(f"WARNING: ignored {len(odd)} files with unexpected names, e.g. {odd[:3]}")
     return out
 
 
@@ -97,6 +105,10 @@ def decompress(data: bytes) -> bytes:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             return z.read(z.namelist()[0])
     return data
+
+
+class NotXML(ValueError):
+    pass
 
 
 def looks_like_xml(data: bytes) -> bool:
@@ -131,15 +143,19 @@ class Downloader:
     def get(self, name: str, tries: int = 5) -> bytes:
         last: Exception | None = None
         for attempt in range(tries):
+            if isinstance(last, NotXML):
+                break  # the file itself is bad; downloading it again won't help
             try:
                 buf = io.BytesIO()
                 self._ftp().retrbinary("RETR " + name, buf.write)
                 raw = buf.getvalue()
                 data = decompress(raw)
                 if not looks_like_xml(data):
-                    # Seen on CI with many parallel connections: the transfer returns bytes that are not the file.
-                    raise ValueError(f"not XML ({len(raw)} bytes, starts {raw[:24]!r})")
+                    # e.g. the "RNSMWARE..." content of the .locked files seen on 2026-12-19
+                    raise NotXML(f"not XML ({len(raw)} bytes, starts {raw[:24]!r})")
                 return data
+            except NotXML as e:
+                last = e
             except Exception as e:  # noqa: BLE001
                 last = e
                 self._drop()

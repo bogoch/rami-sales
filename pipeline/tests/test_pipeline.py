@@ -167,6 +167,14 @@ def test_looks_like_xml():
     assert not portal.looks_like_xml(b'')
     assert not portal.looks_like_xml(b'\x00\x13garbage<Root/>')
 
+def test_file_names():
+    import portal
+    ok = "PriceFull7290058140886-001-023-20261219-001008.gz"
+    assert portal.FILE_RE.match(ok)["store"] == "023"
+    assert portal.FILE_RE.match("Stores7290058140886-000-20261219-050000.xml")
+    assert portal.FILE_RE.match("Price7290058140886-001-023-202612190600")
+    assert not portal.FILE_RE.match(ok + ".locked")
+
 def test_config():
     cfg = build.load_config()
     assert "23" in cfg["stores"] and "all" not in cfg["stores"], cfg
@@ -188,4 +196,4 @@ def test_categories():
     assert "cleaning" in c("נייר טואלט לילי")
 
 if __name__ == "__main__":
-    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_config(); print("ok")
+    test_build(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); print("ok")
