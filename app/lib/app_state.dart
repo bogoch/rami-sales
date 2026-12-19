@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'aisle_order.dart';
 import 'budget.dart';
 import 'recipes.dart';
 import 'settings.dart';
@@ -18,6 +19,7 @@ Future<void> loadAll(Settings settings, {bool notify = false}) async {
     ('shopping list', ShoppingList.instance, ShoppingList.instance.load),
     ('budget', Budget.instance, Budget.instance.load),
     ('recipes', Recipes.instance, Recipes.instance.load),
+    ('aisle order', AisleOrder.instance, AisleOrder.instance.load),
   ];
   for (final (name, model, load) in models) {
     try {

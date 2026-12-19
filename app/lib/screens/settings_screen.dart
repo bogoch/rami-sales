@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../aisle_order.dart';
 import '../backup.dart';
 import '../club_card.dart';
 
@@ -23,7 +24,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: Listenable.merge([settings, updater]),
+      listenable: Listenable.merge([settings, updater, AisleOrder.instance]),
       builder: (context, _) {
         final s = settings;
         final tt = Theme.of(context).textTheme;
@@ -58,6 +59,20 @@ class SettingsScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => _editClubNumber(context, s),
               ),
+              if (AisleOrder.instance.isLearned)
+                ListTile(
+                  leading: const Icon(Icons.route_outlined),
+                  title: const Text('סדר מחלקות ברשימה'),
+                  subtitle: Text('נלמד מ־${AisleOrder.instance.tripCount} קניות במצב סופר'),
+                  trailing: TextButton(
+                    onPressed: () {
+                      AisleOrder.instance.reset();
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(const SnackBar(content: Text('הסדר חזר לברירת המחדל')));
+                    },
+                    child: const Text('איפוס'),
+                  ),
+                ),
               const Divider(),
               _Section('מה נחשב "מבצע טוב"'),
               ListTile(

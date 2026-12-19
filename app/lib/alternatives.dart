@@ -86,8 +86,12 @@ const departmentOrder = [
 ];
 const otherDepartment = 'אחר';
 
+/// The order [departmentRank] uses: [departmentOrder], or the family's own walk once store mode has learned it
+/// (always a reordering of [departmentOrder]; see aisle_order.dart).
+List<String> departmentOrderInUse = departmentOrder;
+
 int departmentRank(String dept) {
-  final i = departmentOrder.indexOf(dept);
+  final i = departmentOrderInUse.indexOf(dept);
   return i < 0 ? departmentOrder.length : i;
 }
 

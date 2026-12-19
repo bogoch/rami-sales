@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../aisle_order.dart';
 import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
@@ -102,6 +103,7 @@ class _ListScreenState extends State<ListScreen> {
   void initState() {
     super.initState();
     sl.addListener(_changed);
+    AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
     _loadCatalog();
     listScanRequested.addListener(_onScanRequest);
@@ -175,6 +177,7 @@ class _ListScreenState extends State<ListScreen> {
   void dispose() {
     listScanRequested.removeListener(_onScanRequest);
     sl.removeListener(_changed);
+    AisleOrder.instance.removeListener(_changed);
     _ctl.dispose();
     _focus.dispose();
     super.dispose();
@@ -468,7 +471,11 @@ class _ListScreenState extends State<ListScreen> {
         actions: [
           if (open.length > 1)
             IconButton(
-              tooltip: sl.byDepartment ? 'לפי סדר ההוספה' : 'סדר לפי מחלקות בסופר',
+              tooltip: sl.byDepartment
+                  ? 'לפי סדר ההוספה'
+                  : AisleOrder.instance.isLearned
+                      ? 'סדר לפי הסדר שלכם בסופר'
+                      : 'סדר לפי מחלקות בסופר',
               isSelected: sl.byDepartment,
               icon: const Icon(Icons.storefront_outlined),
               selectedIcon: const Icon(Icons.storefront_rounded),
@@ -566,7 +573,7 @@ class _ListScreenState extends State<ListScreen> {
                         if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total + inCart),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
-                            _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length)),
+                            _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length), top: k == 0),
                           _row(open[k]),
                         ],
                         if (done.isNotEmpty)
@@ -1012,14 +1019,21 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
-  Widget _deptHeader(String dept, {bool first = false}) {
+  /// [top]: the list's first heading, which also says when the order was learned from the family's trips.
+  Widget _deptHeader(String dept, {bool first = false, bool top = false}) {
     final g = CategoryStyles.group(dept);
+    final tt = Theme.of(context).textTheme;
     return Padding(
       padding: EdgeInsets.fromLTRB(8, first ? 4 : 14, 8, 4),
       child: Row(children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: g.color, shape: BoxShape.circle)),
         const SizedBox(width: 8),
-        Text(dept, style: Theme.of(context).textTheme.titleSmall),
+        Flexible(child: Text(dept, style: tt.titleSmall, overflow: TextOverflow.ellipsis)),
+        if (top && AisleOrder.instance.isLearned) ...[
+          const Spacer(),
+          Text('לפי הסדר שלכם בסופר',
+              style: tt.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        ],
       ]),
     );
   }

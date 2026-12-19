@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../aisle_order.dart';
 import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
@@ -109,6 +110,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     sl.removeListener(_changed);
     _scroll.dispose();
     _flushLeaving();
+    AisleOrder.instance.recordTrip(_walk).catchError((_) {});
     super.dispose();
   }
 
@@ -124,6 +126,11 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   List<String> _shown = const [];
   /// A scan is under way: a second tap doesn't open a second camera.
   bool _scanning = false;
+  /// Departments of the rows ticked this trip, in tick order, to learn the family's walk (aisle_order.dart).
+  final List<String> _walk = [];
+
+  /// A tick that went into the cart: note its department for the learned order.
+  void _ticked(ListItem i) => _walk.add(widget.department(i));
 
   void _changed() {
     if (mounted) setState(() {});
@@ -132,7 +139,10 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   /// Ticks still in their half-second "leaving" moment count as in the cart.
   void _flushLeaving() {
     for (final id in _leaving.toList()) {
-      if (sl.items.any((x) => x.id == id && !x.done)) sl.toggleDone(id);
+      final i = sl.items.where((x) => x.id == id && !x.done).firstOrNull;
+      if (i == null) continue;
+      _ticked(i);
+      sl.toggleDone(id);
     }
     _leaving.clear();
   }
@@ -154,6 +164,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     setState(() => _leaving.add(i.id));
     Future.delayed(hold, () {
       if (!mounted || !_leaving.remove(i.id)) return;
+      _ticked(i);
       sl.toggleDone(i.id);
     });
     final m = ScaffoldMessenger.of(context);

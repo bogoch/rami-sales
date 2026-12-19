@@ -1,0 +1,156 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rami_sales/aisle_order.dart';
+import 'package:rami_sales/alternatives.dart';
+import 'package:rami_sales/backup.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const veg = 'פירות וירקות', bread = 'לחם ומאפים', dairy = 'מוצרי חלב וביצים', meat = 'בשר ודגים';
+const pantry = 'מזווה', snacks = 'חטיפים ומתוקים', drinks = 'שתייה', frozen = 'קפואים', home = 'בית וטיפוח';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  tearDown(() => departmentOrderInUse = departmentOrder);
+
+  group('tripWalk', () {
+    test('keeps the order departments were first ticked, once each', () {
+      expect(tripWalk([dairy, dairy, veg, dairy, frozen, veg]), [dairy, veg, frozen]);
+    });
+    test('skips unknown departments', () {
+      expect(tripWalk([otherDepartment, dairy, 'משהו', veg, otherDepartment, frozen]), [dairy, veg, frozen]);
+    });
+    test('a trip with fewer than 3 departments is ignored', () {
+      expect(tripWalk([dairy, veg, otherDepartment, dairy]), isEmpty);
+      expect(tripWalk(const []), isEmpty);
+    });
+  });
+
+  group('addTripWalk', () {
+    test('keeps the last 5 trips', () {
+      var trips = <List<String>>[];
+      for (var k = 0; k < 7; k++) {
+        trips = addTripWalk(trips, [veg, dairy, k.isEven ? frozen : meat]);
+      }
+      expect(trips.length, maxAisleTrips);
+      expect(trips.last, [veg, dairy, frozen]);
+    });
+    test('an empty walk changes nothing', () {
+      final trips = [
+        [veg, dairy, frozen]
+      ];
+      expect(identical(addTripWalk(trips, const []), trips), isTrue);
+    });
+  });
+
+  group('learnedDepartmentOrder', () {
+    test('needs at least 2 usable trips', () {
+      expect(learnedDepartmentOrder(const []), isNull);
+      expect(
+          learnedDepartmentOrder([
+            [frozen, dairy, veg]
+          ]),
+          isNull);
+      expect(
+          learnedDepartmentOrder([
+            [frozen, dairy, veg],
+            [dairy, veg], // too short, doesn't count
+          ]),
+          isNull);
+    });
+
+    test('follows the family walk and always holds every department once', () {
+      final o = learnedDepartmentOrder([
+        [frozen, dairy, drinks, veg],
+        [frozen, drinks, dairy, veg],
+      ])!;
+      expect(o.toSet(), departmentOrder.toSet());
+      expect(o.length, departmentOrder.length);
+      expect(o.indexOf(frozen) < o.indexOf(dairy), isTrue);
+      expect(o.indexOf(dairy) < o.indexOf(veg), isTrue);
+      expect(o.indexOf(drinks) < o.indexOf(veg), isTrue);
+      expect(o.first, frozen); // average position 0
+      expect(o.last == veg || o.last == home, isTrue);
+    });
+
+    test('averages positions across trips', () {
+      // bread: 0 and 1 → 0.5; dairy: 0.5 and 0.5 → 0.5 (tie → default order: bread first); meat: 1 and 0 → 0.5
+      final o = learnedDepartmentOrder([
+        [bread, dairy, meat],
+        [meat, dairy, bread],
+      ])!;
+      expect(o.indexOf(bread) < o.indexOf(dairy), isTrue);
+      expect(o.indexOf(dairy) < o.indexOf(meat), isTrue);
+    });
+
+    test('unseen departments keep their default relative order', () {
+      final o = learnedDepartmentOrder([
+        [home, frozen, veg],
+        [home, frozen, veg],
+      ])!;
+      final unseen = o.where((d) => ![home, frozen, veg].contains(d)).toList();
+      expect(unseen, [bread, dairy, meat, pantry, snacks, drinks]);
+      expect(o.first, home);
+    });
+  });
+
+  group('departmentRank', () {
+    test('uses the learned order when set, and the default otherwise', () {
+      expect(departmentRank(veg) < departmentRank(frozen), isTrue);
+      departmentOrderInUse = learnedDepartmentOrder([
+        [frozen, dairy, veg],
+        [frozen, dairy, veg],
+      ])!;
+      expect(departmentRank(frozen) < departmentRank(veg), isTrue);
+      expect(departmentRank(otherDepartment), departmentOrder.length);
+    });
+  });
+
+  group('AisleOrder', () {
+    test('records trips, learns after the second, and reset goes back to default', () async {
+      SharedPreferences.setMockInitialValues({});
+      final a = AisleOrder.instance;
+      await a.load();
+      expect(a.isLearned, isFalse);
+      await a.recordTrip([frozen, otherDepartment, dairy, veg]);
+      await a.recordTrip([dairy, veg]); // too short: ignored
+      expect(a.tripCount, 1);
+      expect(departmentRank(veg) < departmentRank(frozen), isTrue);
+      await a.recordTrip([frozen, dairy, veg]);
+      expect(a.isLearned, isTrue);
+      expect(departmentRank(frozen) < departmentRank(veg), isTrue);
+
+      await a.load(); // survives a restart
+      expect(a.tripCount, 2);
+      expect(departmentRank(frozen) < departmentRank(veg), isTrue);
+
+      await a.reset();
+      expect(a.isLearned, isFalse);
+      expect(departmentRank(veg) < departmentRank(frozen), isTrue);
+      expect((await SharedPreferences.getInstance()).containsKey(aisleTripsKey), isFalse);
+    });
+
+    test('a broken stored value loads as no trips', () async {
+      SharedPreferences.setMockInitialValues({aisleTripsKey: 'not json'});
+      await AisleOrder.instance.load();
+      expect(AisleOrder.instance.trips, isEmpty);
+      expect(departmentOrderInUse, departmentOrder);
+    });
+  });
+
+  group('backup', () {
+    test('learned trips round-trip', () {
+      final trips = jsonEncode([
+        [frozen, dairy, veg]
+      ]);
+      final v = decodeBackup(encodeBackup({aisleTripsKey: trips, 'storeId': '23'}, DateTime(2026, 12, 19)));
+      expect(v[aisleTripsKey], trips);
+    });
+    test('a bad value rejects the backup instead of crashing later', () {
+      for (final bad in ['{"a":1}', '[[1,2]]', 'nope', '[3]']) {
+        final text = encodeBackup({aisleTripsKey: bad, 'storeId': '23'}, DateTime(2026, 12, 19));
+        expect(() => decodeBackup(text), throwsFormatException, reason: bad);
+      }
+    });
+  });
+}

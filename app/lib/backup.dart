@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'aisle_order.dart';
 import 'app_state.dart';
 import 'budget.dart';
 import 'recipes.dart';
@@ -62,6 +63,7 @@ final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
   'recipes': (_Kind.text, _jsonList(Recipe.fromJson)),
   'trips': (_Kind.text, _jsonList(Trip.fromJson)),
   'boughtCounts': (_Kind.text, _checkBoughtCounts),
+  aisleTripsKey: (_Kind.text, _checkAisleTrips),
 };
 
 void Function(String) _jsonList(Object Function(Map<String, dynamic>) parse) => (raw) {
@@ -72,6 +74,14 @@ void Function(String) _jsonList(Object Function(Map<String, dynamic>) parse) => 
 
 void _checkDigits(String raw) {
   if (!RegExp(r'^[0-9]*$').hasMatch(raw)) throw const FormatException('digits only');
+}
+
+void _checkAisleTrips(String raw) {
+  for (final t in jsonDecode(raw) as List) {
+    for (final d in t as List) {
+      d as String;
+    }
+  }
 }
 
 void _checkBoughtCounts(String raw) {
