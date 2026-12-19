@@ -224,6 +224,7 @@ void showProductSheet(
   required Map<String, Deal> dealsById,
   Catalog? catalog,
   void Function(Product)? onReplace,
+  Widget? footer,
 }) {
   Haptics.select();
   showModalBottomSheet(
@@ -231,7 +232,7 @@ void showProductSheet(
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => ProductSheet(
-        product: p, settings: settings, api: api, dealsById: dealsById, catalog: catalog, onReplace: onReplace),
+        product: p, settings: settings, api: api, dealsById: dealsById, catalog: catalog, onReplace: onReplace, footer: footer),
   );
 }
 
@@ -242,6 +243,9 @@ class ProductSheet extends StatefulWidget {
   final Map<String, Deal> dealsById;
   final Catalog? catalog;
   final void Function(Product)? onReplace;
+
+  /// Extra controls at the bottom (the shopping list puts the item's note there).
+  final Widget? footer;
   const ProductSheet(
       {super.key,
       required this.product,
@@ -249,7 +253,8 @@ class ProductSheet extends StatefulWidget {
       required this.api,
       required this.dealsById,
       this.catalog,
-      this.onReplace});
+      this.onReplace,
+      this.footer});
 
   @override
   State<ProductSheet> createState() => _ProductSheetState();
@@ -490,6 +495,7 @@ class _ProductSheetState extends State<ProductSheet> {
               },
             ),
           ]),
+          if (widget.footer != null) widget.footer!,
         ]),
       ),
     );
