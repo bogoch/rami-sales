@@ -95,12 +95,13 @@ class _PricesScreenState extends State<PricesScreen> {
         : showNew
             ? newList
                 .where((p) =>
-                    (!_promoOnly || p.promoId != null) &&
+                    (!_promoOnly || effectivePrice(p, _dealsById, skipTags: widget.settings.hiddenTags).deal != null) &&
                     (_q.length < 2 || p.matches(_q.toLowerCase().split(RegExp(r'\s+')))))
                 .toList()
             : _q.length < 2
                 ? const <Product>[]
-                : cat.search(_q, limit: 80, onPromoOnly: _promoOnly);
+                : cat.search(_q,
+                    limit: 80, onPromoOnly: _promoOnly, dealsById: _dealsById, skipTags: widget.settings.hiddenTags);
     return Scaffold(
       appBar: AppBar(title: Text('מחירים · ${widget.settings.storeName}')),
       body: Column(children: [
