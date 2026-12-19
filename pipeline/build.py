@@ -7,6 +7,9 @@ Output (in --out):
   deals/<storeId>.json      ranked deals (>= MIN_EXPORT_PCT) for one store
   catalog/<storeId>.json    every product in the store (compact rows) for search / tracking / barcode
 
+Stores that are not built in this run (for example the nightly-only stores during a 3-hourly run, or a store
+whose download failed) keep their last published files: with --carry-from, they are copied from the live site.
+
 History (in --history, persisted on the `history` branch):
   <storeId>.json.gz         {"prices": {code: {YYYYMMDD: price}}, "promos": {promoId: firstSeen}}
 """
@@ -18,6 +21,7 @@ import json
 import sys
 import time
 import traceback
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -53,6 +57,65 @@ def load_history(path: Path) -> dict | None:
 def save_history(path: Path, hist: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(gzip.compress(json.dumps(hist, separators=(",", ":")).encode(), 9))
+
+
+CARRIED_FILES = ("deals", "catalog", "stats")
+
+
+def load_config() -> dict:
+    return json.loads((Path(__file__).parent / "data" / "config.json").read_text(encoding="utf-8"))
+
+
+def _fetch(url: str, tries: int = 3) -> bytes:
+    last: Exception | None = None
+    for attempt in range(tries):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "rami-sales-pipeline"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                return r.read()
+        except Exception as e:  # noqa: BLE001
+            last = e
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"{url}: {last!r}")
+
+
+def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 8) -> dict[str, dict]:
+    """Copy the last published files of every store that has data on the live site and is not in `skip`.
+
+    Returns {store_id: live stores.json row} for the stores that were copied completely.
+    """
+    fetch = fetch or _fetch
+    try:
+        live = json.loads(fetch(f"{base}/stores.json"))
+    except Exception as e:  # noqa: BLE001 - first deploy, or the site is down: nothing to carry
+        print(f"carry-over: no live stores.json ({e!r})")
+        return {}
+    live_generated = live.get("generated")
+    rows = {r["id"]: r for r in live.get("stores", []) if r.get("hasData") and r["id"] not in skip}
+
+    def copy(sid: str):
+        blobs = {kind: fetch(f"{base}/{kind}/{sid}.json") for kind in CARRIED_FILES}
+        for kind, data in blobs.items():
+            json.loads(data)  # never republish a truncated file
+            path = out / kind / f"{sid}.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        return sid
+
+    carried: dict[str, dict] = {}
+    with ThreadPoolExecutor(max_workers=threads) as ex:
+        futs = {ex.submit(copy, sid): sid for sid in rows}
+        for fut in as_completed(futs):
+            sid = futs[fut]
+            try:
+                fut.result()
+                row = dict(rows[sid])
+                row.setdefault("updated", live_generated)
+                carried[sid] = row
+            except Exception as e:  # noqa: BLE001
+                print(f"  carry-over of store {sid} failed: {e!r}")
+    print(f"carry-over: {len(carried)}/{len(rows)} stores copied from {base}")
+    return carried
 
 
 def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, today, generated, files=()):
@@ -185,6 +248,7 @@ def main() -> int:
     ap.add_argument("--history", default="history")
     ap.add_argument("--stores", help="comma separated store ids or 'all' (default: data/config.json)")
     ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--carry-from", help="live site URL: keep the published files of stores not built in this run")
     args = ap.parse_args()
     out, hist_dir = Path(args.out), Path(args.history)
     now = datetime.now(TZ)
@@ -200,10 +264,9 @@ def main() -> int:
 
     price_files = portal.latest_by_store(files, "pricefull")
     promo_files = portal.latest_by_store(files, "promofull")
-    if args.stores:
-        wanted_list = args.stores.split(",")
-    else:
-        wanted_list = json.loads((Path(__file__).parent / "data" / "config.json").read_text(encoding="utf-8"))["stores"]
+    config = load_config()
+    fixed = [str(int(x)) for x in config["stores"] if x != "all"]
+    wanted_list = args.stores.split(",") if args.stores else config["stores"]
     wanted = None if "all" in wanted_list else {str(int(x)) for x in wanted_list}
     targets = [s for s in stores if s.id in price_files and (wanted is None or s.id in wanted)]
     print(f"stores with PriceFull: {len(targets)}")
@@ -226,11 +289,30 @@ def main() -> int:
                 print(f"  store {sid} FAILED")
                 traceback.print_exc()
 
-    coords = geocode.resolve([s for s in stores if s.id in results])
+    carried = carry_over(args.carry_from.rstrip("/"), out, set(results)) if args.carry_from else {}
+
+    coords = geocode.resolve([s for s in stores if s.id in results or s.id in carried])
     store_rows = []
     for s in stores:
         c = coords.get(s.id, {})
         r = results.get(s.id)
+        old = carried.get(s.id)
+        if r is None and old is not None:
+            store_rows.append({
+                "id": s.id,
+                "name": s.name,
+                "address": s.address,
+                "city": s.city,
+                "lat": c.get("lat"),
+                "lon": c.get("lon"),
+                "coordSrc": c.get("src"),
+                "hasData": True,
+                "deals": old.get("deals", 0),
+                "items": old.get("items", 0),
+                "updated": old.get("updated"),
+                "fixed": s.id in fixed,
+            })
+            continue
         store_rows.append({
             "id": s.id,
             "name": s.name,
@@ -242,8 +324,16 @@ def main() -> int:
             "hasData": r is not None,
             "deals": r["deals"] if r else 0,
             "items": r["items"] if r else 0,
+            "updated": generated if r else None,
+            "fixed": s.id in fixed,
         })
-    dump(out / "stores.json", {"schema": SCHEMA, "generated": generated, "defaultStore": "23", "stores": store_rows})
+    dump(out / "stores.json", {
+        "schema": SCHEMA,
+        "generated": generated,
+        "defaultStore": "23",
+        "fixedStores": fixed,
+        "stores": store_rows,
+    })
     dump(out / "categories.json", {"schema": SCHEMA, "categories": cat.public()})
     dump(out / "meta.json", {
         "schema": SCHEMA,
@@ -252,15 +342,16 @@ def main() -> int:
         "storesFile": stores_file.name,
         "storesOk": len(results),
         "storesFailed": failures,
+        "storesCarried": sorted(carried, key=int),
     })
     (out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>rami-sales data</title>"
-        f"<p dir=rtl>נתוני מבצעים רמי לוי · עודכן {generated} · {len(results)} סניפים."
+        f"<p dir=rtl>נתוני מבצעים רמי לוי · עודכן {generated} · {len(results)} סניפים עודכנו, {len(carried)} מריצה קודמת."
         " <a href=stores.json>stores.json</a> · <a href=deals/23.json>deals/23.json</a></p>",
         encoding="utf-8",
     )
     located = sum(1 for r in store_rows if r["lat"] is not None)
-    print(f"done: {len(results)} ok, {len(failures)} failed, {located}/{len(store_rows)} stores located")
+    print(f"done: {len(results)} ok, {len(failures)} failed, {len(carried)} carried, {located}/{len(store_rows)} stores located")
     # fail the run (so GitHub emails) only if most stores failed
     return 1 if len(results) < max(1, len(targets) // 2) else 0
 

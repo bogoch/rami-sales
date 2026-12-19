@@ -1,7 +1,11 @@
 name: daily-build
 on:
   schedule:
-    - cron: "23 */3 * * *"   # every 3 hours (nightly full files + intraday partial updates)
+    # Times are UTC. Night run (03:23/04:23 Israel time): every store, after the nightly full files are published.
+    - cron: "23 1 * * *"
+    # Every 3 hours during the day: only the fixed stores in pipeline/data/config.json (intraday partial updates).
+    # The other stores keep last night's files (build.py --carry-from).
+    - cron: "23 4,7,10,13,16,19,22 * * *"
   workflow_dispatch:
     inputs:
       stores:
@@ -18,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 75
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -34,8 +38,17 @@ jobs:
             "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" hist \
             || mkdir -p hist
           rm -rf hist/.git
+      - name: Choose stores
+        id: scope
+        env:
+          INPUT_STORES: ${{ inputs.stores }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ -n "$INPUT_STORES" ]; then echo "args=--stores $INPUT_STORES" >> "$GITHUB_OUTPUT"
+          elif [ "$SCHEDULE" = "23 1 * * *" ]; then echo "args=--stores all --threads 6" >> "$GITHUB_OUTPUT"
+          else echo "args=" >> "$GITHUB_OUTPUT"; fi
       - name: Build
-        run: python pipeline/build.py --out site --history hist ${{ inputs.stores && format('--stores {0}', inputs.stores) || '' }}
+        run: python pipeline/build.py --out site --history hist --carry-from https://bogoch.github.io/rami-sales ${{ steps.scope.outputs.args }}
       - name: Save history (single-commit branch)
         if: ${{ !inputs.stores }}  # ad-hoc runs do not overwrite history
         run: |
@@ -63,5 +76,14 @@ jobs:
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" debug
       - uses: actions/upload-pages-artifact@v3
         with: { path: site }
-      - id: deploy
+      - id: deploy_first
         uses: actions/deploy-pages@v4
+        continue-on-error: true  # the Pages API fails now and then; retry once below
+      - name: Wait before retrying the deploy
+        if: ${{ steps.deploy_first.outcome == 'failure' }}
+        run: sleep 60
+      - id: deploy_retry
+        if: ${{ steps.deploy_first.outcome == 'failure' }}
+        uses: actions/deploy-pages@v4
+      - id: deploy
+        run: echo "page_url=${{ steps.deploy_first.outputs.page_url || steps.deploy_retry.outputs.page_url }}" >> "$GITHUB_OUTPUT"
