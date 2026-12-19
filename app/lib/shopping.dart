@@ -462,6 +462,7 @@ class ShoppingList extends ChangeNotifier {
       if (remote.updateTime != _remoteUpdateTime) {
         _remoteUpdateTime = remote.updateTime;
         items = remote.items;
+        _ended.clear(); // a remote list is not an undo: never reuse an ended trip entry for it
         await _saveLocal();
       }
       syncError = null;
@@ -509,6 +510,7 @@ class ShoppingList extends ChangeNotifier {
     await _p?.setString('household', code);
     final mine = List<ListItem>.from(items);
     items = remote.items;
+    _ended.clear();
     _remoteUpdateTime = remote.updateTime;
     notifyListeners();
     if (mine.isNotEmpty) {
