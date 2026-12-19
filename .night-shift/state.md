@@ -18,3 +18,6 @@
 - 23:31 15 wide screens centered column + share icon + 48px targets → main (review SHIP)
 - 23:33 12 list honest total + less red rows → main (review FIX once: dropped overstated 'עד X%' pill)
 - 23:34 14 deals hero calm dark card + tighter header + one snackbar at a time → main 25abbd6 (review FIX once: refresh offset). Taste call: show Yonatan.
+- 23:45 CI: app-build for 25abbd6 passed (tests, analyze, signed APK) → release v0.1.70
+- 23:47 21 "תמיד במבצע" badge + new-member coupons hidden by default → main (review SHIP)
+- 23:47 27 free-text list items match deals by whole word, product first (+cuts: כנפיים עוף) → main (review FIX once)
