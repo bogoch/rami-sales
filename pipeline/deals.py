@@ -204,9 +204,14 @@ def build_deals(
         for d in computed:
             for c in categorize(d.name):
                 counts[c] = counts.get(c, 0) + 1
+        if not counts:  # no item name says what it is; the promo title may ("בירה סטלה 6*330")
+            for c in categorize(p.description):
+                counts[c] = 1
         best_cats = categorize(computed[0].name)
+        # the promo's own title ("לחם 500 גרם / לחמניות פרו") breaks ties between item categories
+        desc_cats = categorize(p.description)
         order = {c["id"]: i for i, c in enumerate(getattr(categorize, "cats", []))}
-        cats = sorted(counts, key=lambda c: (-counts[c], c not in best_cats, order.get(c, 999)))
+        cats = sorted(counts, key=lambda c: (-counts[c], c not in desc_cats, c not in best_cats, order.get(c, 999)))
         # Keep only categories that cover a real share of the promo's items, so one odd item
         # (e.g. a deodorant "with green tea") doesn't put the whole promo under drinks.
         if cats:
