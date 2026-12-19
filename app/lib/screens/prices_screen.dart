@@ -522,29 +522,30 @@ class _ProductSheetState extends State<ProductSheet> {
             const SizedBox(height: 4),
             for (final a in alts) _altRow(a),
           ],
-          if (s.myStores.length > 1) ...[
-            const SizedBox(height: 12),
-            Text('בסניפים שלך (מחיר רגיל)', style: tt.titleSmall),
+          if (s.myStores.length > 1)
             FutureBuilder<Map<String, double?>>(
               future: _others,
               builder: (_, snap) {
                 if (!snap.hasData) {
                   return const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator());
                 }
+                // Only stores that actually sell it; a list of "no data" rows is noise.
                 final rows = [
                   (s.storeName, p.price as double?),
-                  for (final m in s.myStores.where((m) => m.id != s.storeId)) (m.name, snap.data![m.id]),
+                  for (final m in s.myStores.where((m) => m.id != s.storeId))
+                    if (snap.data![m.id] != null) (m.name, snap.data![m.id]),
                 ];
+                if (rows.length < 2) return const SizedBox.shrink();
                 final cheapest =
                     rows.map((r) => r.$2).whereType<double>().fold<double?>(null, (a, b) => a == null || b < a ? b : a);
-                return Column(children: [
+                return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const SizedBox(height: 12),
+                  Text('בסניפים שלך (מחיר רגיל)', style: tt.titleSmall),
                   for (final r in rows)
-                    _line(r.$1, r.$2 == null ? 'לא נמכר / אין נתונים' : '${nis(r.$2!)}',
-                        color: r.$2 != null && r.$2 == cheapest && rows.length > 1 ? Colors.green.shade700 : null),
+                    _line(r.$1, nis(r.$2!), color: r.$2 == cheapest ? Colors.green.shade700 : null),
                 ]);
               },
             ),
-          ],
           const SizedBox(height: 16),
           Row(children: [
             Expanded(
