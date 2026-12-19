@@ -208,13 +208,15 @@ class _RecipesSheet extends StatelessWidget {
   final Set<String> skip;
   const _RecipesSheet({required this.catalog, required this.dealsById, required this.skip});
 
-  double? _total(Recipe r) {
-    if (catalog == null) return null;
-    var t = 0.0;
+  /// Estimated total, and how many ingredients are on deal right now.
+  ({double total, int onDeal}) _price(Recipe r) {
+    var t = 0.0, n = 0;
     for (final i in r.items) {
-      t += priceIngredient(i, catalog, dealsById, skip)?.price ?? 0;
+      final p = priceIngredient(i, catalog, dealsById, skip);
+      t += p?.price ?? 0;
+      if (p?.onDeal ?? false) n++;
     }
-    return t;
+    return (total: t, onDeal: n);
   }
 
   @override
@@ -225,7 +227,10 @@ class _RecipesSheet extends StatelessWidget {
     return ListenableBuilder(
       listenable: Recipes.instance,
       builder: (context, _) {
-        final rs = Recipes.instance.items;
+        // recipe of the week: the ones with the most ingredients on deal come first
+        final priced = [for (final r in Recipes.instance.items) (r: r, p: _price(r))];
+        final rs = [...priced]..sort((a, b) => b.p.onDeal.compareTo(a.p.onDeal));
+        final best = rs.isNotEmpty && rs.first.p.onDeal >= 2 ? rs.first.r : null;
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -263,16 +268,18 @@ class _RecipesSheet extends StatelessWidget {
                 ],
               ]),
               const SizedBox(height: 8),
-              for (final r in rs)
+              for (final (:r, :p) in rs)
                 Card(
                   elevation: 0,
-                  color: cs.surfaceContainerHigh,
+                  color: r == best ? cs.secondaryContainer : cs.surfaceContainerHigh,
                   margin: const EdgeInsets.symmetric(vertical: 4),
                   child: ListTile(
                     title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w700)),
                     subtitle: Text([
+                      if (r == best) 'שווה השבוע',
                       '${r.items.length} מצרכים',
-                      if (_total(r) case final t? when t > 0) 'בערך ${nis(t)}',
+                      if (p.onDeal > 0) '${p.onDeal} במבצע',
+                      if (catalog != null && p.total > 0) 'בערך ${nis(p.total)}',
                     ].join(' · ')),
                     onTap: () => _edit(context, r),
                     trailing: FilledButton(
