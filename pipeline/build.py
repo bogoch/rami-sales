@@ -67,6 +67,8 @@ def load_config() -> dict:
 
 
 def _fetch(url: str, tries: int = 3) -> bytes:
+    if not url.startswith(("http://", "https://")):
+        return Path(url).read_bytes()  # a local copy of an earlier site (workflow input restore_run)
     last: Exception | None = None
     for attempt in range(tries):
         try:
@@ -120,8 +122,12 @@ def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 
 
 def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, today, generated, files=()):
     t0 = time.time()
+    if promo_file is None:
+        # Without promotions the store would be published with zero deals and replace good data.
+        # Failing keeps its last published files (carry-over). Seen on 2026-12-19 when PromoFull files were .locked.
+        raise RuntimeError("no usable PromoFull file")
     items = parse_prices(dl.get(price_file.name))
-    promos = parse_promos(dl.get(promo_file.name)) if promo_file else []
+    promos = parse_promos(dl.get(promo_file.name))
 
     # ---- intraday partial updates published after the nightly full files
     applied = []
@@ -248,7 +254,9 @@ def main() -> int:
     ap.add_argument("--history", default="history")
     ap.add_argument("--stores", help="comma separated store ids or 'all' (default: data/config.json)")
     ap.add_argument("--threads", type=int, default=4)
-    ap.add_argument("--carry-from", help="live site URL: keep the published files of stores not built in this run")
+    ap.add_argument("--carry-from", action="append", default=[],
+                    help="site URL or local folder to keep the files of stores not built in this run; "
+                         "repeatable, the first source that has a store wins")
     args = ap.parse_args()
     out, hist_dir = Path(args.out), Path(args.history)
     now = datetime.now(TZ)
@@ -301,7 +309,9 @@ def main() -> int:
             traceback.print_exc()
     failures = [sid for sid in failures if sid not in results]
 
-    carried = carry_over(args.carry_from.rstrip("/"), out, set(results)) if args.carry_from else {}
+    carried: dict[str, dict] = {}
+    for base in args.carry_from:
+        carried.update(carry_over(base.rstrip("/"), out, set(results) | set(carried)))
 
     coords = geocode.resolve([s for s in stores if s.id in results or s.id in carried])
     store_rows = []
