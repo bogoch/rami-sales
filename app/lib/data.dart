@@ -79,8 +79,25 @@ DealsFile _parseDeals(Map<String, dynamic> j) => DealsFile.fromJson(j);
 
 Catalog _parseCatalog(Map<String, dynamic> j) => Catalog.fromJson(j);
 
+/// Parsed catalogs kept in memory for a while: the list, prices, scanner and comparison screens all
+/// read the same multi-megabyte file, so it is downloaded and parsed once instead of on every visit.
+final _catalogs = <String, ({DateTime at, Future<Catalog> catalog})>{};
+const _catalogTtl = Duration(minutes: 30);
+
 extension CatalogApi on Api {
-  Future<Catalog> catalog(String storeId) async {
+  Future<Catalog> catalog(String storeId) {
+    final hit = _catalogs[storeId];
+    if (hit != null && DateTime.now().difference(hit.at) < _catalogTtl) return hit.catalog;
+    final f = _fetchCatalog(storeId);
+    _catalogs[storeId] = (at: DateTime.now(), catalog: f);
+    f.catchError((_) {
+      if (identical(_catalogs[storeId]?.catalog, f)) _catalogs.remove(storeId); // don't keep a failure
+      return Catalog(const []);
+    });
+    return f;
+  }
+
+  Future<Catalog> _fetchCatalog(String storeId) async {
     final r = await _getJson('catalog/$storeId.json');
     return compute(_parseCatalog, r.data);
   }

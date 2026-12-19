@@ -40,6 +40,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   int _segment = 0; // 0 = good deals, 1 = gifts & complex
   late String _loadedStore;
   final _heroCtl = PageController(viewportFraction: 0.84); // kept across rebuilds so the carousel doesn't jump back
+  final _dealsScroll = ScrollController();
+  int _tab = 0; // bottom bar: 0 deals, 1 prices, 2 list, 3 watch
+  final _visited = <int>{0}; // tabs are built on first visit, then kept alive
 
   Settings get s => widget.settings;
 
@@ -64,9 +67,24 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _openWatch();
   }
 
-  void _openWatch() => Navigator.of(context).push(FluidRoute(
-        builder: (_) => WatchScreen(settings: s, file: _file, categories: _cats),
-      ));
+  void _openWatch() => _goTab(3);
+
+  void _goTab(int i) {
+    if (i == _tab) {
+      // tapping the current tab again scrolls the deals back to the top
+      if (i == 0 && _dealsScroll.hasClients) {
+        _dealsScroll.animateTo(0,
+            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 360), curve: Curves.easeOutCubic);
+      }
+      return;
+    }
+    Haptics.select();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _tab = i;
+      _visited.add(i);
+    });
+  }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -79,6 +97,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     openWatchRequested.removeListener(_onOpenWatch);
     _heroCtl.dispose();
+    _dealsScroll.dispose();
     s.removeListener(_onSettings);
     widget.updater.removeListener(_onSettings);
     Watchlist.instance.removeListener(_onSettings);
@@ -183,11 +202,11 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final complex = file == null ? <Deal>[] : complexDeals(file.deals, s, filter);
     final shown = _segment == 0 ? good : complex;
 
-    return Scaffold(
-      body: RefreshIndicator(
+    final deals = RefreshIndicator(
         onRefresh: _load,
         edgeOffset: 160,
         child: CustomScrollView(
+          controller: _dealsScroll,
           physics: kScrollPhysics,
           slivers: [
             SliverAppBar(
@@ -216,33 +235,6 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                   itemBuilder: (_) => [
                     for (final e in sortLabels.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
                   ],
-                ),
-                IconButton(
-                  icon: const Icon(Icons.price_check_rounded),
-                  tooltip: 'מחירים',
-                  onPressed: () => Navigator.of(context).push(FluidRoute(
-                    builder: (_) => PricesScreen(settings: s, api: widget.api, file: _file),
-                  )),
-                ),
-                IconButton(
-                  icon: Badge(
-                    isLabelVisible: ShoppingList.instance.openCount > 0,
-                    label: Text('${ShoppingList.instance.openCount}'),
-                    child: const Icon(Icons.shopping_cart_outlined),
-                  ),
-                  tooltip: 'רשימת קניות',
-                  onPressed: () => Navigator.of(context).push(FluidRoute(
-                    builder: (_) => ListScreen(settings: s, api: widget.api, file: _file),
-                  )),
-                ),
-                IconButton(
-                  icon: Badge(
-                    isLabelVisible: file != null && Watchlist.instance.matches(file.deals, hiddenTags: s.hiddenTags).isNotEmpty,
-                    label: Text('${file == null ? 0 : Watchlist.instance.matches(file.deals, hiddenTags: s.hiddenTags).length}'),
-                    child: const Icon(Icons.notifications_none_rounded),
-                  ),
-                  tooltip: 'מעקב',
-                  onPressed: _openWatch,
                 ),
                 IconButton(icon: const Icon(Icons.tune_rounded), tooltip: 'הגדרות', onPressed: _openSettings),
                 const SizedBox(width: 4),
@@ -371,6 +363,55 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               ),
           ],
         ),
+      );
+
+    final watchCount = file == null ? 0 : Watchlist.instance.matches(file.deals, hiddenTags: s.hiddenTags).length;
+    final listCount = ShoppingList.instance.openCount;
+    // Screens that read today's deals start fresh when the store or the data changes.
+    final dataKey = '${s.storeId}|${file?.generated.toIso8601String()}';
+    Widget tab(int i, Widget Function() build) => _visited.contains(i) ? build() : const SizedBox.shrink();
+
+    return PopScope(
+      canPop: _tab == 0, // Android back from another tab goes to the deals first
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _goTab(0);
+      },
+      child: Scaffold(
+        body: IndexedStack(index: _tab, children: [
+          deals,
+          tab(1, () => PricesScreen(key: ValueKey('p$dataKey'), settings: s, api: widget.api, file: file)),
+          tab(2, () => ListScreen(key: ValueKey('l$dataKey'), settings: s, api: widget.api, file: file)),
+          tab(3, () => WatchScreen(key: ValueKey('w$dataKey'), settings: s, file: file, categories: _cats)),
+        ]),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: _goTab,
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.local_offer_outlined),
+              selectedIcon: Icon(Icons.local_offer_rounded),
+              label: 'מבצעים',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.manage_search_rounded),
+              label: 'מחירים',
+            ),
+            NavigationDestination(
+              icon: Badge(isLabelVisible: listCount > 0, label: Text('$listCount'), child: const Icon(Icons.shopping_cart_outlined)),
+              selectedIcon:
+                  Badge(isLabelVisible: listCount > 0, label: Text('$listCount'), child: const Icon(Icons.shopping_cart_rounded)),
+              label: 'רשימה',
+            ),
+            NavigationDestination(
+              icon: Badge(
+                  isLabelVisible: watchCount > 0, label: Text('$watchCount'), child: const Icon(Icons.notifications_none_rounded)),
+              selectedIcon: Badge(
+                  isLabelVisible: watchCount > 0, label: Text('$watchCount'), child: const Icon(Icons.notifications_rounded)),
+              label: 'מעקב',
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -406,9 +447,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         content: Text('נוסף לרשימה: ${it.name}${qty > 1 ? ' ×$qty' : ''}'),
         action: SnackBarAction(
           label: 'לרשימה',
-          onPressed: () => Navigator.of(context).push(FluidRoute(
-            builder: (_) => ListScreen(settings: s, api: widget.api, file: _file),
-          )),
+          onPressed: () => _goTab(2),
         ),
       ));
   }
