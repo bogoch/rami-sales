@@ -247,7 +247,11 @@ class _ListScreenState extends State<ListScreen> {
     Haptics.commit();
     var total = 0.0, saved = 0.0;
     for (final i in done) {
-      final c = _costOf(i);
+      // only what is in the cart was bought: items left on the list don't complete a "2 ב־X" deal
+      final p = _priceOf(i);
+      final c = p == null
+          ? null
+          : lineCost(p, i.amount, byWeight: i.kg != null, groupQty: _dealQty(p.deal, among: done));
       if (c == null) continue;
       total += c.cost;
       saved += c.saved;
@@ -288,7 +292,15 @@ class _ListScreenState extends State<ListScreen> {
     Navigator.of(context).push(FluidRoute(
       builder: (_) => StoreModeScreen(
         department: _dept,
-        cost: (i) => _costOf(i)?.cost,
+        cost: (i) {
+          // the cart total counts deal groups among what is already in the cart
+          final p = _priceOf(i);
+          return p == null
+              ? null
+              : lineCost(p, i.amount,
+                      byWeight: i.kg != null, groupQty: _dealQty(p.deal, among: sl.items.where((x) => x.done)))
+                  .cost;
+        },
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
@@ -358,10 +370,10 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   /// Units on the whole list (open and in the cart) that fall under the same deal: the till counts them together.
-  int? _dealQty(Deal? d) {
+  int? _dealQty(Deal? d, {Iterable<ListItem>? among}) {
     if (d == null || d.buyQty <= 1) return null;
     var n = 0;
-    for (final x in sl.items) {
+    for (final x in among ?? sl.items) {
       if (x.kg == null && x.code != null && _priceOf(x)?.deal?.id == d.id) n += x.qty;
     }
     return n;
