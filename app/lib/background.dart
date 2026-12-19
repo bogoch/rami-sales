@@ -152,6 +152,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
     }
   }
   await _listEndingSoon(prefs, file, hidden, now, ending, today);
+  if (!loaded.fromCache) await thursdaySummary(prefs, file, hidden, now);
   await prefs.setString('notifiedDeals', jsonEncode(notified));
   await prefs.setString('endingNotified', jsonEncode(ending));
 
@@ -161,6 +162,73 @@ Future<void> runWatchCheck({DateTime? now}) async {
   } catch (_) {
     // the catalog is big; a failed download just means no price-drop check this time
   }
+}
+
+/// What the Thursday summary says, or null when there's nothing worth a notification.
+@visibleForTesting
+({String title, String body})? weeklySummaryText(
+    {required List<({String name, int qty, DealItem item})> onDeal, required List<Deal> newThisWeek}) {
+  if (onDeal.isEmpty && newThisWeek.length < 3) return null;
+  final save = onDeal.fold<double>(0, (a, e) => a + e.item.save * e.qty);
+  final title = onDeal.isNotEmpty
+      ? '${onDeal.length == 1 ? 'פריט אחד' : '${onDeal.length} פריטים'} מהרשימה במבצע${save >= 1 ? ', חוסכים ₪${money(save)}' : ''}'
+      : '${newThisWeek.length} מבצעים טובים חדשים השבוע';
+  final lines = <String>[
+    if (onDeal.isNotEmpty) onDeal.take(4).map((e) => e.name).join(' · '),
+    if (newThisWeek.isNotEmpty) ...[
+      if (onDeal.isNotEmpty) 'חדש השבוע: ${newThisWeek.length} מבצעים',
+      for (final d in newThisWeek.take(3)) '${pctText(d.pct)} · ${d.desc}',
+    ],
+  ];
+  return (title: title, body: lines.join('\n'));
+}
+
+/// Thursday from 10:00, before the weekend shop: list items on deal now and the best deals that are new
+/// this week. Once a week; turned off in settings ("weeklySummary").
+Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String> hidden, DateTime now) async {
+  if (now.weekday != DateTime.thursday || now.hour < 10) return;
+  if (prefs.getBool('weeklySummary') == false) return;
+  final today = '${now.year}-${now.month}-${now.day}';
+  if (prefs.getString('lastWeeklySummary') == today) return;
+  final s = Settings();
+  await s.load();
+  final live = liveDeals(file.deals, now);
+  // deals anyone gets: coupons need clipping, so they don't count as "on deal" here
+  final usable = live.where((d) => !d.isComplex && !d.tags.contains('coupon') && !d.tags.any(hidden.contains));
+  final byCode = <String, DealItem>{
+    for (final d in usable)
+      for (final it in d.items)
+        if (!it.complex) it.code: it,
+  };
+  final raw = prefs.getString('shoppingList');
+  final open = raw == null
+      ? const <ListItem>[]
+      : (jsonDecode(raw) as List).map((e) => ListItem.fromJson(e as Map<String, dynamic>)).where((i) => !i.done);
+  final onDeal = [
+    for (final i in open)
+      if (i.code != null && byCode[i.code] != null) (name: i.name, qty: i.qty, item: byCode[i.code]!),
+  ];
+  final fresh = goodDeals(live, s, const Filter())
+      .where((d) => d.firstSeen != null && now.difference(d.firstSeen!).inDays < 7)
+      .toList();
+  final text = weeklySummaryText(onDeal: onDeal, newThisWeek: fresh);
+  await prefs.setString('lastWeeklySummary', today);
+  if (text == null) return;
+  await _notifs.show(
+    id: 5,
+    title: text.title,
+    body: text.body,
+    notificationDetails: NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channel.channelId,
+        _channel.channelName,
+        channelDescription: _channel.channelDescription,
+        icon: _channel.icon,
+        color: _channel.color,
+        styleInformation: BigTextStyleInformation(text.body),
+      ),
+    ),
+  );
 }
 
 /// "Ends tomorrow" for deals on products that are on the open shopping list (once per deal).

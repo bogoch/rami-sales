@@ -16,6 +16,17 @@ class Trip {
       (j['total'] as num).toDouble(), (j['saved'] as num?)?.toDouble() ?? 0, (j['n'] as num?)?.toInt() ?? 0);
 }
 
+/// Round sums worth a small celebration when the total saved first passes them.
+const savingMilestones = [100, 250, 500, 1000, 1500, 2000, 3000, 5000, 7500, 10000];
+
+/// The milestone crossed when the total saved went from [before] to [after], if any.
+int? crossedMilestone(double before, double after) {
+  for (final m in savingMilestones.reversed) {
+    if (before < m && after >= m) return m;
+  }
+  return null;
+}
+
 /// Monthly budget and the trips that count against it. Kept on this phone only.
 class Budget extends ChangeNotifier {
   static final Budget instance = Budget();
@@ -63,5 +74,8 @@ class Budget extends ChangeNotifier {
     ..sort((a, b) => b.at.compareTo(a.at));
 
   double spent(DateTime m) => inMonth(m).fold(0, (a, t) => a + t.total);
+  /// Everything saved on deals since the first saved trip.
+  double get savedTotal => trips.fold(0, (a, t) => a + t.saved);
+
   double savedIn(DateTime m) => inMonth(m).fold(0, (a, t) => a + t.saved);
 }
