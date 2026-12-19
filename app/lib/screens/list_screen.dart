@@ -82,6 +82,15 @@ class _ListScreenState extends State<ListScreen> {
       : _dealsForText.putIfAbsent(
           i.name, () => dealsMatchingText(i.name, _dealsById.values, hiddenTags: _skip));
 
+  /// Pill text for a free-text item's matching deals: the best saving ("עד 40%"), or "מבצע" without a %.
+  static String _bestPctText(List<Deal> deals) {
+    var best = 0.0;
+    for (final d in deals) {
+      if (d.pct > best) best = d.pct;
+    }
+    return best >= 1 ? 'עד ${pctText(best)}' : 'מבצע';
+  }
+
   /// Store department of an item: its product's category group, or the best catalog match for free text.
   String _dept(ListItem i) => _deptOf.putIfAbsent(i.code ?? 'name:${i.name}', () {
         final c = _catalog;
@@ -549,11 +558,12 @@ class _ListScreenState extends State<ListScreen> {
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       children: [
                         if (coupons.isNotEmpty) _couponBanner(coupons),
-                        if (onDeal > 0) _dealBanner(onDeal),
+                        // when every row already shows its pill, the count banner repeats them
+                        if (onDeal > 0 && onDeal < open.length) _dealBanner(onDeal),
                         if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total + inCart),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
-                            _deptHeader(_dept(open[k]), first: k == 0 && onDeal == 0),
+                            _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length)),
                           _row(open[k]),
                         ],
                         if (done.isNotEmpty)
@@ -733,7 +743,9 @@ class _ListScreenState extends State<ListScreen> {
                             if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
                               WidgetSpan(
                                 alignment: PlaceholderAlignment.middle,
-                                child: _DealPill(text: ep?.item != null ? '−${pctText(ep!.item!.pct)}' : 'מבצע'),
+                                child: ep?.item != null
+                                    ? _DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
+                                    : _DealPill(text: _bestPctText(textDeals)),
                               ),
                             TextSpan(
                               text: [
@@ -748,7 +760,8 @@ class _ListScreenState extends State<ListScreen> {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: tt.bodySmall?.copyWith(
-                              color: ep?.item != null || textDeals.isNotEmpty ? cs.primary : cs.onSurfaceVariant),
+                              // brand red only for an exact deal price; "N מבצעים" on free text stays quiet
+                              color: ep?.item != null ? cs.primary : cs.onSurfaceVariant),
                         ),
                       ),
                     if (i.note.isNotEmpty)
@@ -952,18 +965,20 @@ class _ListScreenState extends State<ListScreen> {
     return Container(
       margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
+      // quiet frame, not a pink slab: the rows' pills already carry the red
+      decoration: BoxDecoration(
+          border: Border.all(color: cs.outlineVariant), borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
-        Icon(Icons.local_offer_rounded, size: 18, color: cs.onSecondaryContainer),
+        Icon(Icons.local_offer_outlined, size: 18, color: cs.primary),
         const SizedBox(width: 10),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(
               n == 1 ? 'פריט אחד ברשימה במבצע עכשיו' : '$n פריטים ברשימה במבצע עכשיו',
-              style: TextStyle(color: cs.onSecondaryContainer, fontWeight: FontWeight.w600),
+              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
             Text('לחיצה ארוכה על פריט מראה את המבצע וחלופות זולות',
-                style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12)),
+                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
           ]),
         ),
       ]),
@@ -1336,7 +1351,8 @@ class _Pill extends StatelessWidget {
 /// Small solid tag on list rows that are on deal now.
 class _DealPill extends StatelessWidget {
   final String text;
-  const _DealPill({required this.text});
+  final bool ltr;
+  const _DealPill({required this.text, this.ltr = false});
 
   @override
   Widget build(BuildContext context) {
@@ -1346,7 +1362,7 @@ class _DealPill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
       decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
       child: Text(text,
-          textDirection: TextDirection.ltr,
+          textDirection: ltr ? TextDirection.ltr : null,
           style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
     );
   }
