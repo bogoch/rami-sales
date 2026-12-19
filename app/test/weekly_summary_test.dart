@@ -29,4 +29,10 @@ void main() {
     expect(weeklySummaryText(onDeal: const [], newThisWeek: [deal('a'), deal('b'), deal('c')])!.title,
         '3 מבצעים טובים חדשים השבוע');
   });
+
+  test('products they usually buy that are on deal, when nothing on the list is', () {
+    final t = weeklySummaryText(onDeal: const [], newThisWeek: const [], usual: [(name: 'במבה', item: item(4))])!;
+    expect(t.title, 'מוצר אחד שאתם קונים במבצע השבוע');
+    expect(t.body, contains('במבה 40%'));
+  });
 }
