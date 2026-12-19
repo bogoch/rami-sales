@@ -140,7 +140,15 @@ def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 
         print(f"carry-over: no live stores.json ({e!r})")
         return {}
     live_generated = live.get("generated")
-    rows = {r["id"]: r for r in live.get("stores", []) if r.get("hasData") and r["id"] not in skip}
+    rows = {}
+    for r in live.get("stores", []):
+        sid = r.get("id") if isinstance(r, dict) else None
+        if not (isinstance(sid, str) and sid.isascii() and sid.isdigit()):
+            # ids become file names below; never trust the live site with "../x" or similar
+            print(f"carry-over: skipping store with bad id {sid!r}")
+            continue
+        if r.get("hasData") and sid not in skip:
+            rows[sid] = r
 
     def copy(sid: str):
         blobs = {kind: fetch(f"{base}/{kind}/{sid}.json") for kind in CARRIED_FILES}

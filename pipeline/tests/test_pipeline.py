@@ -364,3 +364,25 @@ def test_decompress_caps_size():
         assert FakeFTP.calls == 1
     finally:
         portal.MAX_DECOMPRESSED = old
+
+
+def test_carry_over_skips_non_digit_ids():
+    bad = ["../evil", "1/../2", "", "٣", 7, None, "12a"]
+    live = {
+        "stores.json": {"generated": "g", "stores": [{"id": "12", "hasData": True}, "junk"]
+                        + [{"id": b, "hasData": True} for b in bad] + [{"hasData": True}]},
+        **{f"{k}/12.json": {"store": "12"} for k in build.CARRIED_FILES},
+    }
+    asked = []
+    def fetch(url, tries=3):
+        key = url.split("/site/", 1)[1]
+        asked.append(key)
+        if key not in live:
+            raise OSError("404")
+        return json.dumps(live[key]).encode()
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d) / "site"
+        carried = build.carry_over("https://x/site", out, skip=set(), fetch=fetch)
+        assert set(carried) == {"12"}, carried
+        assert all(k == "stores.json" or k.endswith("/12.json") for k in asked), asked
+        assert sorted(p.name for p in Path(d).rglob("*.json")) == sorted(["12.json"] * len(build.CARRIED_FILES))
