@@ -1,7 +1,7 @@
-## עכשיו (00:17)
-רץ: 30 ביטול חלון "סיימתם" + שחזור גיבוי (בנייה), 31 מחיר מוצר בשני מבצעים (בנייה)
-נכנסו: 20 · נכשלו: 0 · מחכים לך: 1 (PR 48)
-בריאות: טסטים pass (138 app, 17 pipeline) · analyze 0 errors
+## עכשיו (00:22)
+רץ: 31 מחיר מוצר בשני מבצעים (בנייה)
+נכנסו: 21 · נכשלו: 0 · מחכים לך: 1 (PR 48)
+בריאות: טסטים pass (146 app, 17 pipeline) · analyze 0 errors
 לעצירה: לכתוב כאן "עצור"
 
 ## Log
@@ -29,3 +29,4 @@
 - 00:12 26 club number in store mode (big digits + Code128-B, set in Settings) → main 20abb6a (review FIX: quiet zone 32px; decoded by zxing). Till scan not tested.
 - 00:14 round 2 discovery (design+bugs on tonight's changes): 8 design, 3 bugs
 - 00:16 29 design polish round 2 (list rows fit, club dialog, dark tags, budget plural copy) → main 32f7255 (review SHIP)
+- 00:21 30 dismissing the "כמה שילמתם" dialog (back/notification) no longer finishes the trip; restore of an older backup re-applies one-time hidden defaults → main fbffa51 (reviewed by orchestrator: 3-line diff + tests)
