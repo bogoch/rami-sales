@@ -150,6 +150,8 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
     # drop promotions that already ended
     iso_now = f"{today[:4]}-{today[4:6]}-{today[6:]}"
     promos = [p for p in promos if not p.end or p.end[:10] >= iso_now]
+    # ... and those published ahead of time that haven't started yet: they'd show as live and "new" today
+    promos = [p for p in promos if not p.start or p.start[:10] <= iso_now]
 
     # ---- history: daily regular price + first-seen date per promotion
     hpath = hist_dir / f"{store_id}.json.gz"

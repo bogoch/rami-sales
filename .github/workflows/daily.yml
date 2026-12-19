@@ -38,10 +38,20 @@ jobs:
       - name: Tests
         run: python pipeline/tests/test_pipeline.py
       - name: Restore history
+        # Start empty only when the branch doesn't exist yet. Any other failure stops the run:
+        # an empty folder would be pushed back at the end and wipe the 30-day history of every store.
         run: |
-          git clone --depth 1 --branch history \
-            "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" hist \
-            || mkdir -p hist
+          url="https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          rc=0; git ls-remote --exit-code --heads "$url" history > /dev/null || rc=$?
+          if [ "$rc" = 2 ]; then
+            echo "no history branch yet, starting empty"; mkdir -p hist
+          else
+            for i in 1 2 3; do
+              git clone --depth 1 --branch history "$url" hist && break
+              rm -rf hist; sleep 20
+            done
+            test -d hist/.git || { echo "::error::could not restore the history branch"; exit 1; }
+          fi
           rm -rf hist/.git
       - name: Download the site of an earlier run
         if: ${{ inputs.restore_run }}
