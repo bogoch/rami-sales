@@ -228,8 +228,11 @@ class _RecipesSheet extends StatelessWidget {
       listenable: Recipes.instance,
       builder: (context, _) {
         // recipe of the week: the ones with the most ingredients on deal come first
-        final priced = [for (final r in Recipes.instance.items) (r: r, p: _price(r))];
-        final rs = [...priced]..sort((a, b) => b.p.onDeal.compareTo(a.p.onDeal));
+        final all = Recipes.instance.items;
+        final pos = {for (var k = 0; k < all.length; k++) all[k].id: k};
+        // ties keep the saved order (List.sort isn't stable)
+        final rs = [for (final r in all) (r: r, p: _price(r))]
+          ..sort((a, b) => b.p.onDeal != a.p.onDeal ? b.p.onDeal.compareTo(a.p.onDeal) : pos[a.r.id]!.compareTo(pos[b.r.id]!));
         final best = rs.isNotEmpty && rs.first.p.onDeal >= 2 ? rs.first.r : null;
         return DraggableScrollableSheet(
           expand: false,
