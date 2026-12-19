@@ -1103,9 +1103,10 @@ class _ListScreenState extends State<ListScreen> {
   Widget _kgStepper(ListItem i) {
     final kg = i.amount;
     double step(bool up) => up ? (kg < 1 ? 0.25 : 0.5) : (kg <= 1 ? 0.25 : 0.5);
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      IconButton(
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+    return StepperRow(
+      slot: 44,
+      value: Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+      minus: IconButton(
         padding: EdgeInsets.zero,
         tooltip: kg <= 0.25 ? 'מחק' : 'פחות',
         icon: Icon(kg <= 0.25 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
@@ -1115,9 +1116,7 @@ class _ListScreenState extends State<ListScreen> {
           sl.setKg(i.id, kg - step(false));
         },
       ),
-      Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-      IconButton(
-        constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
+      plus: IconButton(
         padding: EdgeInsets.zero,
         tooltip: 'עוד',
         icon: const Icon(Icons.add_rounded, size: 20),
@@ -1126,33 +1125,33 @@ class _ListScreenState extends State<ListScreen> {
           sl.setKg(i.id, kg + step(true));
         },
       ),
-    ]);
+    );
   }
 
-  Widget _qty(ListItem i) => _weighted(i) ? _kgStepper(i) : Row(mainAxisSize: MainAxisSize.min, children: [
-        IconButton(
-          constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
-          padding: EdgeInsets.zero,
-          tooltip: i.qty <= 1 ? 'מחק' : 'פחות',
-          icon: Icon(i.qty <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
-          onPressed: () {
-            if (i.qty <= 1) return _removeWithUndo(i);
-            Haptics.select();
-            sl.setQty(i.id, i.qty - 1);
-          },
-        ),
-        Text('${i.qty}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-        IconButton(
-          constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
-          padding: EdgeInsets.zero,
-          tooltip: 'עוד אחד',
-          icon: const Icon(Icons.add_rounded, size: 20),
-          onPressed: () {
-            Haptics.select();
-            sl.setQty(i.id, i.qty + 1);
-          },
-        ),
-      ]);
+  Widget _qty(ListItem i) => _weighted(i)
+      ? _kgStepper(i)
+      : StepperRow(
+          value: Text('${i.qty}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+          minus: IconButton(
+            padding: EdgeInsets.zero,
+            tooltip: i.qty <= 1 ? 'מחק' : 'פחות',
+            icon: Icon(i.qty <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
+            onPressed: () {
+              if (i.qty <= 1) return _removeWithUndo(i);
+              Haptics.select();
+              sl.setQty(i.id, i.qty - 1);
+            },
+          ),
+          plus: IconButton(
+            padding: EdgeInsets.zero,
+            tooltip: 'עוד אחד',
+            icon: const Icon(Icons.add_rounded, size: 20),
+            onPressed: () {
+              Haptics.select();
+              sl.setQty(i.id, i.qty + 1);
+            },
+          ),
+        );
 
   Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
@@ -1673,5 +1672,32 @@ class _PasteDialogState extends State<_PasteDialog> {
         ),
       ],
     );
+  }
+}
+
+/// A list row's − value + stepper. It takes the room it always took ([slot] per button, so long names keep
+/// their line), but each button answers taps across a full 48: the extra reaches inward over the value,
+/// which isn't tappable itself. Where the two meet over a short value, + wins (the harmless one).
+class StepperRow extends StatelessWidget {
+  final Widget minus, value, plus;
+  final double slot;
+  const StepperRow({super.key, required this.minus, required this.value, required this.plus, this.slot = 40});
+
+  static const _hit = 48.0;
+
+  @override
+  Widget build(BuildContext context) {
+    // keep each 20px icon centred in its old slot, not in the wider hit box
+    final x = (slot / 2 - _hit / 2) / ((_hit - 20) / 2);
+    Widget at(double ax, Widget b) => IconButtonTheme(
+        data: IconButtonThemeData(style: IconButton.styleFrom(alignment: AlignmentDirectional(ax, 0))), child: b);
+    return Stack(children: [
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: slot),
+        child: SizedBox(height: _hit, child: Center(widthFactor: 1, child: value)),
+      ),
+      PositionedDirectional(start: 0, top: 0, bottom: 0, width: _hit, child: at(x, minus)),
+      PositionedDirectional(end: 0, top: 0, bottom: 0, width: _hit, child: at(-x, plus)),
+    ]);
   }
 }
