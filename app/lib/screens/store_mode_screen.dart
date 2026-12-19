@@ -97,6 +97,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
     sl.removeListener(_changed);
+    _scroll.dispose();
     _flushLeaving();
     super.dispose();
   }
@@ -108,6 +109,11 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   final Map<String, GlobalKey> _rowKeys = {};
   /// The row a scan just found: outlined for a moment so the eye lands on it.
   String? _flash;
+  final _scroll = ScrollController();
+  /// Open rows in the order last drawn, to estimate where a row that isn't built yet sits.
+  List<String> _shown = const [];
+  /// A scan is under way: a second tap doesn't open a second camera.
+  bool _scanning = false;
 
   void _changed() {
     if (mounted) setState(() {});
@@ -166,6 +172,16 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   /// Scan what just went into the cart: tick its row, or offer to add it.
   Future<void> _scan() async {
+    if (_scanning) return;
+    _scanning = true;
+    try {
+      await _scanOnce();
+    } finally {
+      _scanning = false;
+    }
+  }
+
+  Future<void> _scanOnce() async {
     Haptics.select();
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
@@ -199,13 +215,23 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   /// A scanned row: scroll it into view, outline it, and tick it the same way a tap does.
   void _found(ListItem i) {
     setState(() => _flash = i.id);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void reveal({required bool retry}) {
+      if (!mounted) return;
       final c = _rowKeys[i.id]?.currentContext;
       if (c != null && c.mounted) {
         Scrollable.ensureVisible(c,
             alignment: 0.3, duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 280));
+      } else if (retry && _scroll.hasClients) {
+        // far down a long list the row isn't built yet: jump near it (rows ~84, a heading every few), then settle on it
+        final k = _shown.indexOf(i.id);
+        if (k < 0) return;
+        final pos = _scroll.position;
+        _scroll.jumpTo((k * 96.0 - pos.viewportDimension * 0.3).clamp(0, pos.maxScrollExtent));
+        WidgetsBinding.instance.addPostFrameCallback((_) => reveal(retry: false));
       }
-    });
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) => reveal(retry: true));
     _tick(i, hold: const Duration(milliseconds: 1100));
     Future.delayed(const Duration(milliseconds: 1100), () {
       if (mounted && _flash == i.id) setState(() => _flash = null);
@@ -222,6 +248,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       final r = departmentRank(widget.department(a)).compareTo(departmentRank(widget.department(b)));
       return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
     });
+    _shown = [for (final i in open) i.id];
     final inCart = sl.items.where((i) => i.done).toList();
     final done = inCart.length;
     final total = open.length + done;
@@ -239,7 +266,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     }
     return Scaffold(
       // the thumb's corner: scan what just went into the cart instead of hunting for its row
-      floatingActionButton: open.isEmpty
+      // stays when all is ticked if the catalog can be searched: an extra item can still be scanned and added
+      floatingActionButton: open.isEmpty && widget.lookup == null
           ? null
           : FloatingActionButton.extended(
               onPressed: _scan,
@@ -297,6 +325,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
               ]),
             )
           : ListView(
+              controller: _scroll,
               physics: kScrollPhysics,
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 104), // room under the scan button
               children: [
