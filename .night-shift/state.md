@@ -16,3 +16,4 @@
 - 00:12 08 notification taps open right tab + promo filter uses live deals → main 844e90c (review SHIP)
 - 00:40 07 bought count once per trip (12h entries, never lowers a real count) → main c377437 (review FIX once, SHIP; I added _ended.clear() on pull)
 - 01:00 15 wide screens centered column + share icon + 48px targets → main (review SHIP)
+- 01:15 12 list honest total + less red rows → main (review FIX once: dropped overstated 'עד X%' pill)
