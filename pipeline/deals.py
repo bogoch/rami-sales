@@ -47,7 +47,7 @@ def per_unit(price: float, basis: tuple[str, float] | None) -> float | None:
 # ---------------------------------------------------------------- tags
 MIN_BASKET_RE = re.compile(r"מעל\s*(\d+)")
 # Rami Levy insurance perks; descriptions are cut at ~40 chars, so "הטבת ביטוח" can end as "הטבת ביט" or "הטבת ב".
-INSURANCE_RE = re.compile(r"ביטוח|הטבת\s*בי|הטבת\s*ב?$")
+INSURANCE_RE = re.compile(r"ביטוח|הטבת\s*ביט|הטבת\s*בי?$")
 LIMIT_RE = re.compile(r"מוגבל\s*ל\s*-?\s*(\d+)|(?:^|\s)מו\s*(\d+)(?!\d)")
 
 

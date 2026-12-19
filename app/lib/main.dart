@@ -53,8 +53,9 @@ class RamiSalesApp extends StatelessWidget {
         onSurfaceVariant: dark ? const Color(0xFFB3AFAA) : const Color(0xFF5F5B56),
         outline: dark ? const Color(0xFF8A8580) : const Color(0xFF8A857F),
         outlineVariant: dark ? const Color(0xFF3A3835) : const Color(0xFFD9D6D1),
-        secondaryContainer: dark ? const Color(0xFF33312F) : const Color(0xFFECEAE6),
-        onSecondaryContainer: dark ? const Color(0xFFE2DFDB) : const Color(0xFF3A3733),
+        // selected chips and segments: a light brand-red tint, so selection reads at a glance
+        secondaryContainer: dark ? const Color(0xFF4A2426) : const Color(0xFFFADCD9),
+        onSecondaryContainer: dark ? const Color(0xFFF7DAD7) : const Color(0xFF5A1216),
         surfaceTint: Colors.transparent,
       );
       return ThemeData(

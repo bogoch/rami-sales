@@ -54,13 +54,12 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _load();
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
-    openWatchRequested.addListener(_onOpenWatch);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onOpenWatch());
+    openWatchRequested.addListener(_onOpenWatch); // a cold-start tap is handled when the first load finishes
   }
 
   /// A tapped notification opens "מעקב" (once the deals are in, so it can show what's on sale).
   void _onOpenWatch() {
-    if (!openWatchRequested.value || !mounted) return;
+    if (!openWatchRequested.value || !mounted || (_file == null && _loading)) return;
     openWatchRequested.value = false;
     _openWatch();
   }
@@ -119,12 +118,14 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _cats = cats;
         _loading = false;
       });
+      _onOpenWatch();
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = 'לא הצלחתי לטעון את המבצעים.\nבדוק את החיבור לאינטרנט.';
         _loading = false;
       });
+      _onOpenWatch();
     }
   }
 
@@ -567,9 +568,9 @@ class _Notice extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       padding: const EdgeInsets.fromLTRB(16, 4, 4, 4),
-      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
+      decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
       child: Row(children: [
-        Expanded(child: Text(text, style: TextStyle(color: cs.onSecondaryContainer))),
+        Expanded(child: Text(text, style: TextStyle(color: cs.onSurface))),
         TextButton(onPressed: onAction, child: Text(action)),
       ]),
     );
