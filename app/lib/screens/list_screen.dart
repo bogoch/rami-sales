@@ -55,8 +55,10 @@ class _ListScreenState extends State<ListScreen> {
   final _altOf = <String, Alternative?>{};
   final _dealsForText = <String, List<Deal>>{};
   final _deptOf = <String, String>{};
+  final _catOfText = <String, String?>{};
 
   void _resetCaches() {
+    _catOfText.clear();
     _altOf.clear();
     _dealsForText.clear();
     _deptOf.clear();
@@ -620,7 +622,10 @@ class _ListScreenState extends State<ListScreen> {
     final tt = Theme.of(context).textTheme;
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     final ep = _priceOf(i);
-    final c = (p?.cats.isEmpty ?? true) ? null : p!.cats.first;
+    final c = i.code != null
+        ? ((p?.cats.isEmpty ?? true) ? null : p!.cats.first)
+        // free text: the category of the best catalog match, for the row's icon
+        : _catOfText.putIfAbsent(i.name, () => _catalog?.search(i.name, limit: 1).firstOrNull?.cats.firstOrNull);
     final textDeals = i.done ? const <Deal>[] : _textDeals(i);
     final alt = i.done ? null : _alt(i);
     final need = _missingForDeal(i, ep);
@@ -680,15 +685,17 @@ class _ListScreenState extends State<ListScreen> {
                       key: ValueKey(i.done), color: i.done ? cs.primary : cs.outline),
                 ),
                 const SizedBox(width: 10),
-                if (i.code != null) ...[
+                // free-text items get a category tile too, so every name starts in the same column
+                if (i.code != null)
                   ProductImage(
                     code: i.code!,
                     size: 40,
                     fallback:
                         CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
-                  ),
-                  const SizedBox(width: 10),
-                ],
+                  )
+                else
+                  CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(i.name,
