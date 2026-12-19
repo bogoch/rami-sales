@@ -432,7 +432,8 @@ class _ProductSheetState extends State<ProductSheet> {
             Expanded(child: Text(hint, style: tt.bodyMedium)),
           ]),
         ),
-      if (lo != null && h.knownDays >= 2)
+      // while the window fills the badge already says "הכי זול מאז …": don't say it twice
+      if (lo != null && h.knownDays >= 2 && !(h.isLowest(now) && !h.dealWindowFull(today)))
         _line(
           h.lowestLabel(today, full: 'הכי זול בתקופה'),
           '${nis(lo)}${day != null && now > lo + 0.005 ? ' (${day.day}.${day.month})' : ''}',

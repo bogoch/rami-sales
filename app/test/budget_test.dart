@@ -110,4 +110,19 @@ void main() {
     expect(priceOn(ph, DateTime(2026, 12, 18, 9)), 7);
     expect(priceOn(ph, DateTime(2026, 12, 1)), isNull);
   });
+
+  test('no "since you added it" price from before deal prices were recorded', () {
+    final h = PriceHistory.fromJson({
+      'cols': ['code', 'reg', 'deal'],
+      'days': ['2026-12-17', '2026-12-18', '2026-12-19'],
+      'dealSince': '2026-12-19',
+      'rows': [
+        ['a', [[0, 10.0]], [[2, 7.0]]],
+      ],
+    });
+    final ph = h.of('a')!;
+    // a deal may already have run on the 17th: its deal price is unknown, so no comparison
+    expect(priceOn(ph, DateTime(2026, 12, 17, 20)), isNull);
+    expect(priceOn(ph, DateTime(2026, 12, 19, 9)), 7);
+  });
 }

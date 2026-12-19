@@ -72,16 +72,16 @@ void main() {
 
     test('deal prices since today', () {
       final p = since(today);
-      expect(p.dealDaysMissing(today), 30);
+      expect(p.dealDaysMissing(today), 29);
       expect(p.dealWindowFull(today), isFalse);
-      expect(p.fillingNote(today), 'מחירי מבצע נאספים מ־19.12 · עוד 30 ימים לתמונה מלאה');
+      expect(p.fillingNote(today), 'מחירי מבצע נאספים מ־19.12 · עוד 29 ימים לתמונה מלאה');
       expect(p.lowestLabel(today), 'הכי זול מאז 19.12');
     });
 
     test('deal prices since 10 days ago', () {
       final p = since(DateTime(2026, 12, 9));
-      expect(p.dealDaysMissing(today), 20);
-      expect(p.fillingNote(today), 'מחירי מבצע נאספים מ־9.12 · עוד 20 ימים לתמונה מלאה');
+      expect(p.dealDaysMissing(today), 19);
+      expect(p.fillingNote(today), 'מחירי מבצע נאספים מ־9.12 · עוד 19 ימים לתמונה מלאה');
       expect(p.lowestLabel(today), 'הכי זול מאז 9.12');
     });
 
@@ -95,10 +95,16 @@ void main() {
     });
 
     test('one and two days left read naturally; no dealSince means full', () {
-      expect(since(DateTime(2026, 11, 20)).fillingNote(today), endsWith('עוד יום לתמונה מלאה'));
-      expect(since(DateTime(2026, 11, 21)).fillingNote(today), endsWith('עוד יומיים לתמונה מלאה'));
+      expect(since(DateTime(2026, 11, 21)).fillingNote(today), endsWith('עוד יום לתמונה מלאה'));
+      expect(since(DateTime(2026, 11, 22)).fillingNote(today), endsWith('עוד יומיים לתמונה מלאה'));
       expect(since(null).fillingNote(today), isNull);
       expect(since(null).lowestLabel(today), 'הכי זול ב־30 יום');
+    });
+
+    test('boundary: deal prices since 20.11 fill the 30 days up to 19.12', () {
+      final p = since(DateTime(2026, 11, 20));
+      expect(p.dealDaysMissing(today), 0);
+      expect(p.fillingNote(today), isNull);
     });
 
     test('fromJson passes dealSince through', () {

@@ -87,7 +87,8 @@ class ProductHistory {
   int dealDaysMissing(DateTime today) {
     final since = dealSince;
     if (since == null) return 0;
-    return math.max(0, fullWindowDays - calendarDays(since, today));
+    // the pipeline keeps the last 30 days including today, so the day deal prices started counts too
+    return math.max(0, fullWindowDays - (calendarDays(since, today) + 1));
   }
 
   /// True when deal prices cover the full 30-day window on [today].
@@ -235,9 +236,12 @@ class ProductHistory {
   return (pct: (now / before - 1) * 100, up: moves.where((m) => m.pct > 0).take(3).toList());
 }
 
-/// What the product cost (deal included) on the day of [t], or null when that day isn't in the history.
+/// What the product cost (deal included) on the day of [t], or null when that day isn't in the history,
+/// or falls before deal prices were recorded (a deal may have run then, so "it got cheaper" would be a guess).
 double? priceOn(ProductHistory h, DateTime t) {
   final day = DateTime(t.year, t.month, t.day);
+  final since = h.dealSince;
+  if (since != null && day.isBefore(DateTime(since.year, since.month, since.day))) return null;
   double? out;
   for (var d = 0; d < h.days.length; d++) {
     if (h.days[d].isAfter(day)) break;
