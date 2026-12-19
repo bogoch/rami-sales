@@ -10,7 +10,9 @@ import '../product_image.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../ui.dart';
+import 'compare_sheet.dart';
 import 'deal_card.dart';
+import 'scan_screen.dart';
 
 /// Shared shopping list with catalog search, promo marks and an estimated total.
 class ListScreen extends StatefulWidget {
@@ -65,6 +67,22 @@ class _ListScreenState extends State<ListScreen> {
     _ctl.clear();
     setState(() => _q = '');
     await sl.addItem(name.trim(), code: code);
+  }
+
+  Future<void> _scan() async {
+    final code = await scanBarcode(context);
+    if (code == null || !mounted) return;
+    final p = _catalog?.byCode[code];
+    if (p != null) {
+      await _add(p.name, code: p.code);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
+      }
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_catalog == null ? 'הקטלוג עוד נטען, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
+      ));
+    }
   }
 
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) {
@@ -134,7 +152,7 @@ class _ListScreenState extends State<ListScreen> {
               hintText: 'מה צריך לקנות?',
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded),
               suffixIcon: _q.isEmpty
-                  ? null
+                  ? IconButton(tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan)
                   : IconButton(icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
               filled: true,
               fillColor: cs.surfaceContainerHigh,
@@ -356,7 +374,17 @@ class _ListScreenState extends State<ListScreen> {
                 ),
               ]),
             ),
-            if (_catalog == null) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            if (_catalog == null)
+              const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            else if (widget.settings.myStores.length > 1)
+              FilledButton.tonalIcon(
+                icon: const Icon(Icons.compare_arrows_rounded, size: 18),
+                label: const Text('השווה סניפים'),
+                onPressed: () {
+                  Haptics.select();
+                  showCompareSheet(context, widget.settings, widget.api, _skip);
+                },
+              ),
           ]),
         ),
       ),

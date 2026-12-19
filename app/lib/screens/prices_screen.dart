@@ -11,6 +11,7 @@ import '../shopping.dart';
 import '../ui.dart';
 import '../watch.dart';
 import 'deal_card.dart';
+import 'scan_screen.dart';
 
 /// Every product in the store with its full price (from the PriceFull transparency file), not only deals.
 class PricesScreen extends StatefulWidget {
@@ -60,9 +61,14 @@ class _PricesScreenState extends State<PricesScreen> {
           child: TextField(
             autofocus: true,
             textInputAction: TextInputAction.search,
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
+            decoration: InputDecoration(
+              prefixIcon: const Icon(Icons.search),
               hintText: 'שם מוצר, חברה או ברקוד',
+              suffixIcon: IconButton(
+                tooltip: 'סריקת ברקוד',
+                icon: const Icon(Icons.qr_code_scanner_rounded),
+                onPressed: _scan,
+              ),
             ),
             onChanged: (v) => setState(() => _q = v.trim()),
           ),
@@ -115,6 +121,19 @@ class _PricesScreenState extends State<PricesScreen> {
         ),
       ]),
     );
+  }
+
+  Future<void> _scan() async {
+    final code = await scanBarcode(context);
+    if (code == null || !mounted) return;
+    final p = _catalog?.byCode[code];
+    if (p != null) {
+      _sheet(p);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(_catalog == null ? 'המחירים עוד נטענים, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
+      ));
+    }
   }
 
   Widget _row(Product p) {
