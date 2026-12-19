@@ -13,9 +13,9 @@ PRICES = """<?xml version="1.0" encoding="utf-8"?><Root><Items>
 <Item><ItemCode>6</ItemCode><ItemName>חומוס רמי לוי 1 ק"ג</ItemName><Quantity>1000</Quantity><UnitOfMeasure>100 גרם</UnitOfMeasure><bIsWeighted>0</bIsWeighted><ItemPrice>10.90</ItemPrice></Item>
 </Items></Root>"""
 
-def promo(pid, desc, items, club="0", coupon="0", limit="", gmin="0.00"):
+def promo(pid, desc, items, club="0", coupon="0", limit="", gmin="0.00", start="2026-10-01"):
     its = "".join(f"<PromotionItem><ItemCode>{c}</ItemCode><RewardType>{rt}</RewardType><MinQty>{mq}</MinQty><DiscountRate>{dr}</DiscountRate><DiscountedPrice>{dp}</DiscountedPrice><bIsWeighted>0</bIsWeighted></PromotionItem>" for c, rt, mq, dp, dr in items)
-    return f"""<Promotion><PromotionID>{pid}</PromotionID><PromotionDescription>{desc}</PromotionDescription><PromotionStartDateTime>2026-10-01T00:00:00.000</PromotionStartDateTime><PromotionEndDateTime>2026-10-31T23:59:00.000</PromotionEndDateTime><RedemptionLimit>{limit}</RedemptionLimit><ClubID>{club}</ClubID><AdditionalIsCoupon>{coupon}</AdditionalIsCoupon><Remarks/><Groups><Group><GroupID>1</GroupID><MinPurchaseAmount>{gmin}</MinPurchaseAmount><PromotionItems>{its}</PromotionItems></Group></Groups></Promotion>"""
+    return f"""<Promotion><PromotionID>{pid}</PromotionID><PromotionDescription>{desc}</PromotionDescription><PromotionStartDateTime>{start}T00:00:00.000</PromotionStartDateTime><PromotionEndDateTime>2026-10-31T23:59:00.000</PromotionEndDateTime><RedemptionLimit>{limit}</RedemptionLimit><ClubID>{club}</ClubID><AdditionalIsCoupon>{coupon}</AdditionalIsCoupon><Remarks/><Groups><Group><GroupID>1</GroupID><MinPurchaseAmount>{gmin}</MinPurchaseAmount><PromotionItems>{its}</PromotionItems></Group></Groups></Promotion>"""
 
 PROMOS = "<Root><Promotions>" + "".join([
     promo("A", "קופון חלב תנובה קרטון 1לי ב1שח", [("1", "3", "1", "1.00", "86.11")], coupon="1"),
@@ -24,6 +24,7 @@ PROMOS = "<Root><Promotions>" + "".join([
     promo("D", "פטרוזליה/שמיר 3ב15", [("4", "10", "3", "15", "15.25"), ("5", "10", "3", "15", "-2")]),
     promo("E", "חומוס ב10.50", [("6", "3", "1", "10.50", "3.67")]),
     promo("F", "טחינה מצטרפים", [("1", "3", "1", "5.90", "18.06")], club="(1=מועדון חברתי)", gmin="75.00"),
+    promo("G", "חומוס בשבוע הבא ב5", [("6", "3", "1", "5.00", "54.13")], start="2026-10-20"),
 ]) + "</Promotions></Root>"
 
 DELTA_PROMO = "<Root><Promotions>" + promo("E", "חומוס ב5.90", [("6", "3", "1", "5.90", "45.87")]) + "</Promotions></Root>"
@@ -52,6 +53,7 @@ def test_build():
         # chair mismatched with the herbs promo is complex; herbs item not computable either (pct ~ -2)... D herbs: 15/3=5 > 4.90 regular -> complex
         assert "D" not in deals or "complex" in deals["D"]["tags"], deals.get("D")
         assert {"club", "minBasket"} <= set(deals["F"]["tags"]) and deals["F"]["minBasket"] == 75.0, deals["F"]
+        assert "G" not in deals, "promo that starts next week must not show today"
         assert "milk" in deals["A"]["cats"], deals["A"]["cats"]
         assert deals["A"]["items"][0]["regPU"] == 7.2 and deals["A"]["items"][0]["unit"] == "l"
         cat = json.loads((out / "catalog/23.json").read_text())
