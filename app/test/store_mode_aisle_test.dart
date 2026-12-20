@@ -55,6 +55,9 @@ void main() {
       ['פירות וירקות', 'מוצרי חלב וביצים']
     ]);
     expect(find.text('open 1'), findsOneWidget);
+    expect(AisleOrder.instance.itemTrips, [
+      [('n:עגבניות', 'פירות וירקות'), ('n:חלב', 'מוצרי חלב וביצים')]
+    ]);
   });
 
   testWidgets('an undone tick is left out of the walk', (t) async {
@@ -71,5 +74,40 @@ void main() {
     expect(AisleOrder.instance.trips, [
       ['מוצרי חלב וביצים']
     ]);
+  });
+
+  testWidgets('product mode puts a product where it was picked last time', (t) async {
+    SharedPreferences.setMockInitialValues({
+      aisleItemTripsKey: encodeItemTrips([
+        [('n:חלב', 'מוצרי חלב וביצים'), ('n:לחם', 'לחם ומאפים'), ('n:עגבניות', 'פירות וירקות')]
+      ]),
+    });
+    await AisleOrder.instance.load();
+    await ShoppingList.instance.load();
+    await ShoppingList.instance.addItem('עגבניות');
+    await ShoppingList.instance.addItem('חלב');
+    final dept = {'עגבניות': 'פירות וירקות', 'חלב': 'מוצרי חלב וביצים'};
+    await t.pumpWidget(MaterialApp(
+      home: StoreModeScreen(
+        department: (i) => dept[i.name] ?? otherDepartment,
+        priceText: (_) => null,
+        onDeal: (_) => false,
+      ),
+    ));
+    await t.pump();
+    double y(String s) => t.getTopLeft(find.text(s)).dy;
+    expect(y('חלב') < y('עגבניות'), isTrue); // by department, vegetables would come first
+
+    await AisleOrder.instance.setByProduct(false);
+    await t.pumpWidget(MaterialApp(
+      home: StoreModeScreen(
+        key: UniqueKey(),
+        department: (i) => dept[i.name] ?? otherDepartment,
+        priceText: (_) => null,
+        onDeal: (_) => false,
+      ),
+    ));
+    await t.pump();
+    expect(y('עגבניות') < y('חלב'), isTrue);
   });
 }

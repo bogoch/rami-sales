@@ -14,3 +14,4 @@
 | 2026-10 (spec) | Flutter, Android; data local on the phone, no user accounts | family uses Android; widget, scanner, notifications | PWA (no widget/background) |
 | 2026-10 (spec) | Firebase (Firestore + anonymous auth) only for the shared household list, joined by a code | real-time sharing without sign-up | own sync server |
 | 2026-10 (spec) | Public repo; Android folders generated in CI + `tool/patch_android.py`, not committed | public releases for the in-app updater; no generated files in git | committing `android/` |
+| 2026-12-20 | Store mode orders rows by each product's learned place on the route (tick order over the last 8 trips), falling back to where that department's products were, then the department order; a setting switches to department-only | store departments aren't always laid out sensibly; per product fixes that and needs no setup | department order only |

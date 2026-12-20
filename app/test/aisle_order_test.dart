@@ -194,4 +194,95 @@ void main() {
       }
     });
   });
+
+  group('product order', () {
+    test('productKey: barcode without leading zeros, else the trimmed name', () {
+      expect(productKey('0729000', 'x'), 'c:729000');
+      expect(productKey(null, '  חלב  3%  '), 'n:חלב 3%');
+      expect(productKey('', 'Milk'), 'n:milk');
+    });
+
+    test('a product learned in one department sorts by where it was picked, not by department', () {
+      // in this store the eggs sit by the bread, at the entrance, though dairy is at the far end
+      final trips = [
+        [('eggs', dairy), ('bread', bread), ('tomato', veg), ('milk', dairy)],
+        [('eggs', dairy), ('tomato', veg), ('milk', dairy)],
+      ];
+      final route = ItemRoute.learn(trips);
+      final items = ['milk', 'tomato', 'eggs', 'yogurt', 'soap'];
+      final dept = {'milk': dairy, 'tomato': veg, 'eggs': dairy, 'yogurt': dairy, 'soap': home};
+      final order = storeOrder(items, dept: (i) => dept[i]!, key: (i) => i, byProduct: true, route: route);
+      expect(order.first, 'eggs');
+      expect(order.indexOf('tomato') < order.indexOf('milk'), isTrue);
+      // yogurt was never ticked: it goes where dairy products were (between eggs and milk), not dairy's default
+      expect(route.score('yogurt', dairy), 0.5);
+      expect(order.indexOf('yogurt') > order.indexOf('eggs') && order.indexOf('yogurt') < order.indexOf('milk'), isTrue);
+      expect(order.last, 'milk'); // always ticked last; soap (never ticked) takes home goods' default place, 8/9
+
+      final byDept = storeOrder(items, dept: (i) => dept[i]!, key: (i) => i, byProduct: false, route: route);
+      expect(byDept.indexOf('tomato') < byDept.indexOf('eggs'), isTrue); // default department order
+      expect(byDept.sublist(1, 4), ['milk', 'eggs', 'yogurt']); // ties keep list order
+    });
+
+    test('nothing learned: product mode falls back to the department order', () {
+      final items = ['soap', 'milk', 'tomato'];
+      final dept = {'milk': dairy, 'tomato': veg, 'soap': home};
+      final a = storeOrder(items, dept: (i) => dept[i]!, key: (i) => i, byProduct: true);
+      final b = storeOrder(items, dept: (i) => dept[i]!, key: (i) => i, byProduct: false);
+      expect(a, b);
+    });
+
+    test('short trips are skipped, visits merge, and only the last trips are kept', () {
+      var t = addItemWalk([], [('a', veg), ('b', veg)]);
+      expect(ItemRoute.learn(t).isEmpty, isTrue);
+      t = addItemWalk(t, [('c', dairy), ('a', veg)], merge: true); // 'a' again: first tick counts
+      expect(t, [
+        [('a', veg), ('b', veg), ('c', dairy)]
+      ]);
+      expect(ItemRoute.learn(t).product['c'], 1.0);
+      for (var k = 0; k < maxItemTrips + 2; k++) {
+        t = addItemWalk(t, [('x$k', veg), ('y', veg), ('z', veg)]);
+      }
+      expect(t.length, maxItemTrips);
+    });
+
+    test('stored walks round-trip and malformed entries are skipped', () {
+      final t = [
+        [('c:1', dairy), ('n:חלב', dairy)]
+      ];
+      expect(decodeItemTrips(encodeItemTrips(t)), t);
+      expect(decodeItemTrips('[[["a","b"],["bad"],[1,2]],"x"]'), [
+        [('a', 'b')]
+      ]);
+    });
+
+    test('AisleOrder records products, keeps the mode, and reset clears them', () async {
+      SharedPreferences.setMockInitialValues({});
+      final a = AisleOrder.instance;
+      await a.load();
+      expect(a.byProduct, isTrue);
+      await a.recordTrip([veg, dairy, frozen],
+          items: [('t', veg), ('m', dairy), ('f', frozen)], now: DateTime(2026, 12, 20, 10));
+      expect(a.itemTripCount, 1);
+      await a.setByProduct(false);
+      await a.load();
+      expect(a.byProduct, isFalse);
+      expect(a.itemTrips.single.length, 3);
+      expect(a.route.product['f'], 1.0);
+      final before = a.snapshot();
+      await a.reset();
+      expect(a.itemTrips, isEmpty);
+      expect((await SharedPreferences.getInstance()).containsKey(aisleItemTripsKey), isFalse);
+      await a.restore(before);
+      await a.load();
+      expect(a.itemTripCount, 1);
+    });
+
+    test('a broken stored product walk loads as none', () async {
+      SharedPreferences.setMockInitialValues({aisleItemTripsKey: 'nope', aisleByProductKey: 'x'});
+      await AisleOrder.instance.load();
+      expect(AisleOrder.instance.itemTrips, isEmpty);
+      expect(AisleOrder.instance.byProduct, isTrue);
+    });
+  });
 }

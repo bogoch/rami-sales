@@ -59,24 +59,7 @@ class SettingsScreen extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_left),
                 onTap: () => _editClubNumber(context, s),
               ),
-              if (AisleOrder.instance.isLearned)
-                ListTile(
-                  leading: const Icon(Icons.route_outlined),
-                  title: const Text('סדר מחלקות ברשימה'),
-                  subtitle: Text('נלמד מ־${AisleOrder.instance.tripCount} קניות במצב סופר'),
-                  trailing: TextButton(
-                    onPressed: () {
-                      final before = AisleOrder.instance.snapshot();
-                      AisleOrder.instance.reset();
-                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                        persist: false,
-                        content: const Text('הסדר חזר לברירת המחדל'),
-                        action: SnackBarAction(label: 'בטל', onPressed: () => AisleOrder.instance.restore(before)),
-                      ));
-                    },
-                    child: const Text('איפוס'),
-                  ),
-                ),
+              AisleOrderTile(aisle: AisleOrder.instance),
               const Divider(),
               _Section('מה נחשב "מבצע טוב"'),
               ListTile(
@@ -432,4 +415,63 @@ class _PrefSwitchState extends State<_PrefSwitch> {
           await (await SharedPreferences.getInstance()).setBool(widget.prefKey, v);
         },
       );
+}
+
+/// How store mode orders the rows: by where each product was picked up on earlier trips (with the department
+/// as a fallback for new products), or by department only. Plus a reset of what was learned.
+class AisleOrderTile extends StatelessWidget {
+  final AisleOrder aisle;
+  const AisleOrderTile({required this.aisle});
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final muted = tt.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    final n = aisle.byProduct ? aisle.itemTripCount : aisle.tripCount;
+    final learnedAny = aisle.trips.isNotEmpty || aisle.itemTrips.isNotEmpty;
+    final status = aisle.byProduct
+        ? (n == 0
+            ? 'עד שתקנו במצב סופר, לפי מחלקות. אחר כך כל מוצר לפי המקום שבו לקחתם אותו.'
+            : 'נלמד מ־$n קניות במצב סופר. מוצר חדש נכנס לפי המחלקה שלו.')
+        : (aisle.isLearned ? 'סדר המחלקות נלמד מ־$n קניות במצב סופר.' : 'סדר המחלקות נלמד אחרי שתי קניות במצב סופר.');
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          const Icon(Icons.route_outlined),
+          const SizedBox(width: 16),
+          Expanded(child: Text('סדר הרשימה במצב סופר', style: tt.titleMedium)),
+          if (learnedAny)
+            TextButton(
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () {
+                final before = aisle.snapshot();
+                aisle.reset();
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                  persist: false,
+                  content: const Text('הסדר שנלמד נמחק'),
+                  action: SnackBarAction(label: 'בטל', onPressed: () => aisle.restore(before)),
+                ));
+              },
+              child: const Text('איפוס'),
+            ),
+        ]),
+        const SizedBox(height: 8),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: true, label: Text('לפי מוצרים')),
+            ButtonSegment(value: false, label: Text('לפי מחלקות')),
+          ],
+          selected: {aisle.byProduct},
+          showSelectedIcon: false,
+          onSelectionChanged: (v) {
+            Haptics.select();
+            aisle.setByProduct(v.first);
+          },
+        ),
+        const SizedBox(height: 8),
+        Text(status, style: muted),
+      ]),
+    );
+  }
 }
