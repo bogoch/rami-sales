@@ -3,7 +3,8 @@ import 'package:rami_sales/alternatives.dart';
 import 'package:rami_sales/catalog.dart';
 import 'package:rami_sales/models.dart';
 
-Product prod(String code, String name, double price, double? perUnit, {String unit = 'l', List<String> cats = const ['milk'], String? promo}) =>
+Product prod(String code, String name, double price, double? perUnit,
+        {String unit = 'l', List<String> cats = const ['milk'], String? promo}) =>
     Product(code, name, '', price, unit, perUnit, cats, promo);
 
 void main() {
@@ -44,6 +45,33 @@ void main() {
     expect(cheaperAlternatives(a, c, {'p1': deal}, skipTags: {'coupon'}), isEmpty);
   });
 
+  test('instant coffee is not replaced by Turkish or black coffee (types come from the catalog)', () {
+    Product c(String code, String name, String manuf, double pu) =>
+        Product(code, name, manuf, pu / 5, 'kg', pu, const ['coffee_tea'], null);
+    final tasters = c('1', 'קפה נמס מיובש טסטרס', 'אסם', 179.5);
+    final cat = Catalog([
+      tasters,
+      c('2', 'קפה שחור אחלן 150 ג', 'לא ידוע', 99.3), // black: no type word, so not instant
+      c('3', 'קפה טורקי וואקום 1קג', 'עלית', 59.9),
+      c('4', 'קפה טורקי 200גר', 'שטראוס', 69.5),
+      c('5', 'קפה נמס מגורען רד מאג', 'אסם', 94.5),
+      c('6', 'קפה נמס 200 גרם עלית', 'עלית', 124.5), // "עלית" is a maker's name, never a type
+      c('7', 'קפה נחלה 250 ג', 'סוגת', 87.6),
+    ]);
+    expect(cheaperAlternatives(tasters, cat, const {}).map((a) => a.product.code), ['5', '6']);
+    // Turkish stays with Turkish, untyped ground coffee with untyped
+    expect(cheaperAlternatives(cat.byCode['4']!, cat, const {}).map((a) => a.product.code), ['3']);
+    expect(cheaperAlternatives(cat.byCode['7']!, cat, const {}).map((a) => a.product.code), isEmpty);
+  });
+
+  test('a word right after the kind in two products is a type too (sesame oil is not corn oil)', () {
+    Product o(String code, String name, double pu) => Product(code, name, 'לא ידוע', pu, 'l', pu, const ['oil'], null);
+    final sesame = o('1', 'שמן שומשום 150 מל', 80);
+    final cat = Catalog(
+        [sesame, o('2', 'שמן שומשום טהור 370', 50), o('3', 'שמן תירס 1 ליטר', 10), o('4', 'שמן תירס 3 ליטר', 9)]);
+    expect(cheaperAlternatives(sesame, cat, const {}).map((a) => a.product.code), ['2']);
+  });
+
   test('departments sort in store order with unknown last', () {
     expect(departmentRank('פירות וירקות') < departmentRank('קפואים'), isTrue);
     expect(departmentRank(otherDepartment), departmentOrder.length);
@@ -60,7 +88,12 @@ void main() {
             {'code': id, 'name': desc, 'regular': 10, 'promo': 7, 'pct': pct, 'save': 3},
           ],
         });
-    final deals = [d('a', 'חלב תנובה', 20), d('b', 'חלב טרה', 35), d('c', 'לחם', 40), d('d', 'חלב', 50, ['complex'])];
+    final deals = [
+      d('a', 'חלב תנובה', 20),
+      d('b', 'חלב טרה', 35),
+      d('c', 'לחם', 40),
+      d('d', 'חלב', 50, ['complex'])
+    ];
     expect(dealsMatchingText('חלב', deals).map((x) => x.id), ['b', 'a']);
   });
 

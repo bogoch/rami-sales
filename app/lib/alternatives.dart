@@ -42,10 +42,54 @@ Map<String, List<Product>> _kindIndex(Catalog c) => _byKind[c] ??= () {
       return m;
     }();
 
+/// The real words of a name, numbers and stray letters dropped: "קפה נמס 200 גרם" → [קפה, נמס, גרם].
+List<String> _nameWords(String name) => [
+      for (final raw in name.toLowerCase().split(RegExp(r'\s+')))
+        if (raw.replaceAll(_nonWord, '') case final w when w.length >= 2) w,
+    ];
+
+/// Size and pack words that say nothing about what the product is.
+const _sizeWords = {'גרם', 'גר', 'גרמ', 'קג', 'קילו', 'ליטר', 'ליט', 'מל', 'יח', 'יחידות', 'במשקל', 'מארז', 'ארוז'};
+
+final _typesByKind = Expando<Map<String, Set<String>>>();
+
+/// For each kind, the words that split it into types that don't replace each other: קפה → נמס / טורקי / מגורען,
+/// שמן → זית / קנולה / שומשום, טונה → במים / בשמן. A type word follows the kind in products of at least two
+/// known manufacturers, or comes right after it in at least two products ("שמן שומשום"). Brands ("עלית",
+/// "תנובה", any word of a manufacturer's name) never count as a type.
+Map<String, Set<String>> _kindTypes(Catalog c) => _typesByKind[c] ??= () {
+      final brandWords = <String>{for (final p in c.products) ..._nameWords(p.manuf)};
+      final out = <String, Set<String>>{};
+      _kindIndex(c).forEach((kind, products) {
+        final makers = <String, Set<String>>{};
+        final second = <String, int>{};
+        for (final p in products) {
+          final all = _nameWords(p.name);
+          final words = all.skip(1).where((w) => !_sizeWords.contains(w) && !brandWords.contains(w)).toList();
+          if (all.length > 1 && words.isNotEmpty && words.first == all[1]) second[all[1]] = (second[all[1]] ?? 0) + 1;
+          final m = p.manuf.trim();
+          if (m.isEmpty || m == 'לא ידוע') continue;
+          for (final w in words) {
+            (makers[w] ??= {}).add(m);
+          }
+        }
+        final types = {
+          for (final e in makers.entries)
+            if (e.value.length >= 2) e.key,
+          for (final e in second.entries)
+            if (e.value >= 2) e.key,
+        };
+        if (types.isNotEmpty) out[kind] = types;
+      });
+      return out;
+    }();
+
 /// Up to [limit] products of the same kind that are at least [minPct]% cheaper per kg / litre / unit today.
 ///
 /// "Same kind" = same first word and same unit, plus a shared category when the product has one
 /// (so "חלב שקדים" is not offered instead of cow's milk). Without a category the first two words must match.
+/// When the kind comes in types ([_kindTypes]), both names must share a type word or both have none, so
+/// instant coffee is never "replaced" by Turkish or black coffee.
 List<Alternative> cheaperAlternatives(
   Product p,
   Catalog catalog,
@@ -59,10 +103,15 @@ List<Alternative> cheaperAlternatives(
   if (base == null || !base.isFinite || base <= 0 || kind == null) return const [];
   final cats = p.cats.toSet();
   String two(String n) => n.split(RegExp(r'\s+')).take(2).join(' ');
+  final types = _kindTypes(catalog)[kind] ?? const <String>{};
+  Set<String> typeOf(Product x) => types.isEmpty ? const {} : _nameWords(x.name).skip(1).where(types.contains).toSet();
+  final mine = typeOf(p);
   final out = <Alternative>[];
   for (final q in _kindIndex(catalog)[kind] ?? const <Product>[]) {
     if (q.code == p.code || q.unit != p.unit) continue;
     if (cats.isNotEmpty ? !q.cats.any(cats.contains) : (q.cats.isNotEmpty || two(q.name) != two(p.name))) continue;
+    final theirs = typeOf(q);
+    if ((mine.isNotEmpty || theirs.isNotEmpty) && !mine.any(theirs.contains)) continue;
     final pu = effectivePerUnit(q, dealsById, skipTags: skipTags);
     if (pu == null || !pu.isFinite || pu <= 0) continue;
     final pct = (1 - pu / base) * 100;
@@ -96,7 +145,19 @@ int departmentRank(String dept) {
 }
 
 /// Words that come before the product kind in deal names ("קופון חלב תנובה", "מארז במבה", "קפסולות קפה").
-const _leadIns = {'קופון', 'מארז', 'מארזי', 'שלישייה', 'שלישיית', 'שלישיה', 'רביעייה', 'רביעיית', 'זוג', 'מגוון', 'קפסולות'};
+const _leadIns = {
+  'קופון',
+  'מארז',
+  'מארזי',
+  'שלישייה',
+  'שלישיית',
+  'שלישיה',
+  'רביעייה',
+  'רביעיית',
+  'זוג',
+  'מגוון',
+  'קפסולות'
+};
 
 final _wordSplit = RegExp(r'[^\u0590-\u05FFa-zA-Z]+');
 
