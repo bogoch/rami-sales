@@ -3,7 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../aisle_order.dart';
-import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../club_card.dart';
@@ -111,8 +110,9 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     _scroll.dispose();
     _flushLeaving();
     // after the frame: recordTrip notifies listeners, which can't rebuild while the tree is being torn down
-    final walk = [for (final (_, d) in _walk) d];
-    Future.microtask(() => AisleOrder.instance.recordTrip(walk).catchError((_) {}));
+    final walk = [for (final (_, d, _) in _walk) d];
+    final items = [for (final (_, d, k) in _walk) (k, d)];
+    Future.microtask(() => AisleOrder.instance.recordTrip(walk, items: items).catchError((_) {}));
     super.dispose();
   }
 
@@ -128,14 +128,18 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   List<String> _shown = const [];
   /// A scan is under way: a second tap doesn't open a second camera.
   bool _scanning = false;
-  /// Departments of the rows ticked this trip, in tick order, to learn the family's walk (aisle_order.dart).
-  final List<(String id, String dept)> _walk = [];
+  /// The rows ticked this trip, in tick order, to learn the family's walk by department and by product
+  /// (aisle_order.dart).
+  final List<(String id, String dept, String product)> _walk = [];
 
-  /// A tick that went into the cart: note its department for the learned order.
-  void _ticked(ListItem i) => _walk.add((i.id, widget.department(i)));
+  /// A tick that went into the cart: note its department and product for the learned order.
+  void _ticked(ListItem i) => _walk.add((i.id, widget.department(i), productKey(i.code, i.name)));
 
   /// An undone tick doesn't count toward the walk.
   void _unticked(String id) => _walk.removeWhere((e) => e.$1 == id);
+
+  /// The learned product route, worked out once per visit (what is ticked now is learned when the visit ends).
+  ItemRoute? _route;
 
   void _changed() {
     if (mounted) setState(() {});
@@ -269,12 +273,12 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final open = sl.items.where((i) => !i.done).toList();
-    final order = {for (var k = 0; k < open.length; k++) open[k].id: k};
-    open.sort((a, b) {
-      final r = departmentRank(widget.department(a)).compareTo(departmentRank(widget.department(b)));
-      return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
-    });
+    final aisle = AisleOrder.instance;
+    final open = storeOrder(sl.items.where((i) => !i.done).toList(),
+        dept: widget.department,
+        key: (i) => productKey(i.code, i.name),
+        byProduct: aisle.byProduct,
+        route: _route ??= aisle.route);
     _shown = [for (final i in open) i.id];
     final inCart = sl.items.where((i) => i.done).toList();
     final done = inCart.length;

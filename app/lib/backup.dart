@@ -66,6 +66,8 @@ final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
   'trips': (_Kind.text, _jsonList(Trip.fromJson)),
   'boughtCounts': (_Kind.text, _checkBoughtCounts),
   aisleTripsKey: (_Kind.text, _checkAisleTrips),
+  aisleItemTripsKey: (_Kind.text, _checkItemTrips),
+  aisleByProductKey: (_Kind.boolean, null),
   bestSeenKey: (_Kind.text, checkBestSeen),
 };
 
@@ -83,6 +85,17 @@ void _checkAisleTrips(String raw) {
   for (final t in jsonDecode(raw) as List) {
     for (final d in t as List) {
       d as String;
+    }
+  }
+}
+
+void _checkItemTrips(String raw) {
+  for (final t in jsonDecode(raw) as List) {
+    for (final s in t as List) {
+      final pair = s as List;
+      if (pair.length != 2) throw const FormatException('stop is [product, department]');
+      pair[0] as String;
+      pair[1] as String;
     }
   }
 }
