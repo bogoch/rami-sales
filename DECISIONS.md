@@ -1,0 +1,16 @@
+# החלטות
+
+שורה לכל החלטה, החדשה למעלה. כל סשן, thread ו־night-shift קוראים את זה לפני שמשנים משהו, ולא מבטלים החלטה בלי לשאול.
+
+| תאריך | החלטה | למה | חלופות שנפסלו |
+|---|---|---|---|
+| 2026-12-20 | Retry the APK build 3 times in CI | Gradle downloads fail intermittently on runners (failed build 2026-12-19) | manual re-runs |
+| 2026-12-19 | Night-shift merges straight to main (`merge_mode: main`) | family app, every verified change should reach the phones fast | nightly branch, PR per task |
+| 2026-12-19 | Night-shift feedback by taps on the report page, not md checkboxes | checkboxes are unusable on phone and Windows | editing a file |
+| 2026 (spec) | One category per product, decided by the first keyword in its name | predictable categories, words after "עם/בטעם" don't count | multiple categories per product |
+| 2026 (spec) | JSON contract read by yonatan-mcp: additive changes only | yonatan-mcp `rami_*` tools read the same files | versioned API |
+| 2026-10 (spec) | Data from the price-transparency files (Cerberus portal, FTPS) | Rami Levy must publish them by law; free and allowed | scraping the website |
+| 2026-10 (spec) | Pipeline in GitHub Actions → static JSON on GitHub Pages | free, no server to run | Render / own backend |
+| 2026-10 (spec) | Flutter, Android; data local on the phone, no user accounts | family uses Android; widget, scanner, notifications | PWA (no widget/background) |
+| 2026-10 (spec) | Firebase (Firestore + anonymous auth) only for the shared household list, joined by a code | real-time sharing without sign-up | own sync server |
+| 2026-10 (spec) | Public repo; Android folders generated in CI + `tool/patch_android.py`, not committed | public releases for the in-app updater; no generated files in git | committing `android/` |

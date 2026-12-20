@@ -42,7 +42,17 @@ jobs:
       - name: Build APK
         run: |
           set -o pipefail
-          flutter build apk --release --target-platform android-arm64 --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=VERSION_NAME=0.1.${{ github.run_number }} --dart-define=FIREBASE_PROJECT=${{ vars.FIREBASE_PROJECT }} 2>&1 | tee ../build.log
+          # Gradle downloads fail intermittently on runners (2026-12-19: "Could not resolve kotlin-stdlib"):
+          # retry up to 3 times, stopping the Gradle daemon so a disabled repository isn't reused.
+          for attempt in 1 2 3; do
+            if flutter build apk --release --target-platform android-arm64 --build-name=0.1.${{ github.run_number }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=VERSION_NAME=0.1.${{ github.run_number }} --dart-define=FIREBASE_PROJECT=${{ vars.FIREBASE_PROJECT }} 2>&1 | tee ../build.log; then
+              break
+            fi
+            if [ "$attempt" = 3 ]; then exit 1; fi
+            echo "::warning::APK build attempt $attempt failed, retrying in 30s"
+            (cd android && ./gradlew --stop) || true
+            sleep 30
+          done
       - name: Sign APK
         id: sign
         env:
