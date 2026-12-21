@@ -629,7 +629,7 @@ class ShoppingList extends ChangeNotifier {
     final code = _rid(_householdCodeLength);
     final sent = _copy(items);
     final updateTime = await _write(code, sent, null);
-    if (updateTime == null) throw 'קוד תפוס, נסה שוב';
+    if (updateTime == null) throw 'קוד תפוס, נסו שוב';
     household = code;
     _newEpoch();
     _base = sent;
@@ -641,8 +641,8 @@ class ShoppingList extends ChangeNotifier {
     return code;
   }
 
-  /// Joins an existing household; local items are merged into it.
-  Future<void> joinHousehold(String code) async {
+  /// Joins an existing household. Local items are merged into it, or dropped when [keepMine] is false.
+  Future<void> joinHousehold(String code, {bool keepMine = true}) async {
     final valid = normalizeHouseholdCode(code);
     if (valid == null) throw 'הקוד לא נראה נכון: 12 אותיות ומספרים באנגלית';
     code = valid;
@@ -652,7 +652,8 @@ class ShoppingList extends ChangeNotifier {
     _newEpoch();
     // rows already there (joining again after leaving) are newer there
     final there = {for (final r in remote.items) r.id};
-    items = mergeLists(const [], [for (final i in items) if (!there.contains(i.id)) i], remote.items);
+    final mine = [if (keepMine) for (final i in items) if (!there.contains(i.id)) i];
+    items = mergeLists(const [], mine, remote.items);
     _base = _copy(remote.items);
     _ended.clear();
     _remoteUpdateTime = remote.updateTime;

@@ -18,6 +18,7 @@ import '../budget.dart';
 import 'budget_recipes.dart';
 import 'compare_sheet.dart';
 import 'deal_card.dart';
+import 'household_sheet.dart';
 import 'prices_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
@@ -513,7 +514,7 @@ class _ListScreenState extends State<ListScreen> {
             IconButton(
               tooltip: 'שיתוף עם הבית',
               icon: Icon(sl.household != null ? Icons.group_rounded : Icons.group_add_outlined),
-              onPressed: () => _shareSheet(context),
+              onPressed: () => showHouseholdSheet(context),
             ),
           if (done.isNotEmpty)
             IconButton(
@@ -640,6 +641,15 @@ class _ListScreenState extends State<ListScreen> {
                       action: ids.isEmpty ? null : SnackBarAction(label: 'בטל', onPressed: () => sl.removeAll(ids)),
                     ));
                 },
+              ),
+            ],
+            if (sl.canShare && sl.household == null) ...[
+              const SizedBox(height: 8),
+              TextButton.icon(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.group_add_outlined, size: 18),
+                label: const Text('להצטרף לרשימה של המשפחה'),
+                onPressed: () => showHouseholdSheet(context),
               ),
             ],
           ]),
@@ -1224,112 +1234,6 @@ class _ListScreenState extends State<ListScreen> {
           ]),
         ),
       ),
-    );
-  }
-
-  void _shareSheet(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: _ShareHousehold(),
-      ),
-    );
-  }
-}
-
-class _ShareHousehold extends StatefulWidget {
-  @override
-  State<_ShareHousehold> createState() => _ShareHouseholdState();
-}
-
-class _ShareHouseholdState extends State<_ShareHousehold> {
-  final _name = TextEditingController(text: ShoppingList.instance.me);
-  final _code = TextEditingController();
-  bool _busy = false;
-  String? _err;
-
-  ShoppingList get sl => ShoppingList.instance;
-
-  Future<void> _run(Future<void> Function() f) async {
-    setState(() {
-      _busy = true;
-      _err = null;
-    });
-    try {
-      await sl.setMe(_name.text);
-      await f();
-    } catch (e) {
-      _err = e.toString();
-    }
-    if (mounted) setState(() => _busy = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    final code = sl.household;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('רשימה משותפת לבית', style: display(context, 22, weight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('כולם רואים ועורכים את אותה רשימה, והשינויים מופיעים אצל כולם תוך כמה שניות.', style: tt.bodySmall),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _name,
-          decoration: const InputDecoration(labelText: 'השם שלך (יופיע ליד מה שהוספת)', border: OutlineInputBorder()),
-        ),
-        const SizedBox(height: 16),
-        if (code != null) ...[
-          Text('קוד הבית:', style: tt.titleSmall),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(
-              child: SelectableText(code,
-                  textDirection: TextDirection.ltr, style: display(context, 24, weight: FontWeight.w700)),
-            ),
-            IconButton(
-              tooltip: 'העתק קוד',
-              icon: const Icon(Icons.copy_rounded),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: code));
-                Haptics.commit();
-              },
-            ),
-          ]),
-          Text('שלח את הקוד לבני הבית. הם מזינים אותו באפליקציה שלהם ב"הצטרף לרשימה קיימת".', style: tt.bodySmall),
-          const SizedBox(height: 12),
-          TextButton(onPressed: _busy ? null : () => _run(sl.leaveHousehold), child: const Text('הפסק לשתף בטלפון הזה')),
-        ] else ...[
-          FilledButton.icon(
-            icon: const Icon(Icons.group_add_rounded),
-            label: const Text('צור רשימה משותפת'),
-            onPressed: _busy ? null : () => _run(() async => sl.createHousehold()),
-          ),
-          const SizedBox(height: 20),
-          Text('או הצטרף לרשימה קיימת:', style: tt.titleSmall),
-          const SizedBox(height: 6),
-          Row(children: [
-            Expanded(
-              child: TextField(
-                controller: _code,
-                textDirection: TextDirection.ltr,
-                decoration: const InputDecoration(hintText: 'קוד הבית', border: OutlineInputBorder(), isDense: true),
-              ),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonal(
-              onPressed: _busy ? null : () => _run(() => sl.joinHousehold(_code.text)),
-              child: const Text('הצטרף'),
-            ),
-          ]),
-        ],
-        if (_busy) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
-        if (_err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_err!)),
-      ]),
     );
   }
 }
