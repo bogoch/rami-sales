@@ -270,12 +270,12 @@ class _ListScreenState extends State<ListScreen> {
     // closed without a button (back, or a notification tap that pops to the first route): cancel, the cart stays
     if (ask == null || !mounted) return;
     final paid = ask.paid;
-    final copies = [for (final i in done) ListItem.fromJson(i.toJson())];
     final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
     final savedBefore = Budget.instance.savedTotal;
     if (trip != null) await Budget.instance.addTrip(trip);
     final milestone = crossedMilestone(savedBefore, Budget.instance.savedTotal);
-    await sl.clearDone();
+    // only what was in the cart when "סיימתי" was pressed: the partner may have ticked more since
+    final cleared = await sl.removeDone([for (final i in done) i.id]);
     if (!mounted) return;
     final b = Budget.instance;
     final now = DateTime.now();
@@ -293,8 +293,8 @@ class _ListScreenState extends State<ListScreen> {
           label: 'בטל',
           onPressed: () {
             if (trip != null) b.removeTripAt(trip.at);
-            for (final c in copies) {
-              sl.restore(c);
+            for (final i in cleared) {
+              sl.restore(i);
             }
           },
         ),
@@ -729,7 +729,7 @@ class _ListScreenState extends State<ListScreen> {
           checked: i.done,
           onTap: () {
             Haptics.select();
-            sl.toggleDone(i.id);
+            sl.setDone(i.id, !i.done);
           },
           onLongPress: () => _openItem(i),
           child: AnimatedOpacity(

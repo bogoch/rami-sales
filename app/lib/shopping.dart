@@ -319,13 +319,17 @@ class ShoppingList extends ChangeNotifier {
         }
       });
 
-  Future<void> toggleDone(String id) {
-    for (final x in items.where((x) => x.id == id)) {
+  /// Puts a row in the cart ([done]) or back on the list. Says what the user wants, not "flip it": a tick from
+  /// the partner may have arrived since the row was drawn, and then there is nothing to change.
+  Future<void> setDone(String id, bool done) async {
+    final rows = items.where((x) => x.id == id && x.done != done).toList();
+    if (rows.isEmpty) return;
+    for (final x in rows) {
       final k = Staple.keyOf(x.name, x.code);
       final e = _tripCounted[k];
       final now = DateTime.now().millisecondsSinceEpoch;
       final fresh = e != null && now - e.t < _tripLength.inMilliseconds;
-      if (!x.done) {
+      if (done) {
         if (!fresh) {
           // first tick this trip (an older entry is last trip's: this is a new purchase)
           _tripCounted[k] = _TripEntry(bought[k], now);
@@ -338,13 +342,17 @@ class ShoppingList extends ChangeNotifier {
         _saveTrip();
       }
     }
-    return _apply((list) {
-        for (final x in list.where((x) => x.id == id)) {
-          x.done = !x.done;
-          x.ts = DateTime.now().millisecondsSinceEpoch;
-        }
-      });
+    await _apply((list) {
+      for (final x in list.where((x) => x.id == id)) {
+        x.done = done;
+        x.ts = DateTime.now().millisecondsSinceEpoch;
+      }
+    });
   }
+
+  /// Flips a row. Screens use [setDone], which is safe when the partner ticks at the same time.
+  @visibleForTesting
+  Future<void> toggleDone(String id) => setDone(id, !items.any((x) => x.id == id && x.done));
 
   /// Weight for a product sold by weight (kg, > 0).
   Future<void> setKg(String id, double kg) => _apply((list) {
@@ -365,7 +373,22 @@ class ShoppingList extends ChangeNotifier {
         if (!list.any((x) => x.id == item.id)) list.add(item);
       });
 
-  Future<void> clearDone() => _apply((list) => list.removeWhere((x) => x.done));
+  /// Clears these rows from the cart. A row that is no longer checked off stays, and so does anything checked
+  /// off meanwhile that isn't in [ids]. Returns what was removed here (for undo).
+  Future<List<ListItem>> removeDone(Iterable<String> ids) async {
+    final set = ids.toSet();
+    final removed = <ListItem>[];
+    await _apply((list) => list.removeWhere((x) {
+          if (!x.done || !set.contains(x.id)) return false;
+          removed.add(x);
+          return true;
+        }));
+    return removed;
+  }
+
+  /// Clears the whole cart. Screens use [removeDone], which leaves what the partner ticked meanwhile.
+  @visibleForTesting
+  Future<void> clearDone() => removeDone([for (final i in items) i.id]);
 
   // ------------------------------------------------------------------ regular products
   bool isStaple(String name, String? code) => staples.any((s) => s.key == Staple.keyOf(name, code));

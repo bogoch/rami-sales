@@ -151,7 +151,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       final i = sl.items.where((x) => x.id == id && !x.done).firstOrNull;
       if (i == null) continue;
       _ticked(i);
-      sl.toggleDone(id);
+      sl.setDone(id, true);
     }
     _leaving.clear();
   }
@@ -174,7 +174,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     Future.delayed(hold, () {
       if (!mounted || !_leaving.remove(i.id)) return;
       _ticked(i);
-      sl.toggleDone(i.id);
+      sl.setDone(i.id, true); // the partner may have ticked it during the hold
     });
     final m = ScaffoldMessenger.of(context);
     m.hideCurrentSnackBar();
@@ -188,7 +188,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             if (mounted) setState(() {});
           } else if (sl.items.any((x) => x.id == i.id && x.done)) {
             _unticked(i.id);
-            sl.toggleDone(i.id);
+            sl.setDone(i.id, false);
           }
         },
       ),
@@ -417,7 +417,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                         onTap: () {
                           Haptics.select();
                           _unticked(i.id);
-                          sl.toggleDone(i.id);
+                          sl.setDone(i.id, false);
                         },
                       ),
                 ],

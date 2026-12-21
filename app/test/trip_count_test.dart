@@ -34,6 +34,22 @@ void main() {
     expect(count(sl, '1'), 1);
   });
 
+  test('setDone says the wanted state: repeating it changes and counts nothing', () async {
+    final sl = await fresh();
+    await sl.addItem('חלב', code: '1');
+    final id = idOf(sl, '1');
+    await sl.setDone(id, false);
+    expect(count(sl, '1'), 0);
+    await sl.setDone(id, true);
+    await sl.setDone(id, true);
+    expect(sl.items.single.done, isTrue);
+    expect(count(sl, '1'), 1);
+    await sl.setDone(id, false);
+    await sl.setDone(id, false);
+    expect(sl.items.single.done, isFalse);
+    expect(count(sl, '1'), 0);
+  });
+
   test('untick restores the earlier purchase history', () async {
     final last = DateTime.now().subtract(const Duration(days: 10)).millisecondsSinceEpoch;
     SharedPreferences.setMockInitialValues({
