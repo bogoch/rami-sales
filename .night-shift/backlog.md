@@ -20,7 +20,10 @@ Leftovers of 19.12 re-checked: 25 (ETag) dropped again (can't verify, small win)
 
 ## Design / polish
 13 [v3 S-M low] Accessibility guideline tests (targets, labels, contrast), large text. (outside 8)
-(design and user-test lenses still running; added when they finish)
+14 [v3 S low] Calmer rows: who added it only when it's someone else, no lonely wrapped words, no "לא ידוע" brand. (design 7-9)
+15 [v5 S-M low] Search finds the product you typed: "חלב" → milk, "ביצים" → eggs; fixes the store-mode department of free-text items too. (user test 1)
+16 [v3 S low] Store mode: scan button no longer covers a row; "סיימתי" as a real button. (design 5, user test 7)
+17 [v2 S low] List row says "₪1 עם קופון" when a coupon exists. (user test 6)
 
 ## Moonshot
 M1 Share a WhatsApp message ("חלב, ביצים, 2 לחם") straight into the shared list, with a preview. Own draft PR (needs a real phone). (ideas)
