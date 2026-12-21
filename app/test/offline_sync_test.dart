@@ -242,6 +242,88 @@ void main() {
     expect(p.containsKey('listBase'), isFalse);
   });
 
+  onServer('no stored sync copy: an old list on this phone never rolls back the family list', () async {
+    for (final base in [null, '[{"id":', '[{"bad":1}]']) {
+      SharedPreferences.setMockInitialValues({
+        'household': _code,
+        'shoppingList': jsonEncode([_row('m', '1'), _row('b', '2')]),
+        if (base != null) 'listBase': base,
+      });
+      server.rows = [_row('m', '1', qty: 5)];
+      final sl = await open();
+      expect(server.writes, 0);
+      expect(item(sl, '1').qty, 5);
+      expect(sl.items, hasLength(1));
+    }
+  });
+
+  onServer('undo after a write whose answer was lost', () async {
+    server.edit((r) => r.addAll([_row('m', '1', done: true), _row('b', '2', done: true), _row('e', '3')]));
+    final sl = await open();
+    final cart = sl.items.where((i) => i.done).toList();
+    server.loseNextWriteResponse = true;
+    await sl.clearDone();
+    expect(server.rows, hasLength(1));
+    server.offline = true; // the undo itself has no reception either
+    for (final i in cart) {
+      await sl.restore(i);
+    }
+    server.offline = false;
+    await sl.pull();
+    expect(server.rows, hasLength(3));
+    expect(sl.items, hasLength(3));
+
+    server.loseNextWriteResponse = true;
+    await sl.toggleDone('e');
+    await sl.toggleDone('e');
+    expect(server.row('3')['done'], isFalse);
+    expect(item(sl, '3').done, isFalse);
+  });
+
+  onServer('leaving and joining again takes the family list', () async {
+    server.edit((r) => r.add(_row('m', '1')));
+    final sl = await open();
+    await sl.leaveHousehold();
+    server.edit((r) => r[0]['qty'] = 5);
+    await sl.joinHousehold(_code);
+    sl.stopPolling();
+    expect(server.row('1')['qty'], 5);
+    expect(item(sl, '1').qty, 5);
+  });
+
+  onServer('leaving while a change is being sent stays left', () async {
+    server.edit((r) => r.addAll([_row('m', '1'), _row('b', '2')]));
+    final sl = await open();
+    server.beforeWrite = () {
+      server.edit((r) => r.removeAt(1));
+      sl.leaveHousehold();
+    };
+    await sl.toggleDone('m');
+    expect(sl.household, isNull);
+    expect(sl.items, hasLength(2));
+    expect((await SharedPreferences.getInstance()).containsKey('listBase'), isFalse);
+  });
+
+  onServer('a list replaced while a change is being sent does not reach the family', () async {
+    server.edit((r) => r.addAll([_row('m', '1'), _row('b', '2')]));
+    final sl = await open();
+    Future<void>? reload;
+    server.beforeWrite = () {
+      reload = () async {
+        final p = await SharedPreferences.getInstance();
+        for (final k in ['shoppingList', 'listBase']) {
+          await p.setString(k, jsonEncode([_row('old', '8')]));
+        }
+        await sl.load();
+      }();
+    };
+    await sl.toggleDone('m');
+    await reload;
+    await sl.pull();
+    expect(server.rows!.map((r) => r['code']), ['1', '2']);
+    expect(sl.items.map((i) => i.code), ['1', '2']);
+  });
+
   onServer('joining adds my list to the family list', () async {
     SharedPreferences.setMockInitialValues({});
     server.edit((r) => r.add(_row('m', '1')));

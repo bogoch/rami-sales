@@ -165,6 +165,15 @@ class ShoppingList extends ChangeNotifier {
   Future<void>? _running; // the sync in progress, if any
   int _epoch = 0; // moves when the list is loaded or changes household: a sync from before must not touch it
 
+  /// A write that got no answer: what this phone had ([sent]) and what was written ([merged]). It may have landed.
+  ({List<ListItem> sent, List<ListItem> merged})? _unanswered;
+
+  void _newEpoch() {
+    _epoch++;
+    _unanswered = null;
+    _remoteUpdateTime = null;
+  }
+
   /// "Regular products": pinned by the user, added back in one tap. Kept on this phone only.
   List<Staple> staples = [];
 
@@ -194,10 +203,16 @@ class ShoppingList extends ChangeNotifier {
     items = decodeListOr('shoppingList', str('shoppingList'), ListItem.fromJson);
     final h = str('household');
     household = h != null && isHouseholdCode(h) ? h : null;
-    // Missing or corrupt: every row here counts as added on this phone, so nothing is dropped.
-    _base = decodeListOr(_baseKey, str(_baseKey), ListItem.fromJson);
-    _remoteUpdateTime = null;
-    _epoch++;
+    // Missing or corrupt: taken as "nothing changed here". Guessing the opposite would send this phone's old
+    // rows to everyone, bringing back what the family already bought.
+    _base = loadOr(_baseKey, null, () {
+          final raw = str(_baseKey);
+          return raw == null
+              ? null
+              : [for (final e in jsonDecode(raw) as List) ListItem.fromJson(e as Map<String, dynamic>)];
+        }) ??
+        _copy(items);
+    _newEpoch();
     me = str('memberName') ?? '';
     staples = decodeListOr('staples', str('staples'), Staple.fromJson);
     final b = str('boughtCounts');
@@ -515,6 +530,13 @@ class ShoppingList extends ChangeNotifier {
         final code = household!, epoch = _epoch;
         final remote = await _fetch(code);
         if (epoch != _epoch) continue;
+        final lost = _unanswered;
+        _unanswered = null;
+        if (lost != null && remote != null && _encode(remote.items) == _encode(lost.merged)) {
+          // it did land. Without this, an undo made since then would look like "nothing changed here".
+          items = mergeLists(lost.sent, items, lost.merged);
+          _base = lost.merged;
+        }
         if (_unsent) {
           if (!syncing) {
             syncing = true;
@@ -523,8 +545,10 @@ class ShoppingList extends ChangeNotifier {
           // no document: nothing to merge with, send the list as it is
           final merged = remote == null ? _copy(items) : mergeLists(_base, items, remote.items);
           final sent = _copy(items);
+          _unanswered = (sent: sent, merged: merged);
           final updateTime = await _write(code, merged, remote?.updateTime);
           if (epoch != _epoch) continue;
+          _unanswered = null;
           if (updateTime == null) {
             // someone else wrote in between: merge again with what they wrote
             if (++conflicts < 5) continue;
@@ -584,7 +608,7 @@ class ShoppingList extends ChangeNotifier {
     final updateTime = await _write(code, sent, null);
     if (updateTime == null) throw 'קוד תפוס, נסה שוב';
     household = code;
-    _epoch++;
+    _newEpoch();
     _base = sent;
     _remoteUpdateTime = updateTime;
     await _saveSynced();
@@ -602,8 +626,10 @@ class ShoppingList extends ChangeNotifier {
     final remote = await _fetch(code);
     if (remote == null) throw 'לא מצאתי רשימה עם הקוד הזה';
     household = code;
-    _epoch++;
-    items = mergeLists(const [], items, remote.items);
+    _newEpoch();
+    // rows already there (joining again after leaving) are newer there
+    final there = {for (final r in remote.items) r.id};
+    items = mergeLists(const [], [for (final i in items) if (!there.contains(i.id)) i], remote.items);
     _base = _copy(remote.items);
     _ended.clear();
     _remoteUpdateTime = remote.updateTime;
@@ -617,7 +643,7 @@ class ShoppingList extends ChangeNotifier {
   Future<void> leaveHousehold() async {
     stopPolling();
     household = null;
-    _epoch++;
+    _newEpoch();
     _base = [];
     syncError = null;
     await _p?.remove('household');
