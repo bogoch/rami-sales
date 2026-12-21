@@ -4,6 +4,7 @@
 
 | תאריך | החלטה | למה | חלופות שנפסלו |
 |---|---|---|---|
+| 2026-12-21 | Shared list: no sign-in, the random 12-character household code is the key; Firestore rules allow get/create/update by exact code only, never list or delete | nobody outside the family can find a list, and friends' families can use the same project with their own code | anonymous auth (adds nothing while the code is the key), open rules |
 | 2026-12-21 | No Stores file on the portal → take the store list from the published `stores.json` (`build.live_stores`) instead of failing | from 2026-12-20 the portal listed ~2,900 Price/Promo files but no Stores file, and `daily-build` crashed every run | failing the run until the portal fixes it |
 | 2026-12-20 | Retry the APK build 3 times in CI | Gradle downloads fail intermittently on runners (failed build 2026-12-19) | manual re-runs |
 | 2026-12-19 | Night-shift merges straight to main (`merge_mode: main`) | family app, every verified change should reach the phones fast | nightly branch, PR per task |

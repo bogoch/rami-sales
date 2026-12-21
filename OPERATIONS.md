@@ -22,7 +22,7 @@ For future-you, `/portfolio` and night-shift. Never write a secret's value here,
 | GitHub Pages | JSON data | https://bogoch.github.io/rami-sales/ | 0 | read by the app and yonatan-mcp |
 | GitHub Releases | APK distribution + in-app updates | bogoch/rami-sales | 0 | must stay public |
 | Cerberus portal | source data | url.retail.publishedprices.co.il, user `RamiLevi` (public, no password) | 0 | FTPS |
-| Firebase | shared household list | `vars.FIREBASE_PROJECT` | 0 | not configured yet: list is local only |
+| Firebase | shared household list | project `rami-sales` in Yonatan's Google account, `vars.FIREBASE_PROJECT` | 0 | Spark plan (no billing), Firestore `(default)` in me-west1. Rules: `firebase/firestore.rules`, published by hand in the console after Yonatan approves; check with `firebase/check_rules.py` |
 | yonatan-mcp | `rami_*` chat tools | bogoch/yonatan-mcp | 0 | additive JSON changes only |
 
 ## סודות
