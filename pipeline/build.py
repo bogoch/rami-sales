@@ -35,7 +35,7 @@ import geocode  # noqa: E402
 import portal  # noqa: E402
 from categories import Categorizer  # noqa: E402
 from deals import MIN_EXPORT_PCT, build_deals, per_unit, unit_basis  # noqa: E402
-from parse import parse_prices, parse_promos, parse_stores  # noqa: E402
+from parse import Store, parse_prices, parse_promos, parse_stores  # noqa: E402
 
 TZ = ZoneInfo("Asia/Jerusalem")
 HISTORY_DAYS = 30
@@ -126,6 +126,27 @@ def _fetch(url: str, tries: int = 3) -> bytes:
             last = e
             time.sleep(2 * (attempt + 1))
     raise RuntimeError(f"{url}: {last!r}")
+
+
+def live_stores(bases: list[str]) -> list[Store]:
+    """Store list from the last published stores.json, for runs where the portal has no Stores file
+    (seen from 2026-12-20: thousands of PriceFull/PromoFull files listed and no Stores file at all)."""
+    for base in bases:
+        try:
+            live = json.loads(_fetch(f"{base.rstrip('/')}/stores.json"))
+        except Exception as e:  # noqa: BLE001
+            print(f"  no stores.json at {base} ({e!r})")
+            continue
+        out = []
+        for r in live.get("stores", []):
+            sid = r.get("id") if isinstance(r, dict) else None
+            if not (isinstance(sid, str) and sid.isascii() and sid.isdigit()):
+                continue  # ids become file names; never trust the live site with "../x"
+            out.append(Store(id=str(int(sid)), name=str(r.get("name") or ""), address=str(r.get("address") or ""),
+                             city=str(r.get("city") or ""), zip="", type=""))
+        if out:
+            return out
+    return []
 
 
 def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 8) -> dict[str, dict]:
@@ -387,11 +408,24 @@ def main() -> int:
     generated = now.isoformat(timespec="seconds")
 
     files = portal.list_files()
-    print(f"listed {len(files)} files")
-    stores_file = max((f for f in files if f.kind == "stores"), key=lambda f: f.ts)
+    kinds: dict[str, int] = {}
+    for f in files:
+        kinds[f.kind] = kinds.get(f.kind, 0) + 1
+    print(f"listed {len(files)} files {kinds}")
     dl = portal.Downloader()
-    stores = parse_stores(dl.get(stores_file.name))
-    print(f"stores: {len(stores)} from {stores_file.name}")
+    stores_files = [f for f in files if f.kind == "stores"]
+    if stores_files:
+        stores_file = max(stores_files, key=lambda f: f.ts)
+        stores = parse_stores(dl.get(stores_file.name))
+        stores_src = stores_file.name
+    else:
+        print("WARNING: the portal has no Stores file, using the store list of the published stores.json")
+        stores = live_stores(args.carry_from)
+        stores_src = "live stores.json"
+        if not stores:
+            print("no Stores file on the portal and no published stores.json to fall back on")
+            return 1
+    print(f"stores: {len(stores)} from {stores_src}")
 
     price_files = portal.latest_by_store(files, "pricefull")
     promo_files = portal.latest_by_store(files, "promofull")
@@ -484,7 +518,7 @@ def main() -> int:
         "schema": SCHEMA,
         "generated": generated,
         "date": today,
-        "storesFile": stores_file.name,
+        "storesFile": stores_src,
         "storesOk": len(results),
         "storesFailed": failures,
         "storesCarried": sorted(carried, key=int),

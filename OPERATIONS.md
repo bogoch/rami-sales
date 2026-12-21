@@ -11,6 +11,10 @@ For future-you, `/portfolio` and night-shift. Never write a secret's value here,
 - Data: `daily.yml` runs nightly (01:23 UTC) and every 3 hours (04:23-22:23 UTC), publishes JSON to GitHub Pages; history kept on the `history` branch.
 - CI logs on failure: `ci-logs` branch. Screenshots: `screenshots` branch.
 
+## תקלות שתוקנו
+- 2026-12-21, `daily-build` red since 2026-12-20: the Cerberus portal had no `Stores…` file in its listing (and on some runs DNS errors, timeouts or 0 files), so `build.py` crashed on `max()` of an empty list. Fix: with no Stores file the store list comes from the live `stores.json` (`live_stores`), the log line `listed N files {kinds}` shows what the portal had, and the test `test_main_without_stores_file_uses_live_list` covers it. Timeouts / 0 files are the portal itself; those runs still fail and the site keeps the last good data. Don't redo this.
+- 2026-12-19, `app-build` android job: Maven Central answered 429 (rate limit) while Gradle downloaded Kotlin. Already fixed on 2026-12-20 by retrying the APK build 3 times (`c78b013`); green since.
+
 ## שירותים וחשבונות
 | שירות | למה | חשבון / פרויקט | עלות חודשית | הערות |
 |---|---|---|---|---|

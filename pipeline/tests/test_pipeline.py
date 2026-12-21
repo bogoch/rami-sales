@@ -389,3 +389,35 @@ def test_carry_over_skips_non_digit_ids():
         assert set(carried) == {"12"}, carried
         assert all(k == "stores.json" or k.endswith("/12.json") for k in asked), asked
         assert sorted(p.name for p in Path(d).rglob("*.json")) == sorted(["12.json"] * len(build.CARRIED_FILES))
+
+def test_main_without_stores_file_uses_live_list():
+    """Since 2026-12-20 the portal sometimes lists PriceFull/PromoFull files but no Stores file.
+    The run then takes the store list from the last published stores.json instead of crashing."""
+    import portal
+    files = [portal.RemoteFile("p", "pricefull", "23", "20261013000000", 1),
+             portal.RemoteFile("q", "promofull", "23", "20261013000000", 1)]
+    live = {"stores.json": {"generated": "G0", "stores": [
+                {"id": "23", "name": "גוש עציון", "address": "צומת", "city": "גוש עציון", "hasData": True, "deals": 1, "items": 2},
+                {"id": "5", "name": "רב מכר", "address": "", "city": "", "hasData": True, "deals": 3, "items": 4},
+                {"id": "../x", "name": "bad", "hasData": True}]},
+            **{f"{k}/5.json": {"store": "5"} for k in build.CARRIED_FILES}}
+    saved = (portal.list_files, portal.Downloader, build.geocode.resolve, build._fetch, build.load_config)
+    portal.list_files = lambda: files
+    portal.Downloader = FakeDL
+    build.geocode.resolve = lambda ss: {}
+    build._fetch = lambda url, tries=3: json.dumps(live[url.split("/live/", 1)[1]]).encode()
+    build.load_config = lambda: {"stores": ["23"]}
+    argv = sys.argv
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sys.argv = ["build", "--out", f"{d}/site", "--history", f"{d}/h", "--carry-from", "https://x/live/"]
+            assert build.main() == 0
+            rows = {r["id"]: r for r in json.loads(Path(f"{d}/site/stores.json").read_text())["stores"]}
+            assert set(rows) == {"23", "5"}
+            assert rows["23"]["updated"] != "G0" and rows["23"]["name"] == "גוש עציון"
+            assert rows["5"]["updated"] == "G0" and rows["5"]["deals"] == 3
+            assert json.loads(Path(f"{d}/site/meta.json").read_text())["storesFile"] == "live stores.json"
+            check_mcp_contract(Path(f"{d}/site"), "23")
+    finally:
+        sys.argv = argv
+        portal.list_files, portal.Downloader, build.geocode.resolve, build._fetch, build.load_config = saved

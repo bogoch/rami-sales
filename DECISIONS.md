@@ -4,6 +4,7 @@
 
 | תאריך | החלטה | למה | חלופות שנפסלו |
 |---|---|---|---|
+| 2026-12-21 | No Stores file on the portal → take the store list from the published `stores.json` (`build.live_stores`) instead of failing | from 2026-12-20 the portal listed ~2,900 Price/Promo files but no Stores file, and `daily-build` crashed every run | failing the run until the portal fixes it |
 | 2026-12-20 | Retry the APK build 3 times in CI | Gradle downloads fail intermittently on runners (failed build 2026-12-19) | manual re-runs |
 | 2026-12-19 | Night-shift merges straight to main (`merge_mode: main`) | family app, every verified change should reach the phones fast | nightly branch, PR per task |
 | 2026-12-19 | Night-shift feedback by taps on the report page, not md checkboxes | checkboxes are unusable on phone and Windows | editing a file |
