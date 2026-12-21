@@ -1,0 +1,28 @@
+rules_version = '2';
+
+// The shared shopping list. The app has no sign-in: the 12-character household code (about 59 random
+// bits, app/lib/shopping.dart) is the key. So a list opens only by its exact code, and nobody can list
+// which households exist or delete one.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /households/{code} {
+      allow get: if validCode(code);
+      allow create, update: if validCode(code) && validList(request.resource.data);
+      allow list, delete: if false;
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+
+  // Same alphabet and length as _ridAlphabet / _householdCodeLength in shopping.dart.
+  function validCode(code) {
+    return code.matches('^[a-hjkmnp-z2-9]{12}$');
+  }
+
+  function validList(d) {
+    return d.keys().hasOnly(['data', 'v'])
+        && d.data is string && d.data.size() < 200000
+        && d.v is int;
+  }
+}
