@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import math
 import sys
 import time
 import traceback
@@ -45,21 +46,38 @@ SCHEMA = 1
 
 def dump(path: Path, obj) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    # NaN/Infinity are not JSON and the phones can't read them: fail (this store only) and keep the last good file
+    data = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     path.write_text(data, encoding="utf-8")
     return len(data.encode())
 
 
+def _not_json(const: str):
+    raise ValueError(f"{const} is not valid JSON")
+
+
 def load_history(path: Path) -> dict | None:
     try:
-        return json.loads(gzip.decompress(path.read_bytes()))
+        raw = gzip.decompress(path.read_bytes())
     except FileNotFoundError:
         return None
+    try:
+        return json.loads(raw, parse_constant=_not_json)
+    except json.JSONDecodeError:
+        raise
+    except ValueError:
+        # saved before NaN/Infinity were refused: drop those entries, or the store would fail until they age out
+        hist = json.loads(raw, parse_constant=lambda _: None)
+        for key in ("prices", "dealPrices"):
+            for code, row in hist.get(key, {}).items():
+                hist[key][code] = {d: p for d, p in row.items() if p is not None}
+        hist["size"] = {c: sz for c, sz in hist.get("size", {}).items() if None not in sz.values()}
+        return hist
 
 
 def save_history(path: Path, hist: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(gzip.compress(json.dumps(hist, separators=(",", ":")).encode(), 9))
+    path.write_bytes(gzip.compress(json.dumps(hist, separators=(",", ":"), allow_nan=False).encode(), 9))
 
 
 def history_file(store_id: str, generated: str, prices_h: dict, deal_h: dict, items: dict, deal_since: str) -> dict:
@@ -177,11 +195,11 @@ def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 
             try:
                 # one try: on the first runs after a new file is added, it is missing for every store
                 blobs[kind] = fetch(f"{base}/{kind}/{sid}.json", tries=1)
-                json.loads(blobs[kind])
+                json.loads(blobs[kind], parse_constant=_not_json)
             except Exception:  # noqa: BLE001 - optional: missing or broken, just not carried
                 blobs.pop(kind, None)
         for kind, data in blobs.items():
-            json.loads(data)  # never republish a truncated file
+            json.loads(data, parse_constant=_not_json)  # never republish a truncated or unreadable file
             path = out / kind / f"{sid}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
@@ -327,7 +345,6 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
                 continue
             row = deal_h.setdefault(it["code"], {})
             row[today] = min(row.get(today, it["promo"]), it["promo"])
-    save_history(hpath, hist)
     dump(out / "history" / f"{store_id}.json", history_file(store_id, generated, prices_h, deal_h, items, deal_since))
     dump(out / "deals" / f"{store_id}.json", {
         "schema": SCHEMA,
@@ -380,6 +397,7 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
         "topUncategorizedWords": words.most_common(150),
         "dealsUncategorized": [d["desc"] for d in deals if not d["cats"]][:100],
     })
+    save_history(hpath, hist)  # last: a store that failed above must not leave its bad price in the history
     good30 = sum(1 for d in deals if d["pct"] >= 30 and d["save"] >= 3)
     return {
         "store": store_id,
@@ -506,6 +524,10 @@ def main() -> int:
             "updated": generated if r else None,
             "fixed": s.id in fixed,
         })
+    for row in store_rows:  # shared by all stores: one bad coordinate or carried count must not fail the run
+        for k, v in row.items():
+            if isinstance(v, float) and not math.isfinite(v):
+                row[k] = None
     dump(out / "stores.json", {
         "schema": SCHEMA,
         "generated": generated,

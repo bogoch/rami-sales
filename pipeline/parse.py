@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import math
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
@@ -20,10 +21,12 @@ def _text(el: ET.Element | None, name: str, default: str = "") -> str:
 
 
 def _num(s: str, default: float = 0.0) -> float:
+    """A number from the file; missing, unreadable, negative or non-finite ("NaN", "1e999") gives the default."""
     try:
-        return float(s.replace(",", "")) if s else default
+        v = float(s.replace(",", "")) if s else default
     except ValueError:
         return default
+    return v if math.isfinite(v) and v >= 0 else default
 
 
 def _iter(xml: bytes, wanted: str):

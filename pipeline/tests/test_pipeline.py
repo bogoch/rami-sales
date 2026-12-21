@@ -421,3 +421,144 @@ def test_main_without_stores_file_uses_live_list():
     finally:
         sys.argv = argv
         portal.list_files, portal.Downloader, build.geocode.resolve, build._fetch, build.load_config = saved
+
+
+def _strict(path):
+    """Parse like the phones do: bare NaN/Infinity is not JSON."""
+    def bad(c):
+        raise ValueError(f"{c} in {path}")
+    return json.loads(Path(path).read_text(encoding="utf-8"), parse_constant=bad)
+
+
+def test_num_treats_impossible_numbers_as_missing():
+    from parse import _num
+    for bad in ("NaN", "nan", "inf", "-Infinity", "1e999", "-5", "x", ""):
+        assert _num(bad) == 0.0 and _num(bad, 1.0) == 1.0, bad
+    assert _num("1,234.50") == 1234.5 and _num("0", 1.0) == 0.0
+
+
+def test_bad_numbers_do_not_spoil_the_store():
+    prices, promos = PRICES, PROMOS
+    for old, new in (("<ItemPrice>17.90<", "<ItemPrice>NaN<"), ("<ItemPrice>19.90<", "<ItemPrice>1e999<"),
+                     ("<ItemPrice>4.90<", "<ItemPrice>-4.90<"), ("<Quantity>1000<", "<Quantity>inf<")):
+        assert old in prices
+        prices = prices.replace(old, new)
+    for old, new in (("<DiscountedPrice>3.90<", "<DiscountedPrice>NaN<"), ("<DiscountRate>86.11<", "<DiscountRate>NaN<"),
+                     ("<MinPurchaseAmount>75.00<", "<MinPurchaseAmount>inf<")):
+        assert old in promos
+        promos = promos.replace(old, new)
+    class DL:
+        def get(self, name): return {"p": prices, "q": promos}[name].encode()
+    with tempfile.TemporaryDirectory() as d:
+        out, hist = Path(d) / "site", Path(d) / "hist"
+        build.process_store("23", F("p"), F("q"), DL(), Categorizer(), out, hist, "20261013", "x")
+        for kind in ("deals", "catalog", "history", "stats"):
+            _strict(out / kind / "23.json")
+        rows = {r[0]: r for r in _strict(out / "catalog/23.json")["rows"]}
+        assert set(rows) == {"1", "3", "6"}, rows  # no usable price = not listed
+        assert rows["6"][3] == 10.9 and rows["6"][5] is None  # price kept, size unknown
+        deals = {x["id"]: x for x in _strict(out / "deals/23.json")["deals"]}
+        assert deals["A"]["pct"] == 86.1 and "C" not in deals, deals
+        assert "NaN" not in json.dumps(build.load_history(hist / "23.json.gz"))
+
+
+def test_dump_refuses_nan_and_keeps_the_file():
+    import pytest
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "x.json"
+        build.dump(p, {"a": 1})
+        for v in (float("nan"), float("inf")):
+            with pytest.raises(ValueError):
+                build.dump(p, {"a": v})
+            with pytest.raises(ValueError):
+                build.save_history(p, {"a": v})
+        assert p.read_text() == '{"a":1}'
+
+
+def test_old_history_with_nan_is_cleaned():
+    """A history saved before NaN was refused must not fail the store for the next 30 days."""
+    import gzip
+    nan, inf = float("nan"), float("inf")
+    old = {"prices": {"1": {"20261011": 7.0, "20261012": nan}, "gone": {"20261012": inf}}, "promos": {},
+           "dealPrices": {"6": {"20261012": nan}}, "dealSince": "20261011",
+           "size": {"6": {"q": inf, "u": "100 גרם"}, "1": {"q": 1.0, "u": "ליטר"}}}
+    with tempfile.TemporaryDirectory() as d:
+        out, hist = Path(d) / "site", Path(d) / "hist"
+        hist.mkdir()
+        (hist / "23.json.gz").write_bytes(gzip.compress(json.dumps(old).encode()))
+        build.process_store("23", F("p"), F("q"), FakeDL(), Categorizer(), out, hist, "20261013", "x")
+        rows = {r[0]: r for r in _strict(out / "catalog/23.json")["rows"]}
+        assert rows["1"][7] == 7.0, rows["1"]  # the good days are kept
+        h = build.load_history(hist / "23.json.gz")
+        assert h["prices"]["1"] == {"20261011": 7.0, "20261013": 7.2} and "gone" not in h["prices"]
+        assert h["size"]["6"]["q"] == 1000 and h["size"]["1"]["q"] == 1.0
+
+
+def test_unwritable_store_is_carried_and_others_are_built():
+    """A number that still gets through (here: overflow in a sum) fails that store only, and it keeps its last files."""
+    import portal
+    from parse import Store
+    huge = PRICES.replace("<Quantity>210<", "<Quantity>10<").replace("<ItemPrice>17.90<", "<ItemPrice>1e308<")
+    files = [portal.RemoteFile(n, k, sid, "20261013000000", 1) for sid, n in (("23", "p"), ("12", "huge"))
+             for n, k in ((n, "pricefull"), ("q", "promofull"))]
+    files.append(portal.RemoteFile("st", "stores", "0", "20261013000000", 1))
+    bad_live = '{"rows":[NaN]}'  # published before NaN was refused
+    live = {"stores.json": '{"generated":"G0","stores":[{"id":"12","hasData":true,"deals":3,"items":4},'
+                           '{"id":"5","hasData":true,"deals":3,"items":4},{"id":"6","hasData":true,"deals":NaN,"items":4}]}',
+            **{f"{k}/{s}.json": '{"store":"last"}' for k in build.CARRIED_FILES for s in ("12", "5", "6")}}
+    live["catalog/5.json"] = bad_live
+    class DL:
+        def get(self, name): return b"" if name == "st" else huge.encode() if name == "huge" else FakeDL().get(name)
+    saved = (portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config)
+    portal.list_files = lambda: files
+    portal.Downloader = DL
+    build.parse_stores = lambda data: [Store(s, "x", "", "", "", "1") for s in ("23", "12", "5", "6")]
+    build.geocode.resolve = lambda ss: {"23": {"lat": float("nan"), "lon": 35.0, "src": "geocode"}}
+    build._fetch = lambda url, tries=3: live[url.split("/live/", 1)[1]].encode()
+    build.load_config = lambda: {"stores": ["23", "12"]}
+    argv = sys.argv
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            sys.argv = ["build", "--out", f"{d}/site", "--history", f"{d}/h", "--carry-from", "https://x/live/"]
+            assert build.main() == 0
+            for p in Path(f"{d}/site").rglob("*.json"):
+                _strict(p)
+            rows = {r["id"]: r for r in _strict(f"{d}/site/stores.json")["stores"]}
+            assert rows["23"]["updated"] != "G0" and rows["23"]["items"] == 6 and rows["23"]["lat"] is None
+            assert rows["12"]["updated"] == "G0" and rows["12"]["hasData"]
+            assert _strict(f"{d}/site/catalog/12.json") == {"store": "last"}
+            assert not Path(f"{d}/h/12.json.gz").exists(), "a failed store must not leave its bad price in the history"
+            assert not rows["5"]["hasData"] and not Path(f"{d}/site/catalog/5.json").exists()
+            assert rows["6"]["hasData"] and rows["6"]["deals"] is None
+            assert _strict(f"{d}/site/meta.json")["storesFailed"] == ["12"]
+    finally:
+        sys.argv = argv
+        portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config = saved
+
+
+def test_download_caps_raw_size():
+    import pytest
+    import portal
+    xml = b"<Root>" + b" " * 900 + b"</Root>"
+    class FakeFTP:
+        sent = closed = 0
+        def __init__(self, body): self.body = body
+        def retrbinary(self, cmd, cb):
+            for i in range(0, len(self.body), 100):
+                self.sent += 1
+                cb(self.body[i:i + 100])
+        def close(self): self.closed += 1
+    old = portal.MAX_DOWNLOAD
+    portal.MAX_DOWNLOAD = 1_000
+    try:
+        dl = portal.Downloader()
+        dl._local.ftp = ok = FakeFTP(xml)
+        assert dl.get("a") == xml and not ok.closed and dl._local.ftp is ok  # under the cap: connection is reused
+        dl._local.ftp = big = FakeFTP(b"<" + b" " * 100_000)
+        with pytest.raises(RuntimeError, match="TooLarge"):
+            dl.get("b")
+        assert big.sent == 11, "stops at the cap, no second download"
+        # half a transfer is still pending on that connection: the next file needs a new one
+        assert big.closed == 1 and dl._local.ftp is None
+    finally:
+        portal.MAX_DOWNLOAD = old

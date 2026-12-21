@@ -101,6 +101,7 @@ def latest_by_store(files: list[RemoteFile], kind: str) -> dict[str, RemoteFile]
 # Real files are far smaller (a store's PriceFull XML is tens of MB); the cap only stops a gzip/zip bomb from
 # eating the runner's memory.
 MAX_DECOMPRESSED = 512 * 1024 * 1024
+MAX_DOWNLOAD = 128 * 1024 * 1024  # the same for the file as sent (normally gzipped, so much smaller)
 _CHUNK = 1024 * 1024
 
 
@@ -109,7 +110,7 @@ class NotXML(ValueError):
 
 
 class TooLarge(NotXML):
-    """Decompressed content over the cap. A NotXML, so the downloader does not fetch it again."""
+    """Downloaded or decompressed content over its cap. A NotXML, so the downloader does not fetch it again."""
 
 
 def _read_capped(f, limit: int) -> bytes:
@@ -169,14 +170,23 @@ class Downloader:
             if isinstance(last, NotXML):
                 break  # the file itself is bad; downloading it again won't help
             try:
-                buf = io.BytesIO()
-                self._ftp().retrbinary("RETR " + name, buf.write)
-                raw = buf.getvalue()
+                buf = bytearray()
+
+                def write(chunk: bytes) -> None:
+                    if len(buf) + len(chunk) > MAX_DOWNLOAD:
+                        raise TooLarge(f"download over {MAX_DOWNLOAD} bytes")
+                    buf.extend(chunk)
+
+                self._ftp().retrbinary("RETR " + name, write)
+                raw = bytes(buf)
                 data = decompress(raw)
                 if not looks_like_xml(data):
                     # e.g. the "RNSMWARE..." content of the .locked files seen on 2026-12-19
                     raise NotXML(f"not XML ({len(raw)} bytes, starts {raw[:24]!r})")
                 return data
+            except TooLarge as e:
+                last = e
+                self._drop()  # the transfer may have been cut in the middle; the connection can't be used again
             except NotXML as e:
                 last = e
             except Exception as e:  # noqa: BLE001
