@@ -698,6 +698,7 @@ class _ListScreenState extends State<ListScreen> {
     final d = ep?.deal;
     final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
     final overLimit = !i.done && cap != null && i.qty > cap;
+    final byOther = sl.household != null && i.by.isNotEmpty && i.by != sl.me;
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
@@ -767,36 +768,40 @@ class _ListScreenState extends State<ListScreen> {
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: tt.bodyLarge?.copyWith(decoration: i.done ? TextDecoration.lineThrough : null)),
-                    if (ep != null || i.by.isNotEmpty || textDeals.isNotEmpty)
-                      // the deal pill sits inside the price line, so the name gets the row's width
+                    if (ep != null || byOther || textDeals.isNotEmpty)
+                      // the deal pill sits inside the price line, so the name gets the row's width;
+                      // who added it moves down as one piece when there is no room beside the price
                       Padding(
                         padding: const EdgeInsets.only(top: 2),
-                        child: Text.rich(
-                          TextSpan(children: [
-                            if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: ep?.item != null
-                                    ? _DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
-                                    // free text matches by substring ("חלב" hits chocolate), so no % claim here
-                                    : const _DealPill(text: 'מבצע'),
-                              ),
-                            TextSpan(
-                              text: [
-                                if (ep != null) nis(_costOf(i)!.cost),
-                                if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
-                                if (textDeals.isNotEmpty)
-                                  textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
-                                if (i.by.isNotEmpty && sl.household != null) 'הוסיף/ה: ${i.by}',
-                              ].join(' · '),
+                        child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                          if (ep != null || textDeals.isNotEmpty)
+                            Text.rich(
+                              TextSpan(children: [
+                                if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
+                                  WidgetSpan(
+                                    alignment: PlaceholderAlignment.middle,
+                                    child: ep?.item != null
+                                        ? _DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
+                                        // free text matches by substring ("חלב" hits chocolate), so no % claim here
+                                        : const _DealPill(text: 'מבצע'),
+                                  ),
+                                TextSpan(
+                                  text: [
+                                    if (ep != null) nis(_costOf(i)!.cost),
+                                    if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
+                                    if (textDeals.isNotEmpty)
+                                      textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
+                                  ].join(' · '),
+                                ),
+                              ]),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: tt.bodySmall?.copyWith(
+                                  // brand red only for an exact deal price; "N מבצעים" on free text stays quiet
+                                  color: ep?.item != null ? cs.primary : cs.onSurfaceVariant),
                             ),
-                          ]),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.bodySmall?.copyWith(
-                              // brand red only for an exact deal price; "N מבצעים" on free text stays quiet
-                              color: ep?.item != null ? cs.primary : cs.onSurfaceVariant),
-                        ),
+                          if (byOther) _AddedBy(i.by),
+                        ]),
                       ),
                     if (i.note.isNotEmpty)
                       Text(i.note,
@@ -840,7 +845,7 @@ class _ListScreenState extends State<ListScreen> {
                           child: Padding(
                             padding: const EdgeInsets.only(top: 2, bottom: 8),
                             child: Text(
-                              'עוד $need ומקבלים ${offerText(d!)} · הוסף',
+                              'הוסיפו $need וקבלו ${offerText(d!)}\u00A0‹', // the chevron never wraps alone
                               style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
                             ),
                           ),
@@ -1409,6 +1414,31 @@ class _DealPill extends StatelessWidget {
       child: Text(text,
           textDirection: ltr ? TextDirection.ltr : null,
           style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
+    );
+  }
+}
+
+/// Who else put this on the shared list: quiet, one line, a long name is cut.
+class _AddedBy extends StatelessWidget {
+  final String name;
+  const _AddedBy(this.name);
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Semantics(
+      label: 'הוסיף/ה: $name',
+      excludeSemantics: true,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(Icons.person_outline_rounded, size: 14, color: cs.onSurfaceVariant),
+        const SizedBox(width: 2),
+        Flexible(
+          child: Text(name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+        ),
+      ]),
     );
   }
 }

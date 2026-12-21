@@ -5,6 +5,9 @@ class Product {
   final String code;
   final String name;
   final String manuf;
+
+  /// The maker, for display: the price files write "לא ידוע" where they have none.
+  String get brand => manuf.trim() == 'לא ידוע' ? '' : manuf;
   final double price;
   final String? unit;
   final double? perUnit;

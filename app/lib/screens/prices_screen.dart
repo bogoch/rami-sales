@@ -317,7 +317,7 @@ class _PricesScreenState extends State<PricesScreen> {
       ),
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
-        if (p.manuf.isNotEmpty) p.manuf,
+        if (p.brand.isNotEmpty) p.brand,
         if (p.perUnit != null && ul != null) '${nis(effectivePerUnit(p, _dealsById, skipTags: widget.settings.hiddenTags)!)} $ul',
         if (p.shrink != null) 'האריזה קטנה, יקר ב־${pctText(p.shrink!.pct)}',
         if (p.newSince != null)
@@ -559,7 +559,7 @@ class _ProductSheetState extends State<ProductSheet> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.name, style: tt.titleMedium),
-                if (p.manuf.isNotEmpty) Text(p.manuf, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                if (p.brand.isNotEmpty) Text(p.brand, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                 Text('ברקוד ${p.code}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ]),
             ),
