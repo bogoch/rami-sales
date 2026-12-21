@@ -1,44 +1,29 @@
-# Backlog · night 2026-12-19 (mode: main)
-Order: bugs+security → design → features → polish. v=value 1-5, effort, risk.
+# Backlog · night 2026-12-22 (mode: main, until stopped)
+Order: bugs+security → design → features → polish. Theme: the shared list must be dependable for the family (v0.1.88 released 22.12, before two real phones tried it).
+Leftovers of 19.12 re-checked: 25 (ETag) dropped again (can't verify, small win); "location opens store mode", "recipe from link", "דחוף היום", "in-app text size" dropped (low value; note field and system font scale cover them); "לא היה על המדף" kept as 11.
 
 ## Bugs & security
-01 [v5 S low] One true price: `effectivePrice` picks the best eligible deal for the product (all deals, respects hidden tags), used by list, store mode, prices, Thursday summary. (bugs#1, ideas#1)
-02 [v4 S low] Backup: restore reloads Budget/Recipes (trips lost today); app survives a corrupt stored value (try/catch around load); household code not exported in backup. (bugs#2, sec#2, sec#3)
-03 [v3 S low] Household code: reject codes not matching the generated format before building the Firestore URL. (sec#1 app part)
-04 [v4 S low-med] Pipeline: "buy N get a gift" promos priced as N-for-price → mark complex, no fake 75%. (bugs#3)
-05 [v4 S low] Expired deals (end < now) ignored for prices in list / store mode / prices tab. (bugs#4)
-06 [v3 S low] Text watches match whole words (יין ≠ סנסודיין). (bugs#6)
-07 [v3 S low] Undo / re-tick doesn't count a product as bought twice. (bugs#7)
-08 [v3 S low] Notification taps open the right tab (list alerts → list). (ideas#2)
-09 [v3 S low] Pipeline: cap decompressed size (gzip/zip bomb). (sec#5)
-10 [v2 S low] Updater: accept only this repo's GitHub release asset URLs. (sec#7)
-11 [v2 S low] Pipeline carry_over: skip non-digit store ids. (sec#8)
-
-## Design (taste calls get before/after screenshots)
-12 [v4 S low] List: "הערכה ₪0" → honest total (item count + "N without price"). (design#4)
-13 [v3 S low] List rows: one pill with best %, deal count in grey, less red. (design#3)
-14 [v4 S med] Hero cards: one warm surface, % in brand red, category colour only in icon tile; calmer in dark. (design#1)
-15 [v3 S low] 1280px: centered max-width column. (design#2)
-16 [v3 S low] First-run snackbars: one at a time, only on the deals tab. (design#5)
-17 [v2 S low] Deals header shorter, first deal higher. (design#6)
-18 [v2 S low] WhatsApp share icon not a mirrored chevron; touch targets ≥48. (design#7,#8)
-19 [v2 S low] Prices idle empty state + thousands separator; list empty buttons equal width. (design#9,#10)
+01 [v5 S low] Two people: a late tick must not un-tick the partner's; finishing a trip removes only the rows in that trip. (bugs 3,5)
+02 [v4 S-M] One broken row / wild number in the shared list must not stop sync or break the screen; unknown fields survive; a corrupt local list never empties the family's. (sec 1,2; bugs 10; ideas 10)
+03 [v3 S low] Pipeline: NaN price can't make a store's file unreadable; cap raw download. (sec 3,5)
+04 [v5 S low-med] Weak reception: adding/scanning/finishing never waits for the network; idle polling doesn't redraw the app and widget every 8 s. (bugs 2,4)
+05 [v3 S low] Replacing a weighed product with a packaged one clears the weight. (bugs 6)
+06 [v4 S-M med] Adding a product the partner just bought isn't lost. (bugs 1)
+07 [v5 S-M low] Invite by WhatsApp, join by pasting the whole message, ask before adding my old items, Hebrew errors, confirm before leaving. (bugs 7,8; ideas 5-7; outside 4,5; sec 7)
+10 [v3 M med] Background reminders read the shared list fresh (read-only) before building a message. (ideas 8)
 
 ## Features (≤ ~1/3)
-20 [v4 S-M low] Finish trip: optional "paid at the till" amount, priced vs unpriced shown. (ideas#4, bugs#5)
-21 [v3 S low] "Always on" badge for deals running >90 days; new-member coupons (מצטרפים) hidden by default. (ideas#3)
-22 [v3 S-M low] Store mode: scan barcode to tick an item. (ideas#5)
-23 [v3 S-M low] Save items of each finished trip + "add last trip back to the list". (ideas#8, outside#4)
-24 [v3 S low] Price chart: "deal prices collected since 19.12" honesty line. (ideas#10a)
-25 [v2 S-M low] Conditional download (ETag/If-None-Match) instead of forcing full 3.7MB. (ideas#6) — web can't verify 304; careful.
-26 [v2 S-M low] Club card number big in store mode. (outside#2)
+08 [v4 M low] Store mode: say when the other person adds or ticks something. (ideas 3, outside 2)
+09 [v3 S low] Quiet sync state on list and store mode ("לא נשלח עדיין"). (ideas 4, outside 3)
+11 [v3 S-M low] "לא היה על המדף" in store mode. (leftover, ideas 9)
+12 [v2 S low] "אני בדרך לסופר, חסר משהו?" WhatsApp. (outside 7)
 
-27 [v4 S-M low] Free-text list items match deals by whole word (reuse watch.dart textWatchMatches): "חלב" shouldn't match אמיצלי chocolate, "ביצים" not egg noodles. (review of 12)
-
-28 [v3 S low] 'cheaper/dearer since you added it' (priceOn in history.dart) must not compare against days before dealSince for deal prices. (from 24)
+## Design / polish
+13 [v3 S-M low] Accessibility guideline tests (targets, labels, contrast), large text. (outside 8)
+(design and user-test lenses still running; added when they finish)
 
 ## Moonshot
-M1 "מתחיל מחר": pipeline keeps promos starting in the next 1-3 days under new top-level key `upcoming` (additive), app shows "goes on deal tomorrow" on list items + deals section. Own draft PR. (ideas#7)
+M1 Share a WhatsApp message ("חלב, ביצים, 2 לחם") straight into the shared list, with a preview. Own draft PR (needs a real phone). (ideas)
 
-## Report only (off-limits / needs Yonatan)
-- Firestore rules when Firebase is set up (sec#1); FTPS cert not verified (sec#4, can't test portal from here); workflow actions pinned by tag in the signing job (sec#6); FINE→COARSE location.
+## Report only
+Portal TLS certificate not verified (needs a check against the portal first); workflow actions not pinned; pubspec.lock not committed; Firestore quota can be used up by strangers; a lost server answer can bring a bought item back (rare, no clean fix).
