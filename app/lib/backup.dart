@@ -19,6 +19,7 @@ const _skipKeys = {
   // The shared-list code works like a password and the backup is meant to be pasted in a chat.
   // Ignored on import too (older backups have it); joining again takes one paste of the code.
   'household',
+  'listBase', // the household list as last synced: goes with the code above
   'notifiedDeals', // which deals were already notified: per install, re-notifying is better than missing
   'endingNotified',
   'lastDigest',
@@ -242,6 +243,12 @@ Future<void> restoreBackup(Map<String, Object> values, Settings settings) async 
     } else if (v is List<String>) {
       await p.setStringList(e.key, v);
     }
+  }
+  // In a household the shared list wins over the backup's: the restored rows must not be taken for changes made
+  // on this phone, or everyone's list would be rolled back to them.
+  final list = p.getString('shoppingList');
+  if (values.containsKey('shoppingList') && p.containsKey('household') && list != null) {
+    await p.setString('listBase', list);
   }
   // Every model with stored state is re-read, or its next save would write the old state back over the restore.
   await loadAll(settings, notify: true);
