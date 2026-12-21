@@ -155,6 +155,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       // a file loaded days ago is still on screen: fetch the current one (the pipeline publishes every 3 hours)
       final at = _loadedAt;
       if (!_loading && at != null && DateTime.now().difference(at) >= const Duration(hours: 1)) _load();
+      ShoppingList.instance.pull(); // on any tab: changes made without reception go out as soon as the app is back
       if (_tab == 2) ShoppingList.instance.startPolling();
     } else if (state == AppLifecycleState.paused) {
       ShoppingList.instance.stopPolling();

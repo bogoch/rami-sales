@@ -99,9 +99,53 @@ String? normalizeHouseholdCode(String input) {
   return isHouseholdCode(code) ? code : null;
 }
 
+/// Merges what changed on this phone ([local] compared with [base], the last copy both sides had) into [remote].
+/// Applying the same merge twice gives the same list, so a write whose answer was lost can safely be sent again.
+/// - A row changed here keeps this phone's value for the fields changed here, and the remote one for the rest.
+/// - A row removed on either side is gone.
+/// - A row added here is added, unless someone else added the same product meanwhile: then it stays one row,
+///   with the larger of the two quantities.
+List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListItem> remote) {
+  final was = {for (final i in base) i.id: i.toJson()};
+  final mine = {for (final i in local) i.id: i};
+  final out = <ListItem>[];
+  final theirs = <ListItem>[]; // rows someone else added since [base]
+  for (final r in remote) {
+    final b = was[r.id], l = mine.remove(r.id);
+    if (b == null) {
+      // on both sides but not in [base]: an earlier write from this phone whose answer was lost
+      final row = ListItem.fromJson((l != null && l.ts >= r.ts ? l : r).toJson());
+      out.add(row);
+      if (l == null) theirs.add(row);
+    } else if (l != null) {
+      final now = l.toJson(), row = r.toJson();
+      for (final k in {...b.keys, ...now.keys}) {
+        if (now[k] != b[k]) row[k] = now[k];
+      }
+      out.add(ListItem.fromJson(row));
+    }
+  }
+  for (final l in local) {
+    if (!mine.containsKey(l.id) || was.containsKey(l.id)) continue;
+    final same = l.done || l.kg != null
+        ? null
+        : theirs
+            .where((t) => !t.done && t.kg == null && Staple.keyOf(t.name, t.code) == Staple.keyOf(l.name, l.code))
+            .firstOrNull;
+    if (same == null) {
+      out.add(ListItem.fromJson(l.toJson()));
+    } else {
+      same.qty = max(same.qty, l.qty);
+      if (same.note.isEmpty) same.note = l.note;
+    }
+  }
+  return out;
+}
+
 /// Shopping list: local-first, optionally synced to a household document in Firestore.
-/// Every change is an operation that is re-applied on top of the latest remote copy,
-/// so two people editing at once never overwrite each other.
+/// The last copy both sides agreed on is kept next to the list; whatever differs from it was changed on this
+/// phone and is merged into the latest remote copy ([mergeLists]). So two people editing at once never overwrite
+/// each other, and changes made without reception wait on the phone, even if the app is closed meanwhile.
 class ShoppingList extends ChangeNotifier {
   static final ShoppingList instance = ShoppingList();
 
@@ -114,7 +158,12 @@ class ShoppingList extends ChangeNotifier {
   SharedPreferences? _p;
   String? _remoteUpdateTime;
   Timer? _poll;
-  final List<ListOp> _pending = []; // ops that failed to sync (offline); replayed on next pull
+
+  /// The household list as last synced (copies, never shown or edited). Differs from [items] = not sent yet.
+  List<ListItem> _base = [];
+  static const _baseKey = 'listBase';
+  Future<void>? _running; // the sync in progress, if any
+  int _epoch = 0; // moves when the list is loaded or changes household: a sync from before must not touch it
 
   /// "Regular products": pinned by the user, added back in one tap. Kept on this phone only.
   List<Staple> staples = [];
@@ -145,6 +194,10 @@ class ShoppingList extends ChangeNotifier {
     items = decodeListOr('shoppingList', str('shoppingList'), ListItem.fromJson);
     final h = str('household');
     household = h != null && isHouseholdCode(h) ? h : null;
+    // Missing or corrupt: every row here counts as added on this phone, so nothing is dropped.
+    _base = decodeListOr(_baseKey, str(_baseKey), ListItem.fromJson);
+    _remoteUpdateTime = null;
+    _epoch++;
     me = str('memberName') ?? '';
     staples = decodeListOr('staples', str('staples'), Staple.fromJson);
     final b = str('boughtCounts');
@@ -175,7 +228,19 @@ class ShoppingList extends ChangeNotifier {
 
   Future<void> _saveLocal() async {
     _syncTrip();
-    await _p?.setString('shoppingList', jsonEncode(items.map((e) => e.toJson()).toList()));
+    await _p?.setString('shoppingList', _encode(items));
+  }
+
+  static String _encode(List<ListItem> list) => jsonEncode(list.map((e) => e.toJson()).toList());
+  static List<ListItem> _copy(List<ListItem> list) => [for (final i in list) ListItem.fromJson(i.toJson())];
+
+  /// True while this phone has changes the household hasn't received.
+  bool get _unsent => _encode(items) != _encode(_base);
+
+  Future<void> _saveSynced() async {
+    // the list first: if the app dies in between, the merge just runs again
+    await _saveLocal();
+    await _p?.setString(_baseKey, _encode(_base));
   }
 
   // ------------------------------------------------------------------ operations
@@ -183,7 +248,7 @@ class ShoppingList extends ChangeNotifier {
     op(items);
     await _saveLocal();
     notifyListeners();
-    if (household != null) await _push(op);
+    if (household != null) await _sync();
   }
 
   Future<void> addItem(String name, {String? code, int qty = 1}) =>
@@ -203,8 +268,6 @@ class ShoppingList extends ChangeNotifier {
     final fresh = [for (final l in tripLinesToAdd(items, lines)) (id: _rid(10), line: l)];
     if (fresh.isEmpty) return const [];
     await _apply((list) {
-      // re-checked here: on a shared list this op is replayed on the remote copy.
-      // Ids are made outside the op so both copies get the same rows (and undo finds them).
       final want = tripLinesToAdd(list, [for (final f in fresh) f.line]).toSet();
       for (final f in fresh) {
         if (!want.contains(f.line)) continue;
@@ -242,7 +305,6 @@ class ShoppingList extends ChangeNotifier {
       });
 
   Future<void> toggleDone(String id) {
-    // counted here, once, not inside the op that is re-applied on the remote copy
     for (final x in items.where((x) => x.id == id)) {
       final k = Staple.keyOf(x.name, x.code);
       final e = _tripCounted[k];
@@ -423,7 +485,8 @@ class ShoppingList extends ChangeNotifier {
     return (items: list, updateTime: j['updateTime'] as String?);
   }
 
-  Future<bool> _write(String code, List<ListItem> list, String? updateTime) async {
+  /// Returns the new update time, or null when the document changed since [updateTime].
+  Future<String?> _write(String code, List<ListItem> list, String? updateTime) async {
     final pre = updateTime == null ? 'currentDocument.exists=false' : 'currentDocument.updateTime=$updateTime';
     final body = jsonEncode({
       'fields': {
@@ -435,68 +498,68 @@ class ShoppingList extends ChangeNotifier {
         .patch(Uri.parse('${_docUrl(code)}?$pre'), headers: {'Content-Type': 'application/json'}, body: body)
         .timeout(const Duration(seconds: 15));
     if (res.statusCode == 200) {
-      _remoteUpdateTime = (jsonDecode(res.body) as Map<String, dynamic>)['updateTime'] as String?;
-      return true;
+      return (jsonDecode(res.body) as Map<String, dynamic>)['updateTime'] as String? ?? '';
     }
-    if (res.statusCode == 400 || res.statusCode == 409 || res.statusCode == 412) return false; // precondition
+    if (res.statusCode == 400 || res.statusCode == 409 || res.statusCode == 412) return null; // precondition
     throw 'HTTP ${res.statusCode}';
   }
 
-  /// Re-applies [op] on the latest remote copy and writes it back (optimistic concurrency).
-  Future<void> _push(ListOp op) async {
-    final code = household!;
-    syncing = true;
-    notifyListeners();
+  /// Brings this phone and the household to the same list. One at a time: a change made while a sync runs
+  /// is picked up by that sync.
+  Future<void> _sync() => _running ??= _syncLoop();
+
+  Future<void> _syncLoop() async {
+    var conflicts = 0;
     try {
-      for (var attempt = 0; attempt < 5; attempt++) {
+      while (household != null) {
+        final code = household!, epoch = _epoch;
         final remote = await _fetch(code);
-        final list = remote?.items ?? <ListItem>[];
-        op(list);
-        if (await _write(code, list, remote?.updateTime)) {
-          items = list;
-          await _saveLocal();
-          syncError = null;
-          lastSync = DateTime.now();
-          return;
+        if (epoch != _epoch) continue;
+        if (_unsent) {
+          if (!syncing) {
+            syncing = true;
+            notifyListeners();
+          }
+          // no document: nothing to merge with, send the list as it is
+          final merged = remote == null ? _copy(items) : mergeLists(_base, items, remote.items);
+          final sent = _copy(items);
+          final updateTime = await _write(code, merged, remote?.updateTime);
+          if (epoch != _epoch) continue;
+          if (updateTime == null) {
+            // someone else wrote in between: merge again with what they wrote
+            if (++conflicts < 5) continue;
+            syncError = 'לא הצלחתי לסנכרן';
+            return;
+          }
+          // items may have changed while the write was on its way: keep that on top of what was sent
+          items = mergeLists(sent, items, merged);
+          _base = merged;
+          _remoteUpdateTime = updateTime;
+          await _saveSynced();
+        } else if (remote != null && remote.updateTime != _remoteUpdateTime) {
+          items = remote.items;
+          _base = _copy(remote.items);
+          _remoteUpdateTime = remote.updateTime;
+          _ended.clear(); // a remote list is not an undo: never reuse an ended trip entry for it
+          await _saveSynced();
         }
+        if (epoch != _epoch) continue;
+        syncError = null;
+        lastSync = DateTime.now();
+        if (remote == null || !_unsent) return;
       }
-      syncError = 'לא הצלחתי לסנכרן';
     } catch (_) {
-      _pending.add(op);
-      syncError = 'אין חיבור — השינוי נשמר בטלפון';
+      syncError = _unsent ? 'אין חיבור — השינוי נשמר בטלפון' : 'אין חיבור — מוצגת הרשימה ששמורה בטלפון';
     } finally {
+      _running = null;
       syncing = false;
       notifyListeners();
     }
   }
 
-  /// Fetches the household list (no-op when not shared).
+  /// Sends what wasn't sent yet and fetches the household list (no-op when not shared).
   Future<void> pull() async {
-    final code = household;
-    if (code == null) return;
-    if (_pending.isNotEmpty && !syncing) {
-      final ops = List<ListOp>.from(_pending);
-      _pending.clear();
-      for (final op in ops) {
-        await _push(op);
-      }
-      if (_pending.isNotEmpty) return; // still offline
-    }
-    try {
-      final remote = await _fetch(code);
-      if (remote == null) return;
-      if (remote.updateTime != _remoteUpdateTime) {
-        _remoteUpdateTime = remote.updateTime;
-        items = remote.items;
-        _ended.clear(); // a remote list is not an undo: never reuse an ended trip entry for it
-        await _saveLocal();
-      }
-      syncError = null;
-      lastSync = DateTime.now();
-    } catch (_) {
-      syncError = 'אין חיבור — מוצגת הרשימה ששמורה בטלפון';
-    }
-    notifyListeners();
+    if (household != null) await _sync();
   }
 
   /// Poll while the list screen is open, so changes by others appear within seconds.
@@ -517,8 +580,14 @@ class ShoppingList extends ChangeNotifier {
   /// Creates a new household from the current list; returns its code.
   Future<String> createHousehold() async {
     final code = _rid(_householdCodeLength);
-    if (!await _write(code, items, null)) throw 'קוד תפוס, נסה שוב';
+    final sent = _copy(items);
+    final updateTime = await _write(code, sent, null);
+    if (updateTime == null) throw 'קוד תפוס, נסה שוב';
     household = code;
+    _epoch++;
+    _base = sent;
+    _remoteUpdateTime = updateTime;
+    await _saveSynced();
     await _p?.setString('household', code);
     notifyListeners();
     startPolling();
@@ -533,26 +602,26 @@ class ShoppingList extends ChangeNotifier {
     final remote = await _fetch(code);
     if (remote == null) throw 'לא מצאתי רשימה עם הקוד הזה';
     household = code;
-    await _p?.setString('household', code);
-    final mine = List<ListItem>.from(items);
-    items = remote.items;
+    _epoch++;
+    items = mergeLists(const [], items, remote.items);
+    _base = _copy(remote.items);
     _ended.clear();
     _remoteUpdateTime = remote.updateTime;
+    await _saveSynced();
+    await _p?.setString('household', code);
     notifyListeners();
-    if (mine.isNotEmpty) {
-      await _push((list) {
-        for (final m in mine) {
-          if (!list.any((x) => x.id == m.id)) list.add(m);
-        }
-      });
-    }
+    if (_unsent) await _sync();
     startPolling();
   }
 
   Future<void> leaveHousehold() async {
     stopPolling();
     household = null;
+    _epoch++;
+    _base = [];
+    syncError = null;
     await _p?.remove('household');
+    await _p?.remove(_baseKey);
     notifyListeners();
   }
 }
