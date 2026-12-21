@@ -12,6 +12,32 @@ import 'safe_load.dart';
 /// Firebase project used for the shared household list. Empty = local-only list.
 const String kFirebaseProject = String.fromEnvironment('FIREBASE_PROJECT');
 
+/// What a list row may hold. The shared document can carry anything (a newer app version, a bad write), and one
+/// odd value must not break saving or the screen on every phone.
+const _maxQty = 999, _maxKg = 999.0;
+final _maxTime = DateTime.utc(2100).millisecondsSinceEpoch;
+
+int _cleanQty(num v) => v.clamp(1, _maxQty).toInt();
+double? _cleanKg(double? v) => v == null || !(v > 0) || v.isInfinite ? null : min(v, _maxKg);
+
+/// An impossible time becomes 0 ("long ago") and not the current time: every reading must give the same value,
+/// or the row would look changed on this phone.
+int? _cleanTime(num? v) => v == null ? null : (v >= 0 && v <= _maxTime ? v.toInt() : 0);
+
+final _direction = RegExp(r'[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]');
+
+/// Without invisible direction marks (they can flip the text around them), and at most [max] characters.
+String _cleanText(String v, int max) {
+  final t = v.replaceAll(_direction, '');
+  return t.length <= max ? t : String.fromCharCodes(t.runes.take(max)); // runes: never half an emoji
+}
+
+String _cleanName(String v) => _cleanText(v, 200);
+
+/// JSON text that never fails on a number JSON can't hold (1e999 is read as infinity).
+String _json(Object? v) =>
+    jsonEncode(v, toEncodable: (o) => o is double ? (o < 0 ? -double.maxFinite : double.maxFinite) : (o as dynamic).toJson());
+
 class ListItem {
   final String id;
   String name;
@@ -36,37 +62,49 @@ class ListItem {
       int? ts,
       this.note = '',
       this.kg,
-      int? added})
-      : ts = ts ?? DateTime.now().millisecondsSinceEpoch,
+      int? added,
+      Map<String, dynamic>? extra})
+      : extra = extra ?? {},
+        ts = ts ?? DateTime.now().millisecondsSinceEpoch,
         added = added ?? ts ?? DateTime.now().millisecondsSinceEpoch;
 
   /// When it was first put on the list ([ts] moves on every change); for "cheaper since you added it".
   int added;
 
+  /// Fields this version doesn't know (a newer app wrote them), kept and written back as they were.
+  final Map<String, dynamic> extra;
+  static const _known = {'id', 'name', 'code', 'qty', 'done', 'by', 'ts', 'note', 'kg', 'added'};
+
+  /// Cleaned like [ListItem.fromJson], so what is written reads back as the same row.
   Map<String, dynamic> toJson() => {
         'id': id,
-        'name': name,
+        'name': _cleanName(name),
         'code': code,
-        'qty': qty,
+        'qty': _cleanQty(qty),
         'done': done,
-        'by': by,
-        'ts': ts,
-        if (note.isNotEmpty) 'note': note,
-        if (kg != null) 'kg': kg,
-        'added': added,
+        'by': _cleanText(by, 40),
+        'ts': _cleanTime(ts),
+        if (_cleanText(note, 300) case final n when n.isNotEmpty) 'note': n,
+        if (_cleanKg(kg) case final k?) 'kg': k,
+        'added': _cleanTime(added),
+        ...extra,
       };
 
   factory ListItem.fromJson(Map<String, dynamic> j) => ListItem(
         id: j['id'] as String,
-        name: j['name'] as String,
+        name: _cleanName(j['name'] as String),
         code: j['code'] as String?,
-        qty: (j['qty'] as num?)?.toInt() ?? 1,
+        qty: _cleanQty((j['qty'] as num?) ?? 1),
         done: j['done'] == true,
-        by: (j['by'] ?? '') as String,
-        ts: (j['ts'] as num?)?.toInt(),
-        note: (j['note'] ?? '') as String,
-        kg: (j['kg'] as num?)?.toDouble(),
-        added: (j['added'] as num?)?.toInt(),
+        by: _cleanText((j['by'] ?? '') as String, 40),
+        ts: _cleanTime(j['ts'] as num?),
+        note: _cleanText((j['note'] ?? '') as String, 300),
+        kg: _cleanKg((j['kg'] as num?)?.toDouble()),
+        added: _cleanTime(j['added'] as num?),
+        extra: {
+          for (final e in j.entries)
+            if (!_known.contains(e.key)) e.key: e.value
+        },
       );
 }
 
@@ -115,12 +153,18 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
     if (b == null) {
       // on both sides but not in [base]: an earlier write from this phone whose answer was lost
       final row = ListItem.fromJson((l != null && l.ts >= r.ts ? l : r).toJson());
+      if (l != null) _fillExtra(row, l.ts >= r.ts ? r : l);
       out.add(row);
       if (l == null) theirs.add(row);
     } else if (l != null) {
       final now = l.toJson(), row = r.toJson();
       for (final k in {...b.keys, ...now.keys}) {
-        if (now[k] != b[k]) row[k] = now[k];
+        if (_json(now[k]) == _json(b[k])) continue; // as text: an unknown field may hold a list or a map
+        if (now.containsKey(k)) {
+          row[k] = now[k];
+        } else {
+          row.remove(k);
+        }
       }
       out.add(ListItem.fromJson(row));
     }
@@ -137,9 +181,34 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
     } else {
       same.qty = max(same.qty, l.qty);
       if (same.note.isEmpty) same.note = l.note;
+      _fillExtra(same, l);
     }
   }
   return out;
+}
+
+/// Two copies became one [row]: unknown fields only the [other] one has are kept too.
+void _fillExtra(ListItem row, ListItem other) {
+  for (final e in other.extra.entries) {
+    row.extra.putIfAbsent(e.key, () => e.value);
+  }
+}
+
+/// The household document as read: the rows this version understands, and the rest as they came, to be written
+/// back with every write (a newer app version may have made them).
+typedef _Remote = ({List<ListItem> items, List<Object?> unreadable, String? updateTime});
+
+/// Ids of rows that are in the document but can't be read here: never add them a second time.
+Set<Object?> _unreadableIds(_Remote? r) => r == null || r.unreadable.isEmpty
+    ? const {}
+    : ({for (final u in r.unreadable) if (u is Map) u['id']}..removeAll(r.items.map((i) => i.id)));
+
+/// The household document was received but isn't a list. It must not count as an empty one: that would clear
+/// the list on every phone.
+class _UnreadableList implements Exception {
+  const _UnreadableList();
+  @override
+  String toString() => 'הרשימה המשותפת לא נפתחת, כדאי לבדוק אם יש עדכון לאפליקציה';
 }
 
 /// Shopping list: local-first, optionally synced to a household document in Firestore.
@@ -202,7 +271,10 @@ class ShoppingList extends ChangeNotifier {
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
     String? str(String key) => loadOr(key, null, () => _p!.getString(key));
-    items = decodeListOr('shoppingList', str('shoppingList'), ListItem.fromJson);
+    final rawItems = str('shoppingList');
+    items = decodeListOr('shoppingList', rawItems, ListItem.fromJson);
+    final whole = rawItems != null &&
+        loadOr('shoppingList', false, () => (jsonDecode(rawItems) as List).length == items.length);
     final h = str('household');
     household = h != null && isHouseholdCode(h) ? h : null;
     // Missing or corrupt: taken as "nothing changed here". Guessing the opposite would send this phone's old
@@ -214,6 +286,12 @@ class ShoppingList extends ChangeNotifier {
               : [for (final e in jsonDecode(raw) as List) ListItem.fromJson(e as Map<String, dynamic>)];
         }) ??
         _copy(items);
+    if (!whole) {
+      // Rows that couldn't be read weren't deleted by anyone: forget them, so the household's copy comes back
+      // instead of being removed for everyone.
+      final read = {for (final i in items) i.id};
+      _base.removeWhere((b) => !read.contains(b.id));
+    }
     _newEpoch();
     me = str('memberName') ?? '';
     staples = decodeListOr('staples', str('staples'), Staple.fromJson);
@@ -240,6 +318,8 @@ class ShoppingList extends ChangeNotifier {
             });
     _syncTrip();
     byDepartment = loadOr('listByDepartment', null, () => _p!.getBool('listByDepartment')) ?? false;
+    // kept too: the next change here saves a readable list, and after a restart nothing would show rows were lost
+    if (!whole && household != null) await _p!.setString(_baseKey, _encode(_base));
     if (household != null) unawaited(pull());
   }
 
@@ -248,7 +328,7 @@ class ShoppingList extends ChangeNotifier {
     await _p?.setString('shoppingList', _encode(items));
   }
 
-  static String _encode(List<ListItem> list) => jsonEncode(list.map((e) => e.toJson()).toList());
+  static String _encode(List<ListItem> list) => _json(list);
   static List<ListItem> _copy(List<ListItem> list) => [for (final i in list) ListItem.fromJson(i.toJson())];
 
   /// True while this phone has changes the household hasn't received.
@@ -302,6 +382,7 @@ class ShoppingList extends ChangeNotifier {
   }
 
   void _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
+    name = _cleanName(name); // as it will be saved, so adding it again finds the row
     final existing = list.where((i) => !i.done && ((code != null && i.code == code) || (code == null && i.name == name)));
     if (existing.isNotEmpty) {
       existing.first.qty += qty;
@@ -407,8 +488,10 @@ class ShoppingList extends ChangeNotifier {
   }
 
   /// True when the product is already on the list and not yet in the cart.
-  bool isOpen(String name, String? code) =>
-      items.any((i) => !i.done && (code != null ? i.code == code : i.code == null && i.name == name));
+  bool isOpen(String name, String? code) {
+    name = _cleanName(name);
+    return items.any((i) => !i.done && (code != null ? i.code == code : i.code == null && i.name == name));
+  }
 
   /// Often-bought products that are not pinned yet (checked off at least [min] times), most frequent first.
   List<Staple> frequent({int min = 3, int limit = 8}) {
@@ -518,22 +601,37 @@ class ShoppingList extends ChangeNotifier {
     return 'https://firestore.googleapis.com/v1/projects/$kFirebaseProject/databases/(default)/documents/households/$code';
   }
 
-  Future<({List<ListItem> items, String? updateTime})?> _fetch(String code) async {
+  Future<_Remote?> _fetch(String code) async {
     final res = await http.get(Uri.parse(_docUrl(code))).timeout(const Duration(seconds: 15));
     if (res.statusCode == 404) return null;
     if (res.statusCode != 200) throw 'HTTP ${res.statusCode}';
     final j = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-    final data = (((j['fields'] as Map?)?['data'] as Map?)?['stringValue'] ?? '[]') as String;
-    final list = (jsonDecode(data) as List).map((e) => ListItem.fromJson(e as Map<String, dynamic>)).toList();
-    return (items: list, updateTime: j['updateTime'] as String?);
+    final List rows;
+    try {
+      rows = jsonDecode((j['fields'] as Map)['data']['stringValue'] as String) as List;
+    } catch (_) {
+      throw const _UnreadableList();
+    }
+    final items = <ListItem>[], unreadable = <Object?>[];
+    for (final e in rows) {
+      try {
+        items.add(ListItem.fromJson(e as Map<String, dynamic>));
+      } catch (err) {
+        debugPrint('shared list: a row this version cannot read: $err');
+        unreadable.add(e);
+      }
+    }
+    return (items: items, unreadable: unreadable, updateTime: j['updateTime'] as String?);
   }
 
-  /// Returns the new update time, or null when the document changed since [updateTime].
-  Future<String?> _write(String code, List<ListItem> list, String? updateTime) async {
+  /// Replaces what was read as [was] (null = no document yet) with [list].
+  /// Returns the new update time, or null when the document changed since.
+  Future<String?> _write(String code, List<ListItem> list, _Remote? was) async {
+    final updateTime = was?.updateTime;
     final pre = updateTime == null ? 'currentDocument.exists=false' : 'currentDocument.updateTime=$updateTime';
     final body = jsonEncode({
       'fields': {
-        'data': {'stringValue': jsonEncode(list.map((e) => e.toJson()).toList())},
+        'data': {'stringValue': _json([...list, ...?was?.unreadable])},
         'v': {'integerValue': '${DateTime.now().millisecondsSinceEpoch}'},
       }
     });
@@ -572,9 +670,11 @@ class ShoppingList extends ChangeNotifier {
           }
           // no document: nothing to merge with, send the list as it is
           final merged = remote == null ? _copy(items) : mergeLists(_base, items, remote.items);
+          final hidden = _unreadableIds(remote);
+          merged.removeWhere((i) => hidden.contains(i.id));
           final sent = _copy(items);
           _unanswered = (sent: sent, merged: merged);
-          final updateTime = await _write(code, merged, remote?.updateTime);
+          final updateTime = await _write(code, merged, remote);
           if (epoch != _epoch) continue;
           _unanswered = null;
           if (updateTime == null) {
@@ -600,6 +700,8 @@ class ShoppingList extends ChangeNotifier {
         lastSync = DateTime.now();
         if (remote == null || !_unsent) return;
       }
+    } on _UnreadableList catch (e) {
+      syncError = _unsent ? '$e. השינוי נשמר בטלפון' : '$e';
     } catch (_) {
       syncError = _unsent ? 'אין חיבור — השינוי נשמר בטלפון' : 'אין חיבור — מוצגת הרשימה ששמורה בטלפון';
     } finally {
@@ -661,7 +763,7 @@ class ShoppingList extends ChangeNotifier {
     household = code;
     _newEpoch();
     // rows already there (joining again after leaving) are newer there
-    final there = {for (final r in remote.items) r.id};
+    final there = {for (final r in remote.items) r.id, ..._unreadableIds(remote)};
     final mine = [for (final i in items) if (!there.contains(i.id) && !dropped.contains(i.id)) i];
     items = mergeLists(const [], mine, remote.items);
     _base = _copy(remote.items);
@@ -712,7 +814,7 @@ class Staple {
     return now.difference(DateTime.fromMillisecondsSinceEpoch(last!)).inHours / 24 / gap!;
   }
 
-  static String keyOf(String name, String? code) => code ?? 'name:$name';
+  static String keyOf(String name, String? code) => code ?? 'name:${_cleanName(name)}';
   String get key => keyOf(name, code);
 
   Map<String, dynamic> toJson() =>
