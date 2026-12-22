@@ -714,18 +714,17 @@ class _ListScreenState extends State<ListScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (_week() case final week?) ...[
               WeeklyDeckOffer(deck: week, onOpen: _openWeek),
-              const SizedBox(height: 24),
             ] else ...[
               Icon(Icons.shopping_basket_outlined, size: 52, color: cs.outline),
               const SizedBox(height: 12),
+              Text('הרשימה ריקה', style: tt.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                'כתבו מוצר למעלה או הוסיפו מהמבצעים',
+                textAlign: TextAlign.center,
+                style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
             ],
-            Text('הרשימה ריקה', style: tt.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'כתבו מוצר למעלה או הוסיפו מהמבצעים',
-              textAlign: TextAlign.center,
-              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-            ),
             const SizedBox(height: 20),
             // the fastest ways to fill an empty list, right where the eye is; one width, so stacked on a
             // phone they read as a pair, side by side when there is room

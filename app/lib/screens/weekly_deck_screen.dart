@@ -40,7 +40,7 @@ Future<void> openWeeklyDeck(BuildContext context, WeeklyDeck deck) async {
           : SnackBarAction(
               label: 'בטל',
               onPressed: () {
-                list.undoLines(added);
+                WeeklyDeck.takeBack(list, added);
                 back();
               },
             ),
@@ -237,7 +237,7 @@ class _Body extends ChangeNotifier {
   }
 }
 
-/// One product at a time, large: a swipe forward (left, as on the deals) takes it, back passes for this week. The two
+/// One product at a time, large: a swipe forward (left, as on the deals) takes it, back passes for now. The two
 /// buttons do the same. What is taken lands in a small pile with the running total.
 class WeeklyDeckScreen extends StatefulWidget {
   final WeeklyDeck deck;
@@ -262,8 +262,14 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
   final _areaKey = GlobalKey(), _pileKey = GlobalKey();
   Offset _heroCenter = Offset.zero;
   double _heroSize = 1;
+  double _peek = 11; // how much of each card behind shows under the one before it
   double _width = 390;
   bool _summary = false;
+
+  /// Runs just after the last card: the summary's button comes up where "לוקחים" was, and one more quick tap there
+  /// must not add everything.
+  late final _guard = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 500), animationBehavior: AnimationBehavior.preserve);
   bool _touched = false;
 
   /// +1 when "take" is to the right: forward in the reading direction, so left in Hebrew.
@@ -272,7 +278,6 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
   @override
   void initState() {
     super.initState();
-    deck.clock.start();
     _landed.addAll(deck.taken);
     _summary = deck.finished;
     _touched = deck.at > 0;
@@ -305,11 +310,11 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
   @override
   void dispose() {
     _route?.removeStatusListener(_arrived);
-    deck.clock.stop();
     for (final b in _bodies.values) {
       b.dispose();
     }
     _lag.dispose();
+    _guard.dispose();
     super.dispose();
   }
 
@@ -382,11 +387,12 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
 
   /// A card is out of the way; after the last one comes the summary.
   void _left() {
-    if (deck.finished && _bodies.isEmpty) _showSummary();
+    if (!deck.finished || _bodies.isNotEmpty) return;
+    _guard.forward(from: 0);
+    _showSummary();
   }
 
   void _showSummary() {
-    deck.clock.stop();
     setState(() => _summary = true);
   }
 
@@ -403,7 +409,6 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
 
   void _backToCards() {
     Haptics.select();
-    deck.clock.start();
     setState(() => _summary = false);
     if (deck.finished) _undo();
   }
@@ -500,11 +505,16 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
                   key: const ValueKey('summary'),
                   deck: deck,
                   onAdd: () {
+                    if (_guard.isAnimating) return;
                     Haptics.commit();
                     Navigator.of(context).pop(true);
                   },
-                  onClose: () => Navigator.of(context).pop(),
-                  onBack: _backToCards,
+                  onClose: () {
+                    if (!_guard.isAnimating) Navigator.of(context).pop();
+                  },
+                  onBack: () {
+                    if (!_guard.isAnimating) _backToCards();
+                  },
                 )
               : ClipRect(key: const ValueKey('cards'), child: _cards()),
         ),
@@ -519,7 +529,7 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
       _controls(),
       Expanded(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 34),
+          padding: EdgeInsets.fromLTRB(20, 12, 20, _undoBelow ? 34 : 14),
           child: LayoutBuilder(key: _areaKey, builder: (context, box) => _stack(box.biggest)),
         ),
       ),
@@ -528,8 +538,6 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
   }
 
   Widget _header() {
-    final cs = Theme.of(context).colorScheme;
-    final n = min(deck.at + 1, deck.length);
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -540,13 +548,12 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
             onPressed: () => Navigator.of(context).pop(),
           ),
           Expanded(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('הסל של השבוע',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
-              Text('$n מתוך ${deck.length}',
-                  maxLines: 1, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-            ]),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text('הסל של השבוע', maxLines: 1, style: Theme.of(context).textTheme.titleMedium),
+            ),
           ),
+          if (!_undoBelow) _undoButton(),
           TextButton(
             style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: deck.taken.isEmpty ? null : _finishNow,
@@ -560,6 +567,15 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
       ]),
     );
   }
+
+  /// Between the two buttons, in reach of the thumb; with large text on a narrow phone they need all the width.
+  bool get _undoBelow => roomyRow(context, need: 300);
+
+  Widget _undoButton() => IconButton(
+        tooltip: 'ביטול הכרטיס האחרון',
+        icon: const Icon(Icons.undo_rounded),
+        onPressed: deck.at == 0 ? null : _undo,
+      );
 
   Widget _controls() {
     final top = deck.finished ? null : _body(deck.at);
@@ -578,7 +594,13 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
     final roomy = roomyRow(context, need: 340);
     Widget label(IconData icon, String text) => Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (roomy) ...[Icon(icon, size: 22), const SizedBox(width: 8)],
-          Flexible(child: Text(text, textAlign: TextAlign.center, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+          Flexible(
+            // shrinks rather than breaks inside a word
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(text, maxLines: 1, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            ),
+          ),
         ]);
     ButtonStyle style(Color bg, Color fg) => FilledButton.styleFrom(
           backgroundColor: bg,
@@ -595,17 +617,12 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
           FilledButton(
             style: style(cs.surfaceContainerHighest, cs.onSurface),
             onPressed: deck.finished ? null : () => _decide(false),
-            child: label(Icons.close_rounded, 'לא השבוע'),
+            child: label(Icons.close_rounded, 'לא עכשיו'),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: IconButton(
-            tooltip: 'ביטול הכרטיס האחרון',
-            icon: const Icon(Icons.undo_rounded),
-            onPressed: deck.at == 0 ? null : _undo,
-          ),
-        ),
+        _undoBelow
+            ? Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: _undoButton())
+            : const SizedBox(width: 8),
         swell(
           _takeSide,
           FilledButton(
@@ -622,7 +639,10 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
     _width = size.width + 40;
     final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
     // the photo takes what the words leave; with large text on a small phone the words scroll under a smaller one
-    _heroSize = min(size.width - 32, max(96.0, size.height - 16 - 236 * scale));
+    final forPhoto = size.height - 16 - 236 * scale;
+    // words that scroll run to the card's edge, and those of the next cards would show under it
+    _peek = _undoBelow && forPhoto >= 96 ? 11 : 0;
+    _heroSize = min(size.width - 32, max(96.0, forPhoto));
     _heroCenter = Offset(size.width / 2, 16 + _heroSize / 2);
     final top = deck.at;
     final shown = [
@@ -661,7 +681,7 @@ class _WeeklyDeckScreenState extends State<WeeklyDeckScreen> with TickerProvider
         return Opacity(
           opacity: (3 - depth).clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(0, 11 * depth),
+            offset: Offset(0, _peek * depth),
             child: Transform.scale(
               scale: 1 - 0.05 * depth,
               alignment: Alignment.bottomCenter,
@@ -751,19 +771,19 @@ class _Card extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final c = deck.cards[index], amount = deck.amounts[index];
     final price = deck.priceOf(index);
-    final deal = price?.ep.deal, item = price?.ep.item, p = c.product;
+    final deal = price?.ep.deal, saving = realSaving(price);
     final need = deck.missingForDeal(index, price);
     final many = c.byWeight ? amount != 1 : amount > 1;
     final per = price == null
         ? null
         : deal != null && deal.buyQty > 1
-            ? offerText(deal)
+            ? (need > 0 ? null : offerText(deal)) // the line below says it
             : c.byWeight
                 ? '${nis(price.ep.price)} לק״ג'
                 : many
                     ? '${nis(price.ep.price)} ליחידה'
                     : null;
-    final off = item == null ? null : '−${pctText(item.pct)}';
+    final off = saving == null ? null : '−${pctText(saving.pct)}';
 
     // the words and the card itself dissolve as it shrinks into the pile; the photo is what lands there
     Widget chrome(Widget child) => body == null
@@ -781,7 +801,7 @@ class _Card extends StatelessWidget {
         ExcludeSemantics(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(c.name,
-                maxLines: 2,
+                maxLines: roomyRow(context, need: 300) ? 2 : 5, // the card scrolls then: the whole name
                 overflow: TextOverflow.ellipsis,
                 style: tt.titleLarge?.copyWith(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
             const SizedBox(height: 6),
@@ -815,9 +835,9 @@ class _Card extends StatelessWidget {
                   ? Text('בלי מחיר', style: tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant))
                   : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
-                        RollingPrice(price.cost, style: display(context, 36)),
-                        if (price.saved > 0.004)
-                          Text(nis(price.cost + price.saved),
+                        FittedBox(fit: BoxFit.scaleDown, child: RollingPrice(price.cost, style: display(context, 36))),
+                        if (saving != null)
+                          Text(nis(price.cost + saving.saved),
                               style: TextStyle(
                                   fontSize: 16,
                                   color: cs.onSurfaceVariant,
@@ -863,19 +883,20 @@ class _Card extends StatelessWidget {
       'כרטיס ${index + 1} מתוך ${deck.length}',
       c.name,
       c.reason,
-      if (p == null) 'בלי מחיר' else '${nis(price!.ep.price)}${c.byWeight ? ' לק״ג' : ''}',
-      if (item != null) 'במבצע, הנחה ${item.pct.round()} אחוז, במקום ${nis(item.regular)}',
+      if (price == null) 'בלי מחיר' else '${many || c.byWeight ? '${_amount(c, amount)}, ' : ''}${nis(price.cost)}',
+      if (saving != null) 'במבצע, הנחה ${saving.pct.round()} אחוז, במקום ${nis(price!.cost + saving.saved)}',
       if (deal != null && deal.buyQty > 1) offerText(deal),
     ].join('. ');
 
     return Semantics(
       container: true,
       explicitChildNodes: true,
-      liveRegion: hand, // the next card is read out as it comes up
+      // the next card is read out as it comes up; a new amount is read by the stepper alone
+      liveRegion: hand && amount == c.usual,
       label: spoken,
       customSemanticsActions: {
         const CustomSemanticsAction(label: 'לוקחים'): onTake,
-        const CustomSemanticsAction(label: 'לא השבוע'): onSkip,
+        const CustomSemanticsAction(label: 'לא עכשיו'): onSkip,
       },
       child: Stack(children: [
         Positioned.fill(
@@ -889,7 +910,9 @@ class _Card extends StatelessWidget {
             ),
           )),
         ),
-        CustomScrollView(
+        ClipRRect(
+          borderRadius: BorderRadius.circular(28),
+          child: CustomScrollView(
           primary: false,
           physics: const ClampingScrollPhysics(), // moves only when large text doesn't fit
           slivers: [
@@ -897,30 +920,35 @@ class _Card extends StatelessWidget {
               child: ExcludeSemantics(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 16),
-                  child: Center(child: c.code == null ? tile : ProductImage(code: c.code!, size: heroSize, large: true, fallback: tile)),
+                  child: Stack(children: [
+                    Center(
+                        child: c.code == null
+                            ? tile
+                            : ProductImage(code: c.code!, size: heroSize, large: true, fallback: tile)),
+                    if (off != null)
+                      PositionedDirectional(
+                        top: 0,
+                        start: 16,
+                        child: chrome(Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
+                          child: Text(off,
+                              textDirection: TextDirection.ltr,
+                              textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3), // large already
+                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.onSecondaryContainer)),
+                        )),
+                      ),
+                  ]),
                 ),
               ),
             ),
             SliverFillRemaining(hasScrollBody: false, child: chrome(words)),
           ],
-        ),
-        if (off != null)
-          PositionedDirectional(
-            top: 16,
-            start: 16,
-            child: ExcludeSemantics(
-              child: chrome(Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
-                child: Text(off,
-                    textDirection: TextDirection.ltr,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.onSecondaryContainer)),
-              )),
-            ),
           ),
+        ),
         if (body case final b?) ...[
           _Stamp(body: b, side: takeSide, commit: commit, color: kTakeGreen, icon: Icons.shopping_basket_rounded, text: 'לוקחים'),
-          _Stamp(body: b, side: -takeSide, commit: commit, color: kPassGrey, icon: Icons.close_rounded, text: 'לא השבוע'),
+          _Stamp(body: b, side: -takeSide, commit: commit, color: kPassGrey, icon: Icons.close_rounded, text: 'לא עכשיו'),
         ],
       ]),
     );
@@ -1152,8 +1180,11 @@ class _BasketBar extends StatelessWidget {
         Expanded(
           child: n == 0
               ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  Text('הסל עוד ריק', style: Theme.of(context).textTheme.titleMedium),
-                  Text(
+                  FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('הסל עוד ריק', maxLines: 1, style: Theme.of(context).textTheme.titleMedium)),
+                  if (deck.at == 0 && roomyRow(context, need: 300))
+                    Text(
                       Directionality.of(context) == TextDirection.rtl
                           ? 'מחליקים שמאלה ולוקחים'
                           : 'מחליקים ימינה ולוקחים',
@@ -1166,7 +1197,7 @@ class _BasketBar extends StatelessWidget {
                     child: RollingPrice(b.total, from: 0, style: display(context, 24)),
                   ),
                   const SizedBox(height: 3),
-                  Text.rich(
+FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text.rich(
                     TextSpan(children: [
                       TextSpan(text: _products(n)),
                       if (b.saved > 0.004)
@@ -1175,7 +1206,7 @@ class _BasketBar extends StatelessWidget {
                             style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w600)),
                     ]),
                     style: quiet,
-                  ),
+                  )),
                 ]),
         ),
         const SizedBox(width: 12),
@@ -1196,11 +1227,8 @@ class _Summary extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final b = deck.basket, n = b.rows.length, left = deck.length - deck.at;
-    final onDeal = [for (final r in b.rows) if ((r.$2?.saved ?? 0) > 0.004) r];
-    final rest = [for (final r in b.rows) if ((r.$2?.saved ?? 0) <= 0.004) r];
-    final secs = deck.clock.elapsed.inSeconds;
-    // only when it was quick: nobody should feel timed
-    final quick = secs < 5 || secs > 90 ? '' : secs >= 60 ? ', תוך דקה וקצת' : ', תוך $secs שניות';
+    final onDeal = [for (final r in b.rows) if (realSaving(r.$2) != null) r];
+    final rest = [for (final r in b.rows) if (realSaving(r.$2) == null) r];
     final quiet = tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant);
     return Column(children: [
       Expanded(
@@ -1216,7 +1244,7 @@ class _Summary extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            Text(n == 0 ? 'הסל נשאר ריק' : 'הסל מוכן$quick', style: tt.titleMedium),
+            Text(n == 0 ? 'הסל נשאר ריק' : 'הסל מוכן', style: tt.titleMedium),
             const SizedBox(height: 6),
             if (n == 0)
               Text('לא בחרתם מוצרים הפעם, והרשימה לא השתנתה.', style: quiet)
@@ -1326,7 +1354,7 @@ class _Tiles extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final c = deck.cards[i], a = deck.amounts[i];
-    final saved = (price?.saved ?? 0) > 0.004;
+    final saved = realSaving(price) != null;
     return MergeSemantics(
       child: Container(
         padding: const EdgeInsets.all(10),

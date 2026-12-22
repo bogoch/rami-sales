@@ -36,13 +36,24 @@ class DeckCard {
   bool get byWeight => product?.weighted ?? false;
 }
 
-/// Discount against the lowest regular price of the last 30 days: a price raised just before the deal doesn't count.
-double _realPct(DealItem it) {
-  final base = it.min30 == null || it.min30! <= 0 ? it.regular : min(it.min30!, it.regular);
-  return base <= 0 ? 0 : (1 - it.promo / base) * 100;
+/// What the deal is measured against: the lowest regular price of the last 30 days, so a price raised just before it
+/// doesn't count.
+double _base(DealItem it) => it.min30 == null || it.min30! <= 0 ? it.regular : min(it.min30!, it.regular);
+
+double _realPct(DealItem it) => _base(it) <= 0 ? 0 : (1 - it.promo / _base(it)) * 100;
+
+/// What a line really saves, and the discount to show for it. Null when its quantity doesn't get the deal, or the
+/// deal is mostly a raised price.
+({double saved, double pct})? realSaving(BasketPrice? price) {
+  final it = price?.ep.item;
+  if (it == null || price!.saved <= 0.004 || it.regular <= it.promo) return null;
+  final pct = _realPct(it);
+  if (pct < inflatedBelowPct) return null;
+  return (saved: price.saved * (_base(it) - it.promo) / (it.regular - it.promo), pct: pct);
 }
 
-const _realDealPct = 10.0;
+/// What was put on the list by [WeeklyDeck.addTo], for [WeeklyDeck.takeBack].
+typedef DeckAdded = List<({LineAdded added, TripLine line})>;
 
 /// The cards for this week: what is probably running out, then regular products on a real deal, then the other
 /// regular ones. Left out: what is on [list] already (open or in the cart), what isn't sold in the branch now, what
@@ -62,11 +73,14 @@ List<DeckCard> weeklyCards({
   final at = now ?? DateTime.now();
   final recent = (trips.where((t) => t.lines.isNotEmpty).toList()..sort((a, b) => b.at.compareTo(a.at))).take(14).toList();
   final lines = <String, List<TripLine>>{}; // each product's lines, newest trip first, one per trip
+  final dates = <String, List<DateTime>>{}; // and when
   for (final t in recent) {
     final seen = <String>{};
     for (final l in t.lines) {
       final k = Staple.keyOf(l.name, l.code);
-      if (seen.add(k)) (lines[k] ??= []).add(l);
+      if (!seen.add(k)) continue;
+      (lines[k] ??= []).add(l);
+      (dates[k] ??= []).add(t.at);
     }
   }
   final pins = {for (final s in pinned) s.key};
@@ -89,16 +103,17 @@ List<DeckCard> weeklyCards({
     final stopped = ratio != null && ratio > 4;
     if (stopped && times == 0 && !pins.contains(k)) continue;
 
+    if (_stillHave(s, dates[k] ?? const [], at)) continue; // a deal on it changes nothing
+
     final item = p == null ? null : effectivePrice(p, deals, skipTags: skipTags).item;
     final pct = item == null ? 0.0 : _realPct(item);
     final DeckWhy why;
     final double rank;
     if (ratio != null && ratio >= 0.9 && !stopped) {
       (why, rank) = (DeckWhy.due, ratio);
-    } else if (pct >= _realDealPct) {
+    } else if (pct >= inflatedBelowPct) {
       (why, rank) = (DeckWhy.deal, pct);
     } else {
-      if (ratio != null && ratio < 0.5) continue; // still have it
       (why, rank) = (DeckWhy.usual, times * 1000.0 + s.count);
     }
     out.add((
@@ -141,6 +156,18 @@ List<DeckCard> weeklyCards({
   ];
 }
 
+/// Bought less than half its usual gap ago. The last purchase is the later of the tick and the trip ([dates], newest
+/// first); without a known gap it is worked out from the trips, or taken as a week.
+bool _stillHave(Staple s, List<DateTime> dates, DateTime now) {
+  final ticked = s.last == null ? null : DateTime.fromMillisecondsSinceEpoch(s.last!);
+  final trip = dates.firstOrNull;
+  final last = ticked == null || (trip != null && trip.isAfter(ticked)) ? trip : ticked;
+  if (last == null) return false;
+  double days(DateTime a, DateTime b) => b.difference(a).inMinutes / Duration.minutesPerDay;
+  final gap = s.gap ?? (dates.length < 2 ? 7.0 : days(dates.last, dates.first) / (dates.length - 1));
+  return days(last, now) < max(gap, 2) / 2;
+}
+
 String _days(int n) => n == 2 ? 'יומיים' : '$n ימים';
 
 String _habit(int times, int trips, int count) {
@@ -161,11 +188,11 @@ double _usual(List<TripLine> lines, {required bool byWeight}) {
   for (final l in last) {
     n[l.qty] = (n[l.qty] ?? 0) + 1;
   }
-  var best = 1;
+  int? best;
   for (final e in n.entries) {
-    if (e.value > (n[best] ?? 0)) best = e.key;
+    if (best == null || e.value > n[best]!) best = e.key; // newest first, so an equal one later doesn't win
   }
-  return best.toDouble();
+  return (best ?? 1).toDouble();
 }
 
 /// A week's deck being gone through: what was chosen so far and what it costs. Nothing here touches the list;
@@ -181,15 +208,13 @@ class WeeklyDeck {
   final Set<String> skipTags;
   final List<DeckCard> cards;
   final List<double> amounts;
-  final List<bool> choices; // of the cards before [at]: taken or not this week
-  final Stopwatch clock;
+  final List<bool> choices; // of the cards before [at]: taken or not now
 
   WeeklyDeck(this.cards, {required this.catalog, required this.deals, this.skipTags = const {}})
       : amounts = [for (final c in cards) c.usual],
-        choices = [],
-        clock = Stopwatch();
+        choices = [];
 
-  WeeklyDeck._(this.cards, this.amounts, this.choices, this.clock,
+  WeeklyDeck._(this.cards, this.amounts, this.choices,
       {required this.catalog, required this.deals, required this.skipTags});
 
   /// The card in hand; [length] when all were gone through.
@@ -205,7 +230,7 @@ class WeeklyDeck {
   /// Puts the last card back in hand. Returns whether it had been taken, null when there is none.
   bool? undo() => choices.isEmpty ? null : choices.removeLast();
 
-  /// Steps as on the list: 250 g up to a kilo, then 500 g; never below the smallest amount ("not this week" is for that).
+  /// Steps as on the list: 250 g up to a kilo, then 500 g; never below the smallest amount ("not now" is for that).
   void step(int i, bool up) {
     final a = amounts[i];
     if (cards[i].byWeight) {
@@ -242,15 +267,15 @@ class WeeklyDeck {
     var total = 0.0, saved = 0.0, unpriced = 0;
     for (final x in p) {
       total += x?.cost ?? 0;
-      saved += x?.saved ?? 0;
+      saved += realSaving(x)?.saved ?? 0;
       if (x == null) unpriced++;
     }
     return (rows: [for (var k = 0; k < t.length; k++) (t[k], p[k])], total: total, saved: saved, unpriced: unpriced);
   }
 
-  /// Puts everything taken on the list in one change, for [ShoppingList.undoLines]. What got there meanwhile (the
+  /// Puts everything taken on the list in one change, for [takeBack]. What got there meanwhile (the
   /// partner added it) is left as it is, so nothing is doubled.
-  List<LineAdded> addTo(ShoppingList list) {
+  DeckAdded addTo(ShoppingList list) {
     final want = [
       for (final i in taken)
         TripLine(cards[i].name,
@@ -260,7 +285,35 @@ class WeeklyDeck {
     ];
     final lines = tripLinesToAdd(list.items, want);
     if (lines.isEmpty) return const [];
-    return list.addLines([for (final l in lines) (name: l.name, code: l.code, qty: l.qty, kg: l.kg, note: '')]);
+    final added = list.addLines([for (final l in lines) (name: l.name, code: l.code, qty: l.qty, kg: l.kg, note: '')]);
+    return [for (var k = 0; k < added.length; k++) (added: added[k], line: lines[k])];
+  }
+
+  /// Undo of [addTo]. A row that became one with the partner's (it has their id), or that they asked for more of,
+  /// stays with what is theirs.
+  static Future<void> takeBack(ShoppingList list, DeckAdded all) async {
+    final ours = <LineAdded>[], shared = <Grown>[];
+    for (final (:added, :line) in all) {
+      final row = list.items.where((x) => x.id == added.id).firstOrNull;
+      if (row != null && (row.done || row.amount <= (line.kg ?? line.qty))) {
+        ours.add(added);
+      } else {
+        // at least the smallest amount is the partner's
+        shared.add((
+          id: added.id,
+          name: line.name,
+          code: line.code,
+          qtyWas: 1,
+          kgWas: line.kg == null ? null : 0.25,
+          qty: line.qty + 1,
+          kg: line.kg == null ? null : line.kg! + 0.25
+        ));
+      }
+    }
+    await list.undoLines(ours);
+    for (final g in shared) {
+      await list.undoAdd(g);
+    }
   }
 }
 
@@ -269,7 +322,7 @@ class WeeklyDecks {
   static final instance = WeeklyDecks();
 
   WeeklyDeck? _open;
-  Set<String> _passed = {}; // "not this week" in a deck that was added: not asked again today
+  Set<String> _passed = {}; // "not now" in a deck that was added: not asked again today
   DateTime? _day;
 
   /// The deck to go through now, or null when there is too little to go on.
@@ -333,7 +386,6 @@ class WeeklyDecks {
       ],
       [for (final i in kept) old.amounts[i], for (final c in fresh) c.usual],
       [for (final i in kept) old.choices[i]],
-      old.clock,
       catalog: catalog,
       deals: deals,
       skipTags: skipTags,

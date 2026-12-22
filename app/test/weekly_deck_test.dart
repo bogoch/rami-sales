@@ -46,7 +46,7 @@ final _all = [
   _s('milk', 'חלב', last: 8, gap: 6),
   _s('eggs', 'ביצים', last: 14, gap: 7),
   _s('bread', 'לחם', last: 4, gap: 7),
-  _s('coffee', 'קפה', last: 2, gap: 20),
+  _s('coffee', 'קפה', last: 12, gap: 20),
   _s('pasta', 'פסטה', last: 5, gap: 8),
   _s('tomato', 'עגבניות', last: 4, gap: 7, n: 9),
 ];
@@ -80,6 +80,25 @@ void main() {
       ]);
       expect([for (final x in c) x.code], ['coffee', 'tomato', 'bread']);
       expect(_cards(bought: [_s('bread', 'לחם', last: 1)]), isEmpty);
+    });
+
+    test('bought too recently: not offered, not even on a deal or without a known gap', () {
+      expect(_cards(bought: [_s('coffee', 'קפה', last: 2, gap: 20)]), isEmpty);
+      // never ticked here: only the trip says when
+      const milk = TripLine('חלב', code: 'milk');
+      List<DeckCard> after(double days) => _cards(
+          bought: const [], pinned: const [Staple('חלב', 'milk')], trips: [_trip(days, [milk]), _trip(days + 6, [milk])]);
+      expect(after(0.04), isEmpty);
+      expect(after(5).single.code, 'milk');
+      expect(_cards(bought: [Staple('קפה', 'coffee', 4, _ago(0.04))]), isEmpty);
+      expect(_cards(bought: const [], pinned: const [Staple('קפה', 'coffee')]).single.code, 'coffee');
+    });
+
+    test('two amounts as often: the newest', () {
+      final trips = [
+        for (final (i, q) in [2, 1, 2, 1].indexed) _trip(4 + i * 6, [TripLine('לחם', code: 'bread', qty: q)])
+      ];
+      expect(_cards(trips: trips).firstWhere((c) => c.code == 'bread').usual, 2);
     });
 
     test('at most the limit', () => expect(_cards(limit: 2).length, 2));
@@ -135,6 +154,17 @@ void main() {
       expect(d.amounts[i], 1);
     });
 
+    test('a saving is shown only when the quantity gets it, and never against a raised price', () {
+      final d = deck();
+      int at(String code) => d.cards.indexWhere((c) => c.code == code);
+      expect(realSaving(d.priceOf(at('pasta'))), isNull); // one of "2 for"
+      expect(realSaving(d.priceOf(at('bread'))), isNull); // 9 → 6, but it was 6.2 this month
+      expect(realSaving(d.priceOf(at('coffee')))!.pct, closeTo(40, 0.1));
+      final half = WeeklyDeck(d.cards, catalog: _catalog, deals: {'d': _deal('d', 'coffee', 30, 18, min30: 24)});
+      final r = realSaving(half.priceOf(at('coffee')))!;
+      expect((r.saved.round(), r.pct.round()), (6, 25));
+    });
+
     test('weight steps as on the list, never below 250 g', () {
       final d = deck();
       final i = d.cards.indexWhere((c) => c.code == 'tomato');
@@ -163,8 +193,39 @@ void main() {
       expect(added.length, 5);
       expect(sl.items.where((i) => i.code == 'milk').single.qty, 1);
       expect(sl.items.where((i) => i.code == 'tomato').single.kg, 1);
-      await sl.undoLines(added);
+      await WeeklyDeck.takeBack(sl, added);
       expect([for (final i in sl.items) i.code], ['milk']);
+    });
+  });
+
+  group('undo after the partner', () {
+    late ShoppingList sl;
+    late DeckAdded added;
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      sl = ShoppingList();
+      await sl.load();
+      final d = WeeklyDeck(_cards(), catalog: _catalog, deals: _deals)..amounts[1] = 2;
+      d..decide(false)..decide(true); // two milks
+      added = d.addTo(sl);
+    });
+
+    test('added the same: their row stays', () async {
+      sl.items = [ListItem(id: 'theirs', name: 'חלב', code: 'milk', qty: 2)];
+      await WeeklyDeck.takeBack(sl, added);
+      expect((sl.items.single.id, sl.items.single.qty), ('theirs', 1));
+    });
+
+    test('asked for more of ours: what they asked for stays', () async {
+      sl.items.single.qty = 3;
+      await WeeklyDeck.takeBack(sl, added);
+      expect(sl.items.single.qty, 1);
+    });
+
+    test('bought it: it stays in the cart', () async {
+      sl.items.single.done = true;
+      await WeeklyDeck.takeBack(sl, added);
+      expect(sl.items.single.qty, 2);
     });
   });
 
@@ -275,7 +336,7 @@ void main() {
       final d = deck(6);
       await open(t, d);
       for (var i = 0; i < 4; i++) {
-        await t.tap(i == 1 ? find.text('לא השבוע').last : take);
+        await t.tap(i == 1 ? find.text('לא עכשיו').last : take);
         await t.pump(const Duration(milliseconds: 40));
       }
       expect(d.choices, [true, false, true, true]);
@@ -295,13 +356,30 @@ void main() {
     testWidgets('a tap on a card that is flying back never decides it', (t) async {
       final d = deck();
       await open(t, d);
-      await t.tap(find.text('לא השבוע').last);
+      await t.tap(find.text('לא עכשיו').last);
       await t.pumpAndSettle();
       await t.tap(find.byTooltip('ביטול הכרטיס האחרון'));
       await t.pump(const Duration(milliseconds: 60));
       await t.tapAt(const Offset(370, 300));
       await t.pumpAndSettle();
       expect(d.at, 0);
+    });
+
+    testWidgets('one tap too many after the last card adds nothing', (t) async {
+      final d = deck();
+      await open(t, d, still: true);
+      for (var i = 0; i < 4; i++) {
+        await t.tap(take);
+        await t.pump();
+      }
+      await t.pump();
+      await t.tap(find.text('הוסיפו לרשימה'));
+      await t.pump(const Duration(milliseconds: 100));
+      expect(sl.items, isEmpty);
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text('הוסיפו לרשימה'));
+      await t.pumpAndSettle();
+      expect(sl.items.length, 4);
     });
 
     testWidgets('leaving halfway changes nothing', (t) async {
@@ -324,7 +402,6 @@ void main() {
       }
       await t.pump();
       expect(find.text('הוסיפו לרשימה'), findsOneWidget);
-      expect(t.binding.transientCallbackCount, 0);
     });
 
     testWidgets('a screen reader hears only the card in hand, with both choices as actions', (t) async {
