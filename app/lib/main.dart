@@ -58,12 +58,13 @@ class RamiSalesApp extends StatelessWidget {
         secondaryContainer: dark ? const Color(0xFF4A2426) : const Color(0xFFFADCD9),
         onSecondaryContainer: dark ? const Color(0xFFF7DAD7) : const Color(0xFF5A1216),
         surfaceTint: Colors.transparent,
-        // snackbars: warm neutral, not the pink slab a seeded scheme gives in dark mode
+        // warm neutrals, not the pink slab a seeded scheme gives
         inverseSurface: dark ? const Color(0xFFE6E3DF) : const Color(0xFF2B2927),
         onInverseSurface: dark ? const Color(0xFF1C1B1A) : const Color(0xFFEDEBE8),
-        inversePrimary: dark ? const Color(0xFFC1121F) : const Color(0xFFFFB3AE),
+        // the accent for snackbar actions, which sit on a dark surface in both modes
+        inversePrimary: const Color(0xFFFFB3AE),
       );
-      return ThemeData(
+      final data = ThemeData(
         colorScheme: cs,
         useMaterial3: true,
         scaffoldBackgroundColor: b == Brightness.dark ? cs.surface : cs.surfaceContainer,
@@ -79,6 +80,18 @@ class RamiSalesApp extends StatelessWidget {
         segmentedButtonTheme: SegmentedButtonThemeData(
           // compact sideways only: compact height would leave a 40px tap target
           style: ButtonStyle(visualDensity: VisualDensity(horizontal: -2, vertical: 0)),
+        ),
+      );
+      if (!dark) return data;
+      // Dark mode: a lifted surface instead of the inverse slab, which was the brightest thing on the screen.
+      return data.copyWith(
+        snackBarTheme: data.snackBarTheme.copyWith(
+          backgroundColor: cs.surfaceContainerHighest,
+          contentTextStyle: data.typography.englishLike.bodyMedium!.merge(data.textTheme.bodyMedium).copyWith(color: cs.onSurface),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: cs.outline.withValues(alpha: 0.4)),
+          ),
         ),
       );
     }

@@ -382,6 +382,25 @@ void main() {
         await close(t);
       }));
 
+  testWidgets('store mode: a row just ticked is in the total at its price', (t) => online(() async {
+        SharedPreferences.setMockInitialValues(
+            {'minPct': 20.0, 'swipeTipShown': true, 'shoppingList': '[${milk('m', '1')}]'});
+        save(d, _deals(newer, [_deal('a', 'קפה')]));
+        save('catalog/23.json', _catalog(newer, 5));
+        net[d] = () => ok(_deals(newer, [_deal('a', 'קפה')]));
+        net['catalog/23.json'] = () => ok(_catalog(newer, 5));
+        await open(t, 'קפה');
+        await openStoreMode(t);
+        Finder inStore(String s) => find.descendant(of: find.byType(StoreModeScreen), matching: text(s));
+        await until(t, () => inStore('₪5').evaluate().isNotEmpty, 'the price');
+        await t.tap(inStore('חלב').first);
+        await t.pump(const Duration(milliseconds: 100)); // the row is still held on screen
+        expect(inStore('בעגלה: ₪5'), findsOneWidget);
+        expect(inStore('בלי מחיר'), findsNothing);
+        await t.pump(const Duration(seconds: 1));
+        await close(t);
+      }));
+
   test('a catalog knows when it was built', () {
     expect(Catalog.fromJson(jsonDecode(_catalog(newer, 5)) as Map<String, dynamic>).generated, isNotNull);
   });

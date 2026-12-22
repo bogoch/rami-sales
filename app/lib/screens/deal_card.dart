@@ -16,7 +16,8 @@ class DealCard extends StatelessWidget {
   final DateTime dataDate;
   final String storeName;
   /// One visible tap from a deal to the list (the swipe stays as a shortcut).
-  final VoidCallback? onAdd;
+  /// It gets the button's context, for the product to take off from.
+  final ValueChanged<BuildContext>? onAdd;
   const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd});
 
   @override
@@ -137,7 +138,7 @@ class DealCard extends StatelessWidget {
 /// Adds the deal to the list; turns into a tick once it is there.
 class _AddButton extends StatelessWidget {
   final Deal deal;
-  final VoidCallback onAdd;
+  final ValueChanged<BuildContext> onAdd;
   const _AddButton({required this.deal, required this.onAdd});
 
   @override
@@ -168,7 +169,7 @@ class _AddButton extends StatelessWidget {
               ? null
               : () {
                   Haptics.commit();
-                  onAdd();
+                  onAdd(context);
                 },
         );
       },
