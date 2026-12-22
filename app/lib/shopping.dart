@@ -865,11 +865,21 @@ class ShoppingList extends ChangeNotifier {
         x.added = x.ts; // another product: its own "since added" starts now
       });
 
-  /// Undo of [replaceItem]: the row as it was [before], unless it was bought, removed or changed to something else
-  /// than [code] since.
-  Future<void> undoReplace(ListItem before, String code) => _apply((list) {
-        final k = list.indexWhere((x) => x.id == before.id && !x.done && x.code == code);
-        if (k >= 0) list[k] = ListItem.fromJson(before.toJson())..ts = DateTime.now().millisecondsSinceEpoch;
+  /// Undo of [replaceItem]: the product [before] it is back, unless the row was bought, removed or replaced again
+  /// since. [after] is the row as it was right after the swap: an amount or a note changed since then (the partner
+  /// may have) stays.
+  Future<void> undoReplace(ListItem before, ListItem after) => _apply((list) {
+        final x = list.where((x) => x.id == before.id && !x.done && x.code == after.code).firstOrNull;
+        if (x == null) return;
+        x.name = before.name;
+        x.code = before.code;
+        x.added = before.added;
+        if (x.qty == after.qty && x.kg == after.kg) {
+          x.qty = before.qty; // together: a weight put back would hide a new count
+          x.kg = before.kg;
+        }
+        if (x.note == after.note) x.note = before.note;
+        x.ts = DateTime.now().millisecondsSinceEpoch;
       });
 
   // ------------------------------------------------------------------ household

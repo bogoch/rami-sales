@@ -54,4 +54,42 @@ void main() {
     expect(sl.items.single.kg, isNull);
     expect(sl.items.single.amount, 2);
   });
+
+  group('undo of a replacement', () {
+    ListItem copy(ListItem i) => ListItem.fromJson(i.toJson());
+    Future<ListItem> undo(ListItem row, {required bool weighted, void Function(ListItem row)? partner}) async {
+      SharedPreferences.setMockInitialValues({});
+      final sl = ShoppingList()..items = [row];
+      final before = copy(row);
+      final replaced = sl.replaceItem(row.id, 'מוצר 2', '2', weighted: weighted);
+      final after = copy(row); // as store mode does, before the saving is done
+      await replaced;
+      expect(after.code, '2');
+      partner?.call(sl.items.single);
+      await sl.undoReplace(before, after);
+      return sl.items.single;
+    }
+
+    ListItem milk({double? kg}) =>
+        ListItem(id: 'a', name: 'מוצר 1', code: '1', qty: 2, kg: kg, note: '3% · לא היה על המדף 22.12', ts: 1000);
+
+    test('nothing changed since: the row is as it was', () async {
+      for (final kg in [null, 0.5]) {
+        final i = await undo(milk(kg: kg), weighted: false);
+        expect({...i.toJson()}..remove('ts'), {...milk(kg: kg).toJson()}..remove('ts'));
+      }
+    });
+
+    test('a quantity the partner changed stays, and the note comes back', () async {
+      final i = await undo(milk(), weighted: false, partner: (x) => x.qty = 5);
+      expect((i.code, i.qty, i.note), ('1', 5, milk().note));
+      final weighed = await undo(milk(kg: 0.5), weighted: false, partner: (x) => x.qty = 5);
+      expect((weighed.code, weighed.qty, weighed.kg), ('1', 5, null));
+    });
+
+    test('a note the partner changed stays, and the quantity comes back', () async {
+      final i = await undo(milk(kg: 0.5), weighted: false, partner: (x) => x.note = 'תנובה');
+      expect((i.code, i.note, i.kg, i.qty), ('1', 'תנובה', 0.5, 2));
+    });
+  });
 }

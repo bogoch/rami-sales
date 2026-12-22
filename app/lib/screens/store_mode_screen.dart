@@ -282,12 +282,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     Haptics.commit();
     final before = ListItem.fromJson(row.toJson());
     sl.replaceItem(row.id, other.name, other.code, weighted: other.weighted);
+    final after = ListItem.fromJson(row.toJson()); // replaced already, only the saving goes on
     if (mounted) _outline([row.id], const Duration(seconds: 2));
     show(SnackBar(
       persist: false,
       content: Text('במקומו ברשימה: ${other.name}'),
       duration: const Duration(seconds: 4),
-      action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoReplace(before, other.code)),
+      action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoReplace(before, after)),
     ));
   }
 
