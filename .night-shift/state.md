@@ -1,9 +1,9 @@
-## עכשיו (02:11)
-רץ: 02 בסקירה · 08 מצב סופר לשניים · 10 תזכורות מהרשימה המשותפת
-נכנסו: 5 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 15 חיפוש שמוצא את המוצר שהקלדת
+## עכשיו (02:12)
+רץ: 04+06 קליטה חלשה ופריט שהולך לאיבוד · 08 מצב סופר לשניים · 10 תזכורות
+נכנסו: 6 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: 02 שורה פגומה לא עוצרת סנכרון
 בריאות: טסטים pass (216 app, 24 pipeline) · analyze 0 errors
-הבא בתור: 04 קליטה חלשה · 06 פריט שהולך לאיבוד · 08 עדכון חי במצב סופר
+הבא בתור: M1 שיתוף הודעה לרשימה · 11 לא היה על המדף · 13 נגישות
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית stop
 
 ## Log
@@ -16,3 +16,4 @@
 - 02:01 01 · opus · two people ticking/finishing → main (review SHIP)
 - 02:03 07 · opus · WhatsApp invite, paste-to-join, Hebrew errors, confirms → main (review FIX once, then SHIP)
 - 02:11 15 · opus · search ranks by meaning, honest recipe ingredient prices → main (review FIX once, then SHIP; 0 lost matches in 5,764 queries)
+- 02:12 02 · opus · robust shared list parsing, unknown fields kept, corrupt local list never deletes → main (review SHIP; 3-phone simulation)
