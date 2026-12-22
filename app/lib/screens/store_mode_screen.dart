@@ -124,7 +124,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   bool _showCart = false;
   /// Ticked rows stay in place with a check for a moment before they leave, so the row under the thumb doesn't jump.
-  final Set<String> _leaving = {};
+  final Map<String, ListItem> _leaving = {}; // by row id
   /// Row keys, to scroll to the row a scan just ticked.
   final Map<String, GlobalKey> _rowKeys = {};
   /// Rows a scan just found, or the partner just changed: outlined for a moment so the eye lands on them.
@@ -158,13 +158,25 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   /// Ticks still in their half-second "leaving" moment count as in the cart.
   void _flushLeaving() {
-    for (final id in _leaving.toList()) {
-      final i = sl.items.where((x) => x.id == id && !x.done).firstOrNull;
-      if (i == null) continue;
-      _ticked(i);
-      sl.setDone(id, true);
-    }
+    final rows = [for (final i in _leaving.values) _current(i)];
     _leaving.clear();
+    for (final i in rows) {
+      if (i.done || !sl.items.any((x) => x.id == i.id)) continue;
+      _ticked(i);
+      sl.setDone(i.id, true);
+    }
+  }
+
+  /// The row to tick for [i]. A sync may have joined it with the partner's row of the same product meanwhile
+  /// ([mergeLists]), and then that open row is the one.
+  ListItem _current(ListItem i) {
+    final same = sl.items.where((x) => x.id == i.id).firstOrNull;
+    if (same != null) return same;
+    final key = Staple.keyOf(i.name, i.code);
+    return sl.items
+            .where((x) => !x.done && !_leaving.containsKey(x.id) && Staple.keyOf(x.name, x.code) == key)
+            .firstOrNull ??
+        i;
   }
 
   void _finish() {
@@ -176,16 +188,18 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   /// Tick with a thumb in a moving aisle: easy to hit the wrong row, so every tick can be undone.
   /// [hold]: how long the ticked row stays before it leaves (longer after a scan, so it can be seen).
   void _tick(ListItem i, {Duration hold = const Duration(milliseconds: 450)}) {
-    if (_leaving.remove(i.id)) {
+    if (_leaving.remove(i.id) != null) {
       setState(() {}); // a second tap within the moment takes it back
       return;
     }
     Haptics.commit();
-    setState(() => _leaving.add(i.id));
+    setState(() => _leaving[i.id] = i);
+    var row = i;
     Future.delayed(hold, () {
-      if (!mounted || !_leaving.remove(i.id)) return;
-      _ticked(i);
-      sl.setDone(i.id, true); // the partner may have ticked it during the hold
+      if (!mounted || _leaving.remove(i.id) == null) return;
+      row = _current(i);
+      _ticked(row);
+      sl.setDone(row.id, true); // the partner may have ticked it during the hold
     });
     _showOwn(SnackBar(persist: false, 
       content: Text('${i.name} בעגלה'),
@@ -193,11 +207,11 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       action: SnackBarAction(
         label: 'בטל',
         onPressed: () {
-          if (_leaving.remove(i.id)) {
+          if (_leaving.remove(i.id) != null) {
             if (mounted) setState(() {});
-          } else if (sl.items.any((x) => x.id == i.id && x.done)) {
-            _unticked(i.id);
-            sl.setDone(i.id, false);
+          } else if (sl.items.any((x) => x.id == row.id && x.done)) {
+            _unticked(row.id);
+            sl.setDone(row.id, false);
           }
         },
       ),
@@ -234,7 +248,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final c = _news;
     _news = ListChanges.none;
     // as things are now: it may have waited, and some of it may be done here meanwhile
-    final open = {for (final i in sl.items) if (!i.done && !_leaving.contains(i.id)) i.id};
+    final open = {for (final i in sl.items) if (!i.done && !_leaving.containsKey(i.id)) i.id};
     List<ListItem> still(List<ListItem> l) => [for (final i in l) if (open.contains(i.id)) i];
     final text = changesText(
         ListChanges(
@@ -254,7 +268,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   }
 
   /// Ticked on this phone during this visit.
-  bool _mine(String id) => _leaving.contains(id) || _walk.any((w) => w.$1 == id);
+  bool _mine(String id) => _leaving.containsKey(id) || _walk.any((w) => w.$1 == id);
 
   void _outline(List<String> ids, Duration time) {
     setState(() => _flash.addAll(ids));
@@ -278,7 +292,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     Haptics.select();
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
-    switch (scanAction(code, sl.items, leaving: _leaving, lookup: widget.lookup)) {
+    switch (scanAction(code, sl.items, leaving: _leaving.keys.toSet(), lookup: widget.lookup)) {
       case ScanTick(:final item):
         _found(item);
       case ScanAlreadyInCart(:final item):
@@ -345,7 +359,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     // running total of what is already in the cart (rows still in their "leaving" moment count too)
     var cartSum = 0.0, unknown = 0;
     if (widget.cost != null) {
-      for (final i in sl.items.where((i) => i.done || _leaving.contains(i.id))) {
+      for (final i in sl.items.where((i) => i.done || _leaving.containsKey(i.id))) {
         final c = widget.cost!(i);
         if (c == null) {
           unknown++;
@@ -520,7 +534,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final cs = Theme.of(context).colorScheme;
     final price = widget.priceText(i);
     final deal = widget.onDeal(i);
-    final leaving = _leaving.contains(i.id);
+    final leaving = _leaving.containsKey(i.id);
     final flash = _flash.contains(i.id);
     final fast = reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180);
     return Padding(

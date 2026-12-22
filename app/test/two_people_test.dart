@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:rami_sales/aisle_order.dart';
 import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/data.dart';
 import 'package:rami_sales/screens/list_screen.dart';
@@ -39,6 +40,10 @@ void main() {
     version = 1;
     offline = false;
     broken = null;
+    AisleOrder.instance // no walk learned from the test before
+      ..trips = []
+      ..itemTrips = []
+      ..lastAt = null;
     SharedPreferences.setMockInitialValues({'household': 'abcdefgh2345'});
   });
 
@@ -115,6 +120,31 @@ void main() {
       expect(done('1'), isTrue);
       expect(remote('1')['done'], isTrue);
     });
+
+    for (final leave in [false, true]) {
+      onServer('a row added here becomes the partner\'s row within the delay: it is ticked${leave ? ', also when leaving' : ''}',
+          (t) async {
+        await start(t, [_row('1')], store());
+        offline = true;
+        await sl().addItem('מוצר 9', code: '9');
+        await t.pump();
+        await t.tap(find.text('מוצר 9'));
+        await t.pump(const Duration(milliseconds: 200));
+        offline = false;
+        await partner(() => rows.add(_row('p')..addAll({'name': 'מוצר 9', 'code': '9'})));
+        expect(ids(), unorderedEquals(['1', 'p']));
+        if (leave) await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(milliseconds: 600));
+        expect(done('p'), isTrue);
+        expect(done('1'), isFalse);
+        expect(remote('p')['done'], isTrue);
+        if (leave) return;
+        undo(t);
+        await t.pump();
+        expect(done('p'), isFalse);
+        await t.pumpAndSettle(const Duration(seconds: 4));
+      });
+    }
 
     onServer('undo of a tick the partner already undid leaves the row open', (t) async {
       await start(t, [_row('1'), _row('2')], store());
