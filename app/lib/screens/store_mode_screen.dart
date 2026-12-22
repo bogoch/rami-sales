@@ -518,7 +518,10 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         bottom: StoreRouteBar(
           context,
           stops: stops,
-          next: toPick.isEmpty ? null : (dept: toPick.first, left: toPick.where((d) => d == toPick.first).length),
+          // only the run ahead: a learned product order may leave the department and come back
+          next: toPick.isEmpty
+              ? null
+              : (dept: toPick.first, left: toPick.takeWhile((d) => d == toPick.first).length),
           rest: missing.isNotEmpty
               ? 'נשאר רק מה שלא היה על המדף'
               : total > 0
@@ -771,7 +774,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             SizedBox(width: roomy ? 10 : 14),
             // large text on a narrow phone: the name needs the picture's width
             if (roomy) ...[
-              StorePhoto(code: i.code, icon: tile.icon, color: tile.color, onTap: () => _showPhoto(i)),
+              StorePhoto(
+                  code: i.code,
+                  icon: tile.icon,
+                  color: tile.color,
+                  // during the hold a tap takes the tick back, on the photo too
+                  onTap: () => leaving ? _tick(i) : _showPhoto(i),
+                  onTick: () => _tick(i)),
               const SizedBox(width: 12),
             ],
             Expanded(
@@ -780,13 +789,16 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                     style: display(context, 21, weight: FontWeight.w600)
                         .copyWith(decoration: leaving ? TextDecoration.lineThrough : null)),
                 // the quantity sits with the price: beside the picture, a column of its own left the name too narrow
-                Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  if (amount != null) amount,
-                  if (price != null)
-                    Text(price,
-                        style: TextStyle(
-                            fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
-                ]),
+                Padding(
+                  padding: EdgeInsets.only(top: amount == null ? 0 : 4), // the badge would touch the name
+                  child: Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    if (amount != null) amount,
+                    if (price != null)
+                      Text(price,
+                          style: TextStyle(
+                              fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
                 if (i.note.isNotEmpty)
                   Text(i.note, style: TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: cs.onSurface)),
               ]),

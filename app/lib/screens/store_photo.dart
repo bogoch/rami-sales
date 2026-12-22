@@ -24,14 +24,15 @@ void precachePhotos(BuildContext context, Iterable<String> codes) {
   }
 }
 
-/// A row's picture: the photo, or the category tile until (and unless) there is one. With [onTap] a tap opens
-/// it large; a long press is left to the row around it.
+/// A row's picture: the photo, or the category tile until (and unless) there is one. A tap on a photo that is
+/// there does [onTap]; on the tile it does [onTick], like the rest of the row. A long press is left to the row.
 class StorePhoto extends StatelessWidget {
   final String? code;
   final String icon;
   final Color color;
-  final VoidCallback? onTap;
-  const StorePhoto({super.key, required this.code, required this.icon, required this.color, this.onTap});
+  final VoidCallback onTap, onTick;
+  const StorePhoto(
+      {super.key, required this.code, required this.icon, required this.color, required this.onTap, required this.onTick});
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +41,12 @@ class StorePhoto extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: ProductImage(code: code!, size: kStorePhoto, fallback: tile),
+      child: ProductImage(
+        code: code!,
+        size: kStorePhoto,
+        // missing, on its way or failed: nothing to enlarge
+        fallback: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTick, child: tile),
+      ),
     );
   }
 }

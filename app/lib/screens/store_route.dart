@@ -174,7 +174,9 @@ class _RouteSegmentState extends State<RouteSegment> with SingleTickerProviderSt
         duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
         builder: (context, fill, _) => CustomPaint(
-          painter: _SegmentPainter(widget.color, fill, _close, Directionality.of(context)),
+          // on the dark background the unfilled part needs more of its colour to be seen
+          painter: _SegmentPainter(widget.color, fill, _close, Directionality.of(context),
+              Theme.of(context).brightness == Brightness.dark ? 0.4 : 0.24),
         ),
       );
 }
@@ -184,7 +186,8 @@ class _SegmentPainter extends CustomPainter {
   final double fill;
   final Animation<double> close;
   final TextDirection direction;
-  _SegmentPainter(this.color, this.fill, this.close, this.direction) : super(repaint: close);
+  final double trackAlpha;
+  _SegmentPainter(this.color, this.fill, this.close, this.direction, this.trackAlpha) : super(repaint: close);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -194,7 +197,7 @@ class _SegmentPainter extends CustomPainter {
         Rect.fromLTWH(0, (size.height - h) / 2, size.width, h), Radius.circular(h / 2));
     canvas.save();
     canvas.clipRRect(track);
-    canvas.drawRect(track.outerRect, Paint()..color = color.withValues(alpha: 0.24));
+    canvas.drawRect(track.outerRect, Paint()..color = color.withValues(alpha: trackAlpha));
     final w = size.width * fill;
     final left = direction == TextDirection.rtl ? size.width - w : 0.0;
     canvas.drawRect(Rect.fromLTWH(left, 0, w, size.height), Paint()..color = color);
@@ -204,7 +207,7 @@ class _SegmentPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_SegmentPainter old) => old.color != color || old.fill != fill || old.direction != direction;
+  bool shouldRepaint(_SegmentPainter old) => old.color != color || old.fill != fill || old.direction != direction || old.trackAlpha != trackAlpha;
 }
 
 /// A check mark inside [box], drawn up to [progress] (0..1). Not mirrored in RTL, like the icon.

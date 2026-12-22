@@ -377,8 +377,8 @@ class _ListScreenState extends State<ListScreen> {
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
         cost: (i) {
-          // the cart total counts deal groups among what is already in the cart
-          return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
+          // the cart total counts deal groups among what is in the cart, and the row asked about (just ticked)
+          return _basket(sl.items.where((x) => x.done || x.id == i.id))[i.id]?.cost;
         },
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList(), from: route),
         instead: (i, skip) {

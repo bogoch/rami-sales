@@ -13,8 +13,8 @@ const _dept = {
   'לחם': 'לחם ומאפים',
 };
 
-Future<void> _open(WidgetTester t, {bool reduced = false}) async {
-  SharedPreferences.setMockInitialValues({});
+Future<void> _open(WidgetTester t, {bool reduced = false, Map<String, Object> prefs = const {}}) async {
+  SharedPreferences.setMockInitialValues(prefs);
   await AisleOrder.instance.load();
   await ShoppingList.instance.load();
   for (final n in _dept.keys) {
@@ -86,6 +86,16 @@ void main() {
     await t.pumpAndSettle();
     expect(_closed(t), {0: false, 1: true});
     await t.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('"next" counts only up to where the route leaves the department', (t) async {
+    await _open(t, prefs: {
+      aisleItemTripsKey: encodeItemTrips([
+        [('n:חלב', 'מוצרי חלב וביצים'), ('n:לחם', 'לחם ומאפים'), ('n:ביצים', 'מוצרי חלב וביצים')]
+      ]),
+    });
+    expect(find.byType(RouteSegment), findsNWidgets(2));
+    expect(_line(t), contains('הבא: מוצרי חלב וביצים · פריט אחד'));
   });
 
   testWidgets('something not on the shelf leaves its department open', (t) async {
