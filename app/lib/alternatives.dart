@@ -121,21 +121,28 @@ List<Alternative> cheaperAlternatives(
   return out.take(limit).toList();
 }
 
+/// Sold the same way (packed or by weight), and a pack of half to twice the size.
+bool _similarPack(Product p, Product q) {
+  double size(Product x) => x.price / x.perUnit!; // only products with a price per unit are compared
+  if (q.weighted != p.weighted) return false;
+  final r = p.weighted ? 1 : size(q) / size(p);
+  return r >= 0.5 && r <= 2;
+}
+
+/// Barcodes of the products that are the same thing as [p] in another make, up to twice its price per unit.
+Set<String> sameKind(Product p, Catalog catalog) => {
+      for (final a in cheaperAlternatives(p, catalog, const {}, limit: catalog.products.length, minPct: -100))
+        if (_similarPack(p, a.product)) a.product.code
+    };
+
 /// What to take instead of a product that isn't on the shelf: the best priced one of the same kind, also when it
 /// costs a little more per kg / litre / unit. Sold the same way (packed or by weight), and a pack of half to twice
 /// the size, since it takes the row's quantity. [skip]: barcodes that are on the list already or weren't there either.
 Product? shelfAlternative(Product p, Catalog catalog, Map<String, Deal> dealsById,
     {Set<String> skipTags = const {}, Set<String> skip = const {}}) {
-  double size(Product x) => x.price / x.perUnit!; // only products with a price per unit are compared
-  bool fits(Product q) {
-    if (q.weighted != p.weighted) return false;
-    final r = p.weighted ? 1 : size(q) / size(p);
-    return r >= 0.5 && r <= 2;
-  }
-
   return cheaperAlternatives(p, catalog, dealsById, skipTags: skipTags, limit: catalog.products.length, minPct: -30)
       .map((a) => a.product)
-      .where((q) => !skip.contains(q.code) && fits(q))
+      .where((q) => !skip.contains(q.code) && _similarPack(p, q))
       .firstOrNull;
 }
 

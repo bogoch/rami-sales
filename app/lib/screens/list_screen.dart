@@ -8,6 +8,7 @@ import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../list_match.dart';
 import '../logic.dart';
 import '../history.dart';
 import '../household_invite.dart';
@@ -15,6 +16,7 @@ import '../models.dart';
 import '../notify_permission.dart';
 import '../on_the_way.dart';
 import '../product_image.dart';
+import '../quick_add.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
@@ -376,6 +378,8 @@ class _ListScreenState extends State<ListScreen> {
         prices: _pricesNow,
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
+        productPrice: (p) => nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        meaning: (p, open) => _catalog == null ? null : rowMeaning(p, open, _catalog!),
         cost: (i) {
           // the cart total counts deal groups among what is in the cart, and the row asked about (just ticked)
           return _basket(sl.items.where((x) => x.done || x.id == i.id))[i.id]?.cost;
@@ -429,32 +433,32 @@ class _ListScreenState extends State<ListScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  bool _scanning = false; // the app icon's shortcut can ask again while the camera is open
+
+  /// The camera stays open: every product goes on the list as it is scanned.
   Future<void> _scan() async {
-    final code = await scanBarcode(context);
-    if (code == null || !mounted) return;
-    final p = _catalog?.scanned(code);
-    if (p != null) {
-      if (await _add(p.name, code: p.code) || !mounted) return;
-      final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
-        content: Text(alts.isEmpty
-            ? '${p.name} נוסף לרשימה'
-            : 'נוסף. יש דומה זול ב־${pctText(alts.first.pctCheaper)} ${perUnitLabel(p.unit)}'),
-        action: alts.isEmpty
-            ? null
-            : SnackBarAction(
-                label: 'הצג',
-                onPressed: () {
-                  final item = sl.items.where((x) => !x.done && x.code == p.code).firstOrNull;
-                  if (item != null) _openItem(item);
-                },
-              ),
-      ));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_catalog == null ? 'הקטלוג עוד נטען, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
-      ));
+    if (_scanning) return;
+    _scanning = true;
+    try {
+      await scanMany(context, countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: _onScanned);
+    } finally {
+      _scanning = false;
     }
+  }
+
+  Future<QuickResult> _onScanned(String code) async {
+    final c = _catalog, p = c?.scanned(code);
+    if (c == null || p == null) {
+      return QuickResult(
+        name: c == null ? 'הקטלוג עוד נטען' : 'המוצר לא נמצא',
+        status: c == null ? 'סרקו שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}',
+        tone: QuickTone.miss,
+      );
+    }
+    final alt = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10).firstOrNull;
+    return scanToList(p,
+        price: nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        note: alt == null ? null : 'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(p.unit)}');
   }
 
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.

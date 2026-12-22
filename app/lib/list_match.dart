@@ -1,3 +1,4 @@
+import 'alternatives.dart';
 import 'catalog.dart';
 import 'models.dart';
 import 'search_rank.dart';
@@ -114,6 +115,25 @@ class ListMatcher {
         final query = SearchQuery(q);
         return query.meaning(catalog.products.where(query.matches).toList()).kinds.isNotEmpty;
       });
+}
+
+/// The one open row that [p], which is not on the list by its barcode, plausibly is: a row in the family's own words
+/// ("חלב"), else the same kind of product in another make. Null when none fits or when it could be more than one: a
+/// wrong guess is worse than none.
+ListItem? rowMeaning(Product p, Iterable<ListItem> open, Catalog catalog) {
+  ListItem? only(Iterable<ListItem> rows) => rows.length == 1 ? rows.first : null;
+  final matcher = ListMatcher(catalog, const {});
+  final written = [
+    for (final i in open)
+      if (i.code == null &&
+          SearchQuery(searchWords(i.name)).matches(p) && // quick, before looking at the whole catalog
+          matcher.match(i.name).kinds.contains(p.code))
+        i
+  ];
+  if (written.isNotEmpty) return only(written);
+  if (!open.any((i) => i.code != null)) return null;
+  final alike = sameKind(p, catalog);
+  return only([for (final i in open) if (alike.contains(i.code)) i]);
 }
 
 final _notWords = RegExp(r"[^\wא-ת%.'״׳" '"' r"]+");
