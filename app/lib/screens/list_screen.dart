@@ -30,6 +30,8 @@ import 'store_mode_screen.dart';
 import '../voice.dart';
 import '../shared_text.dart';
 import 'paste_sheet.dart';
+import '../weekly_deck.dart';
+import 'weekly_deck_screen.dart';
 
 /// Set by the "סריקה לרשימה" app shortcut; the list screen opens the scanner and clears it.
 final listScanRequested = ValueNotifier<bool>(false);
@@ -457,6 +459,17 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
+  /// "הסל של השבוע", when there is enough to build one from.
+  WeeklyDeck? _week() => WeeklyDecks.instance
+      .offer(catalog: _catalog, deals: _dealsById, list: sl, trips: Budget.instance.trips, skipTags: _skip);
+
+  Future<void> _openWeek() async {
+    final deck = _week();
+    if (deck == null) return;
+    await openWeeklyDeck(context, deck);
+    if (mounted) setState(() {}); // the invitation says how far they got
+  }
+
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
   ({double cost, double saved})? _costOf(ListItem i) {
     final b = _basket()[i.id];
@@ -579,6 +592,7 @@ class _ListScreenState extends State<ListScreen> {
               'onTheWay' => _askMissing(open),
               'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
               'paste' => _pasteList(),
+              'week' => _openWeek(),
               'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
             },
@@ -591,6 +605,8 @@ class _ListScreenState extends State<ListScreen> {
               // the button beside "בעגלה" is below all the open rows
               if (done.isNotEmpty)
                 const PopupMenuItem(value: 'finish', child: ListTile(leading: Icon(Icons.check_rounded), title: Text('סיימתי'))),
+              if (_week() != null)
+                const PopupMenuItem(value: 'week', child: ListTile(leading: Icon(Icons.style_outlined), title: Text('הסל של השבוע'))),
               const PopupMenuItem(
                   value: 'onTheWay',
                   child: ListTile(leading: Icon(Icons.directions_walk_rounded), title: Text('אני בדרך, חסר משהו?'))),
@@ -696,8 +712,13 @@ class _ListScreenState extends State<ListScreen> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.shopping_basket_outlined, size: 52, color: cs.outline),
-            const SizedBox(height: 12),
+            if (_week() case final week?) ...[
+              WeeklyDeckOffer(deck: week, onOpen: _openWeek),
+              const SizedBox(height: 24),
+            ] else ...[
+              Icon(Icons.shopping_basket_outlined, size: 52, color: cs.outline),
+              const SizedBox(height: 12),
+            ],
             Text('הרשימה ריקה', style: tt.titleMedium),
             const SizedBox(height: 6),
             Text(

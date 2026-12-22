@@ -26,6 +26,12 @@ const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysi
 Color saveGreen(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? const Color(0xFF7BCB8A) : const Color(0xFF2E7D32);
 
+/// The two sides of a decision by swipe: put it on the list, or not now. White text reads on both, in light and dark.
+const kTakeGreen = Color(0xFF2E7D32), kPassGrey = Color(0xFF5B6270);
+
+/// A soft shadow for cards that lie on each other.
+const kCardShadow = [BoxShadow(color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 6))];
+
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
 /// Whether a row still has room for side columns beside its text. Large system text on a narrow phone leaves a
