@@ -32,3 +32,11 @@ M1 Share a WhatsApp message ("חלב, ביצים, 2 לחם") straight into the s
 
 ## Report only
 Portal TLS certificate not verified (needs a check against the portal first); workflow actions not pinned; pubspec.lock not committed; Firestore quota can be used up by strangers; a lost server answer can bring a bought item back (rare, no clean fix).
+
+## Round 2 (01:05-)
+20 [done] sync leftovers. 21 [v4 M med] Cached prices first in weak reception, and refresh on resume. (ideas 2, bugs 1)
+22 [v3 S low] Ask for notification permission also from the list and settings. (ideas 1)
+23 [v3 S low] An empty portal file never replaces good data. (security 1)
+24 [v3 S-M med] A tick made during a slow sync isn't lost. (bugs 2)
+25 [v3 S-M low] List screen: invite pasted into the paste sheet opens the join sheet; "כבר ברשימה" with undo; rename a free-text row; partner's changes marked on the list. (security 2, ideas 3,5,6)
+Report only: open the app on the list if that was last used (ideas 4, his taste call).
