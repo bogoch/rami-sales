@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
-import '../background.dart';
 import '../category_style.dart';
 import '../logic.dart';
 import '../models.dart';
+import '../notify_permission.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../ui.dart';
@@ -58,7 +58,7 @@ class _WatchScreenState extends State<WatchScreen> {
   }
 
   Future<void> _ensurePermission() async {
-    if (wl.mode != NotifyMode.off) await requestNotificationPermission();
+    if (wl.mode != NotifyMode.off) await NotifyPermission.instance.ask();
   }
 
   void _pickCategory() {
@@ -229,6 +229,8 @@ class _WatchScreenState extends State<WatchScreen> {
                     await _ensurePermission();
                   },
                 ),
+              if (wl.mode != NotifyMode.off)
+                const NotifyBlockedLine('אין אישור להתראות בטלפון, אז הן לא יגיעו.'),
             ]),
           ),
           if (wl.items.isNotEmpty) ...[

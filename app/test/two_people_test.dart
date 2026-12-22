@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:rami_sales/aisle_order.dart';
 import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/data.dart';
+import 'package:rami_sales/not_on_shelf.dart';
 import 'package:rami_sales/screens/list_screen.dart';
 import 'package:rami_sales/screens/store_mode_screen.dart';
 import 'package:rami_sales/settings.dart';
@@ -39,6 +43,10 @@ void main() {
     version = 1;
     offline = false;
     broken = null;
+    AisleOrder.instance // no walk learned from the test before
+      ..trips = []
+      ..itemTrips = []
+      ..lastAt = null;
     SharedPreferences.setMockInitialValues({'household': 'abcdefgh2345'});
   });
 
@@ -105,6 +113,14 @@ void main() {
       await t.pumpAndSettle(const Duration(seconds: 4));
     });
 
+    onServer('the partner found a shelf empty: the message says so', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      await partner(() => remote('1')['note'] = markNotOnShelf('', DateTime.now()));
+      await t.pump();
+      expect(find.text('לא היה על המדף: מוצר 1'), findsOneWidget);
+      await t.pumpAndSettle(const Duration(seconds: 5));
+    });
+
     onServer('leaving the screen within the delay keeps the row the partner ticked', (t) async {
       await start(t, [_row('1'), _row('2')], store());
       await t.tap(find.text('מוצר 1'));
@@ -115,6 +131,31 @@ void main() {
       expect(done('1'), isTrue);
       expect(remote('1')['done'], isTrue);
     });
+
+    for (final leave in [false, true]) {
+      onServer('a row added here becomes the partner\'s row within the delay: it is ticked${leave ? ', also when leaving' : ''}',
+          (t) async {
+        await start(t, [_row('1')], store());
+        offline = true;
+        await sl().addItem('מוצר 9', code: '9');
+        await t.pump();
+        await t.tap(find.text('מוצר 9'));
+        await t.pump(const Duration(milliseconds: 200));
+        offline = false;
+        await partner(() => rows.add(_row('p')..addAll({'name': 'מוצר 9', 'code': '9'})));
+        expect(ids(), unorderedEquals(['1', 'p']));
+        if (leave) await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(milliseconds: 600));
+        expect(done('p'), isTrue);
+        expect(done('1'), isFalse);
+        expect(remote('p')['done'], isTrue);
+        if (leave) return;
+        undo(t);
+        await t.pump();
+        expect(done('p'), isFalse);
+        await t.pumpAndSettle(const Duration(seconds: 4));
+      });
+    }
 
     onServer('undo of a tick the partner already undid leaves the row open', (t) async {
       await start(t, [_row('1'), _row('2')], store());
@@ -377,7 +418,7 @@ void main() {
     }
 
     Future<void> finish(WidgetTester t) async {
-      await t.tap(find.byIcon(Icons.remove_done_rounded));
+      await t.tap(find.text('סיימתי'));
       await settle(t);
       expect(find.text('סיימתם קנייה'), findsOneWidget);
     }
@@ -387,6 +428,51 @@ void main() {
       await t.tap(find.text('שמור'));
       await settle(t);
     }
+
+    onServer('the list has one button for it, beside "בעגלה", only when something is in the cart', (t) async {
+      await start(t, [_row('1'), _row('2')], list());
+      expect(find.text('סיימתי'), findsNothing);
+      await t.tap(find.text('מוצר 1'));
+      await t.tap(find.text('מוצר 2')); // nothing left to pick: no store-mode button either
+      await settle(t);
+      final b = find.ancestor(of: find.text('סיימתי'), matching: find.bySubtype<FilledButton>());
+      expect(b, findsOneWidget);
+      expect(t.getSize(b).height, greaterThanOrEqualTo(48));
+      expect((t.getCenter(b).dy - t.getCenter(find.textContaining('בעגלה · 2')).dy).abs(), lessThan(2));
+      expect(find.byIcon(Icons.remove_done_rounded), findsNothing);
+    });
+
+    onServer('also from the menu, when the button is far down the list', (t) async {
+      await start(t, [_row('1')], list());
+      await t.tap(find.byTooltip('עוד'));
+      await settle(t);
+      expect(find.text('סיימתי'), findsNothing);
+      await t.tapAt(const Offset(5, 500));
+      await settle(t);
+      await start(t, [_row('0', done: true), for (var k = 1; k < 30; k++) _row('$k')], list());
+      expect(find.text('סיימתי'), findsNothing); // not built yet: below the open rows
+      await t.tap(find.byTooltip('עוד'));
+      await settle(t);
+      await t.tap(find.text('סיימתי'));
+      await settle(t);
+      expect(find.text('סיימתם קנייה'), findsOneWidget);
+    });
+
+    onServer('its heading fits a narrow phone with large text', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 640);
+      const paths = MethodChannel('plugins.flutter.io/path_provider'); // the product's picture is kept in a file
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) => Completer<Object?>().future);
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearAllTestValues);
+      await start(t, [_row('1', done: true)..addAll({'name': 'מוצר 1', 'code': '1', 'qty': 99})], list());
+      final head = t.getRect(find.textContaining('בעגלה · 1')), b = t.getRect(find.text('סיימתי'));
+      expect(b.top, greaterThanOrEqualTo(head.bottom)); // on a line of its own, the sum keeps the width
+      expect(b.left, greaterThanOrEqualTo(0));
+      expect(t.takeException(), isNull);
+    });
 
     onServer('what the partner ticks while the dialog is open stays on the list', (t) async {
       await start(t, [_row('1', done: true), _row('2'), _row('3')], list());
@@ -401,6 +487,64 @@ void main() {
       await settle(t);
       expect(ids(), unorderedEquals(['1', '2', '3']));
       expect(Budget.instance.trips, isEmpty);
+    });
+
+    group('from store mode', () {
+      Future<void> finishInStore(WidgetTester t) async {
+        await start(t, [_row('1', done: true), _row('2')], list());
+        await t.tap(find.byTooltip('עוד'));
+        await settle(t);
+        await t.tap(find.text('אני בסופר'));
+        await settle(t);
+        expect(find.byType(StoreModeScreen), findsOneWidget);
+        await t.tap(find.text('סיימתי'));
+        await settle(t);
+        expect(find.text('סיימתם קנייה'), findsOneWidget);
+      }
+
+      onServer('"not finished yet" goes back to store mode, and finishing still works from there', (t) async {
+        await finishInStore(t);
+        await t.tap(find.text('עוד לא סיימנו'));
+        await settle(t);
+        expect(find.byType(StoreModeScreen), findsOneWidget);
+        expect(done('1'), isTrue);
+        expect(Budget.instance.trips, isEmpty);
+        await t.tap(find.text('מוצר 2'));
+        await settle(t);
+        await t.tap(find.text('סיימתי'));
+        await settle(t);
+        await pay(t);
+        expect(find.byType(StoreModeScreen), findsNothing);
+        expect(find.byType(ListScreen), findsOneWidget);
+        expect(Budget.instance.trips.single.lines.map((l) => l.name), ['מוצר 1', 'מוצר 2']);
+        expect(ids(), isEmpty);
+        undo(t);
+        await settle(t);
+        expect(ids(), unorderedEquals(['1', '2']));
+      });
+
+      onServer('a notification tap leaves both the question and store mode, and saves nothing', (t) async {
+        await finishInStore(t);
+        Navigator.of(t.element(find.text('סיימתם קנייה'))).popUntil((r) => r.isFirst);
+        await settle(t);
+        expect(find.byType(StoreModeScreen), findsNothing);
+        expect(find.byType(ListScreen), findsOneWidget);
+        expect(Budget.instance.trips, isEmpty);
+        expect(done('1'), isTrue);
+      });
+
+      onServer('the undo is on screen at once, also when the partner changed things meanwhile', (t) async {
+        await finishInStore(t);
+        await partner(() => rows.add(_row('8')));
+        await t.pump(const Duration(milliseconds: 100));
+        await partner(() => rows.add(_row('9')));
+        await pay(t);
+        expect(find.textContaining('נשמרה קנייה'), findsOneWidget);
+        undo(t);
+        await settle(t);
+        expect(ids(), unorderedEquals(['1', '2', '8', '9']));
+        await t.pump(const Duration(seconds: 3)); // the outline of the new rows
+      });
     });
 
     onServer('what the partner took back out of the cart stays on the list', (t) async {

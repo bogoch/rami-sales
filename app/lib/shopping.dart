@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'budget.dart';
 import 'list_changes.dart';
+import 'not_on_shelf.dart';
 import 'safe_load.dart';
 
 /// Firebase project used for the shared household list. Empty = local-only list.
@@ -122,6 +123,9 @@ typedef NewLine = ({String name, String? code, int qty, double? kg, String note}
 /// What [ShoppingList.addLines] did for one line: a new row, or an open one that grew by [amount].
 typedef LineAdded = ({String id, bool fresh, double amount, String noteWas, String note});
 
+/// An open row that [ShoppingList.addItem] found already on the list: its amount before, and now.
+typedef Grown = ({String id, String name, String? code, int qtyWas, double? kgWas, int qty, double? kg});
+
 typedef ListOp = void Function(List<ListItem> items);
 
 const _ridAlphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -156,13 +160,18 @@ String? normalizeHouseholdCode(String input) {
 ///
 /// [onTop]: [remote] is known to be what became of [base], with nothing of [local]'s changes in it yet, so more
 /// of a product that already has an open row there is added to it (otherwise it may be this very change).
-List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListItem> remote, {bool onTop = false}) {
+///
+/// [moved], when given, is filled with the rows of [local] whose request went to a row with another id.
+List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListItem> remote,
+    {bool onTop = false, List<_Moved>? moved}) {
   final was = {for (final i in base) i.id: i};
   final mine = {for (final i in local) i.id: i};
   final there = {for (final i in remote) i.id};
   final out = <ListItem>[];
   final theirs = <ListItem>[]; // rows someone else added since [base]
   final needed = <ListItem>[]; // asked for here, on rows bought or removed there
+  final boughtThere = <ListItem, (ListItem asked, ListItem got)>{}; // of [needed]: what each one came from
+  final askedIn = <ListItem, String>{}; // of [needed]: the id of the row here that asked for it
   void addTheirs(ListItem more) {
     if (there.contains(more.id)) return;
     out.add(more);
@@ -190,6 +199,7 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
       } else if (last.done) {
         final more = _stillNeeded(other, last, last);
         if (more != null) other == l ? needed.add(more) : addTheirs(more);
+        if (more != null) askedIn[more] = l.id;
       }
     } else if (l == null) {
       // removed here
@@ -199,7 +209,11 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
       final had = b.toJson(), now = l.toJson(), row = r.toJson();
       final mineMore = r.done && !b.done ? _stillNeeded(l, b, r) : null;
       final theirMore = l.done && !b.done ? _stillNeeded(r, b, l) : null;
-      if (mineMore != null) needed.add(mineMore);
+      if (mineMore != null) {
+        needed.add(mineMore);
+        askedIn[mineMore] = l.id;
+        boughtThere[mineMore] = (l, r);
+      }
       for (final k in {...had.keys, ...now.keys}) {
         if (k == 'qty' || k == 'kg') {
           // the row in the cart says what was bought
@@ -209,6 +223,12 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
             continue;
           }
         }
+        if (k == 'note') {
+          row[k] = mergeNotes(b.note, l.note, r.note);
+          continue;
+        }
+        // the partner chose a product: its name goes with its code
+        if (k == 'name' && l.code == b.code && r.code != b.code) continue;
         if (_json(now[k]) == _json(had[k])) continue; // as text: an unknown field may hold a list or a map
         if (now.containsKey(k)) {
           final (a, m, t) = (had[k], now[k], row[k]);
@@ -219,7 +239,9 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
           row.remove(k);
         }
       }
-      out.add(ListItem.fromJson(row));
+      final merged = ListItem.fromJson(row);
+      if (merged.done) merged.note = clearNotOnShelf(merged.note); // bought on one phone: it was there after all
+      out.add(merged);
       if (theirMore != null) addTheirs(theirMore);
     }
   }
@@ -230,12 +252,21 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
     if (b == null) {
       added.add(l);
     } else if (!b.done) {
-      if (_stillNeeded(l, b, null) case final more?) needed.add(more); // removed there
+      if (_stillNeeded(l, b, null) case final more?) {
+        needed.add(more); // removed there
+        askedIn[more] = l.id;
+      }
     }
   }
+  final before = <String, ListItem>{}; // their rows that something of ours joined, as they were
   for (final l in [...needed, ...added]) {
     final raised = needed.contains(l);
-    if (raised && there.contains(l.id)) continue; // already sent, and theirs to change since
+    void movedTo(String id) => moved?.add(
+        (from: askedIn[l] ?? l.id, to: id, asked: ListItem.fromJson(l.toJson()), theirs: before[id])); // [l] may change
+    if (raised && there.contains(l.id)) {
+      movedTo(l.id);
+      continue; // already sent, and theirs to change since
+    }
     final same = l.done || l.kg != null
         ? null
         : theirs
@@ -243,13 +274,83 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
             .firstOrNull;
     if (same == null) {
       out.add(ListItem.fromJson(l.toJson()));
+      if (raised) movedTo(l.id);
     } else {
+      before.putIfAbsent(same.id, () => ListItem.fromJson(same.toJson()));
+      movedTo(same.id);
       same.qty = raised && onTop ? same.qty + l.qty : max(same.qty, l.qty);
-      if (same.note.isEmpty) same.note = l.note;
+      if (!onTop) {
+        if (boughtThere[l] case (final asked, final got)
+            when asked.kg == null && got.kg == null && same.id.startsWith('${got.id}-')) {
+          // both are what was missing of one row, and [same] may be the part this phone already knew about:
+          // what is open is all that was asked for, less all that was bought of it
+          final bought = out.where((o) => o.done && o.id.startsWith('${got.id}-')).fold(got.qty, (n, o) => n + o.qty);
+          same.qty = max(same.qty, _cleanQty(asked.qty) - bought);
+        }
+      }
+      same.note = joinNotes(same.note, l.note);
       _fillExtra(same, l);
     }
   }
   return out;
+}
+
+/// The request of the row [from] here went to the row [to]: [asked] is what it added there, [theirs] the partner's
+/// row as it was before that (null when there was none).
+typedef _Moved = ({String from, String to, ListItem asked, ListItem? theirs});
+
+/// [sent] was written as [merged], and [now] is the list after what was changed here meanwhile. A row that [moved]
+/// has another id there, so its change would look like one to a row that is gone. Returns [sent] and [now] with such
+/// a row under its new id, for [mergeLists] to put on top of [merged]:
+/// - Ticked: what the partner asked for beyond it stays open.
+/// - A quantity: the larger of the two still counts. Removed: what the partner asked for stays.
+/// - A note: the partner's own text stays, as whenever two rows join.
+({List<ListItem> sent, List<ListItem> now}) _followMoved(
+    List<ListItem> sent, List<ListItem> now, List<ListItem> merged, List<_Moved> moved) {
+  final was = {for (final i in sent) i.id: i}, mine = {for (final i in now) i.id: i};
+  final there = {for (final i in merged) i.id: i};
+  for (final m in moved) {
+    final s = was[m.from], l = mine[m.from], row = there[m.to];
+    if (s == null || row == null || (l != null && _json(l) == _json(s))) continue;
+    if (moved.where((o) => o.to == m.to).length > 1) continue; // two rows here became one: not clear whose it is
+    // what was left open of this same request: all of it is ours, and the row says how much
+    final part = m.to.startsWith('${m.from}-');
+    final theirs = part ? null : m.theirs, asked = part ? row.qty : m.asked.qty;
+    // the row that was bought there keeps its id; only the missing part moved
+    if (l != null) there.containsKey(m.from) ? mine[m.from] = s : mine.remove(m.from);
+    if (l == null) {
+      was[m.to] = row;
+      if (theirs != null) {
+        mine[m.to] = ListItem.fromJson(row.toJson())
+          ..qty = theirs.qty
+          ..note = theirs.note;
+      }
+      continue;
+    }
+    final had = ListItem.fromJson({...s.toJson(), 'id': m.to}), next = ListItem.fromJson({...l.toJson(), 'id': m.to});
+    final qty = asked + l.qty - s.qty;
+    var left = max(theirs?.qty ?? 0, qty);
+    final (askedKg, sKg, lKg) = (part ? row.kg : m.asked.kg, s.kg, l.kg);
+    if (askedKg != null && sKg != null && lKg != null) {
+      final kg = ((askedKg + lKg - sKg) * 1000).round() / 1000;
+      had.kg = row.kg;
+      next.kg = kg;
+      if (kg <= 0) left = 0;
+    }
+    if (left <= 0) {
+      was[m.to] = row; // less than what was bought or removed there: nothing is missing any more
+      continue;
+    }
+    // in the cart the row says what was bought, and what they asked for is compared with it
+    had.qty = l.done ? asked : row.qty;
+    next.qty = l.done ? max(1, qty) : left;
+    had.note = row.note;
+    final note = mergeNotes(s.note, l.note, row.note), own = clearNotOnShelf(row.note);
+    next.note = own == clearNotOnShelf(s.note) ? note : joinNotes(own, note);
+    was[m.to] = had;
+    mine[m.to] = next;
+  }
+  return (sent: [...was.values], now: [...mine.values]);
 }
 
 /// What is still missing of [up], a row that was [had] when both sides last agreed and has more on it since,
@@ -319,7 +420,7 @@ class ShoppingList extends ChangeNotifier {
   int _epoch = 0; // moves when the list is loaded or changes household: a sync from before must not touch it
 
   /// A write that got no answer: what this phone had ([sent]) and what was written ([merged]). It may have landed.
-  ({List<ListItem> sent, List<ListItem> merged})? _unanswered;
+  ({List<ListItem> sent, List<ListItem> merged, List<_Moved> moved})? _unanswered;
 
   /// What each sync brought from the other phones, one event per sync. Never this phone's own changes, and not
   /// the first one that succeeds after the app opens (that is just the list loading, even if reception came late).
@@ -453,8 +554,48 @@ class ShoppingList extends ChangeNotifier {
     if (household != null) unawaited(_sync());
   }
 
-  Future<void> addItem(String name, {String? code, int qty = 1}) =>
-      _apply((list) => _addTo(list, name, code: code, qty: qty));
+  /// Returns the row that was already open and grew instead (for [undoAdd]), null when it is a new one.
+  Future<Grown?> addItem(String name, {String? code, int qty = 1}) async {
+    Grown? grown;
+    await _apply((list) => grown = _addTo(list, name, code: code, qty: qty));
+    return grown;
+  }
+
+  /// Takes back an [addItem] that made an open row grow: only what it added goes, so a change the partner made
+  /// meanwhile stays. Never below what was there before, and what was bought stays as it is.
+  Future<void> undoAdd(Grown g) => _apply((list) {
+        final was = g.kgWas ?? g.qtyWas, added = (g.kg ?? g.qty) - was;
+        void takeBack(ListItem x) {
+          final now = x.kg ?? x.qty;
+          if (now <= was) return; // lowered since: nothing of this is left in it
+          final left = max(was, now - added);
+          x.kg != null ? x.kg = left.toDouble() : x.qty = left.round();
+        }
+
+        final row = list.where((x) => x.id == g.id).firstOrNull;
+        if (row != null && !row.done) {
+          if (row.code != g.code) return; // swapped for another product since: this amount isn't about it
+          return takeBack(row);
+        }
+        // The partner bought or removed the row: the sync kept what is still missing as an open row of its own, and
+        // what was added here is a part of it.
+        final rest = list.where((x) => !x.done && x.id.startsWith('${g.id}-')).firstOrNull;
+        if (rest != null) {
+          final kg = rest.kg == null ? null : rest.kg! - ((g.kg ?? 0) - (g.kgWas ?? 0));
+          final qty = rest.qty - (g.qty - g.qtyWas);
+          if (kg != null ? kg < 0.001 : qty <= 0) {
+            list.remove(rest);
+          } else if (kg != null) {
+            rest.kg = kg;
+          } else {
+            rest.qty = qty;
+          }
+          return;
+        }
+        if (row != null) return;
+        // both had added the same product: one row now, with the partner's id
+        list.where((x) => !x.done && Staple.keyOf(x.name, x.code) == Staple.keyOf(g.name, g.code)).take(1).forEach(takeBack);
+      });
 
   /// Adds several products in one change (one sync write, so a shared list never drops any of them).
   Future<void> addItems(List<({String name, String? code, int qty})> all) => _apply((list) {
@@ -502,7 +643,10 @@ class ShoppingList extends ChangeNotifier {
         } else {
           x.qty = min(x.qty + l.qty, _maxQty);
         }
-        if (l.note.isNotEmpty && !x.note.contains(l.note)) x.note = x.note.isEmpty ? l.note : '${x.note}, ${l.note}';
+        if (l.note.isNotEmpty && !x.note.contains(l.note)) {
+          final own = clearNotOnShelf(x.note); // the "not on the shelf" mark stays last
+          x.note = joinNotes(own.isEmpty ? l.note : '$own, ${l.note}', x.note);
+        }
         x.ts = DateTime.now().millisecondsSinceEpoch;
         out.add((id: x.id, fresh: false, amount: l.kg ?? l.qty.toDouble(), noteWas: noteWas, note: x.note));
       }
@@ -510,14 +654,15 @@ class ShoppingList extends ChangeNotifier {
     return out;
   }
 
-  /// Takes back [addLines]: new rows go, rows that grew get their amount back. Changes made since are kept.
+  /// Takes back [addLines]: new rows go, rows that grew get their amount back. Changes made since are kept, and so
+  /// is a row ticked since: it says what was bought.
   Future<void> undoLines(List<LineAdded> added) => _apply((list) {
         for (final a in added) {
           if (a.fresh) {
-            list.removeWhere((x) => x.id == a.id);
+            list.removeWhere((x) => x.id == a.id && !x.done);
             continue;
           }
-          for (final x in list.where((x) => x.id == a.id)) {
+          for (final x in list.where((x) => x.id == a.id && !x.done)) {
             if (x.kg case final kg?) {
               if (kg > a.amount) x.kg = kg - a.amount;
             } else {
@@ -534,15 +679,22 @@ class ShoppingList extends ChangeNotifier {
     return _apply((list) => list.removeWhere((x) => set.contains(x.id)));
   }
 
-  void _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
+  Grown? _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
     name = _cleanName(name); // as it will be saved, so adding it again finds the row
     final existing = list.where((i) => !i.done && ((code != null && i.code == code) || (code == null && i.name == name)));
     if (existing.isNotEmpty) {
-      existing.first.qty += qty;
-      existing.first.ts = DateTime.now().millisecondsSinceEpoch;
-    } else {
-      list.add(ListItem(id: _rid(10), name: name, code: code, qty: qty, by: me));
+      final x = existing.first;
+      final (qtyWas, kgWas) = (x.qty, x.kg);
+      if (kgWas != null) {
+        x.kg = min(kgWas + qty, _maxKg); // the weight is what counts: one more is one more kilo
+      } else {
+        x.qty = min(x.qty + qty, _maxQty);
+      }
+      x.ts = DateTime.now().millisecondsSinceEpoch;
+      return (id: x.id, name: x.name, code: x.code, qtyWas: qtyWas, kgWas: kgWas, qty: x.qty, kg: x.kg);
     }
+    list.add(ListItem(id: _rid(10), name: name, code: code, qty: qty, by: me));
+    return null;
   }
 
   Future<void> setQty(String id, int qty) => _apply((list) {
@@ -581,6 +733,7 @@ class ShoppingList extends ChangeNotifier {
     await _apply((list) {
       for (final x in list.where((x) => x.id == id)) {
         x.done = done;
+        if (done) x.note = clearNotOnShelf(x.note); // found after all
         x.ts = DateTime.now().millisecondsSinceEpoch;
       }
     });
@@ -597,11 +750,42 @@ class ShoppingList extends ChangeNotifier {
         }
       });
 
+  /// Fixes the text of a free-text row, and of its pin; everything else about the row stays. A product keeps its
+  /// own name.
+  Future<void> rename(String id, String name) async {
+    final text = _cleanName(name.trim());
+    bool changes(ListItem x) => x.id == id && x.code == null && x.name != text;
+    if (text.isEmpty || !items.any(changes)) return;
+    final pin = staples.indexWhere((s) => s.key == Staple.keyOf(items.firstWhere(changes).name, null));
+    if (pin >= 0) {
+      isStaple(text, null) ? staples.removeAt(pin) : staples[pin] = Staple(text, null);
+      await _saveStaples();
+    }
+    await _apply((list) {
+      for (final x in list.where(changes)) {
+        x.name = text;
+      }
+    });
+  }
+
   Future<void> setNote(String id, String note) => _apply((list) {
         for (final x in list.where((x) => x.id == id)) {
           x.note = note.trim();
         }
       });
+
+  /// "לא היה על המדף": marks an open row as missing from the shop today, or takes the mark back ([missing] false).
+  Future<void> setNotOnShelf(String id, bool missing) async {
+    final now = DateTime.now();
+    String note(ListItem x) => missing ? markNotOnShelf(x.note, now) : clearNotOnShelf(x.note);
+    bool changes(ListItem x) => x.id == id && !x.done && note(x) != x.note;
+    if (!items.any(changes)) return; // marked already, here or by the partner
+    await _apply((list) {
+      for (final x in list.where(changes)) {
+        x.note = note(x);
+      }
+    });
+  }
 
   Future<void> remove(String id) => _apply((list) => list.removeWhere((x) => x.id == id));
 
@@ -636,9 +820,12 @@ class ShoppingList extends ChangeNotifier {
     } else {
       staples.add(Staple(name, code));
     }
-    await _p?.setString('staples', jsonEncode(staples.map((e) => e.toJson()).toList()));
+    await _saveStaples();
     notifyListeners();
   }
+
+  Future<void> _saveStaples() async =>
+      _p?.setString('staples', jsonEncode(staples.map((e) => e.toJson()).toList()));
 
   /// True when the product is already on the list and not yet in the cart.
   bool isOpen(String name, String? code) {
@@ -745,14 +932,33 @@ class ShoppingList extends ChangeNotifier {
           if (weighted && (x.kg != null || same.kg != null)) same.kg = same.amount + x.amount;
           if (!weighted) same.kg = null; // left there by an older version: the row counts packs
           same.qty += x.qty;
+          same.note = joinNotes(same.note, clearNotOnShelf(x.note));
           same.ts = DateTime.now().millisecondsSinceEpoch;
           list.removeWhere((o) => o.id == id);
           return;
         }
         x.name = name;
         x.code = code;
+        x.note = clearNotOnShelf(x.note); // that was the other product
         x.ts = DateTime.now().millisecondsSinceEpoch;
         x.added = x.ts; // another product: its own "since added" starts now
+      });
+
+  /// Undo of [replaceItem]: the product [before] it is back, unless the row was bought, removed or replaced again
+  /// since. [after] is the row as it was right after the swap: an amount or a note changed since then (the partner
+  /// may have) stays.
+  Future<void> undoReplace(ListItem before, ListItem after) => _apply((list) {
+        final x = list.where((x) => x.id == before.id && !x.done && x.code == after.code).firstOrNull;
+        if (x == null) return;
+        x.name = before.name;
+        x.code = before.code;
+        x.added = before.added;
+        if (x.qty == after.qty && x.kg == after.kg) {
+          x.qty = before.qty; // together: a weight put back would hide a new count
+          x.kg = before.kg;
+        }
+        if (x.note == after.note) x.note = before.note;
+        x.ts = DateTime.now().millisecondsSinceEpoch;
       });
 
   // ------------------------------------------------------------------ household
@@ -816,10 +1022,17 @@ class ShoppingList extends ChangeNotifier {
     // most polls bring nothing: the screens are told only when something they show is different
     final shown = (syncError, outOfReach);
     var changed = false;
-    void take(List<ListItem> next) {
+    void take(List<ListItem> next, {List<ListItem>? was}) {
       changed = changed || _encode(next) != _encode(items);
-      news = joinChanges(news, listChanges(items, next));
+      news = joinChanges(news, listChanges(was ?? items, next));
       items = next;
+    }
+
+    // [sent] is in the household as [merged]: what changed here since stays on top of it
+    void landed(List<ListItem> sent, List<ListItem> merged, List<_Moved> moved) {
+      final f = _followMoved(sent, items, merged, moved);
+      take(mergeLists(f.sent, f.now, merged, onTop: true), was: f.now);
+      _base = merged;
     }
 
     try {
@@ -837,8 +1050,7 @@ class ShoppingList extends ChangeNotifier {
         _unanswered = null;
         if (lost != null && remote != null && _encode(remote.items) == _encode(lost.merged)) {
           // it did land. Without this, an undo made since then would look like "nothing changed here".
-          take(mergeLists(lost.sent, items, lost.merged, onTop: true));
-          _base = lost.merged;
+          landed(lost.sent, lost.merged, lost.moved);
         }
         if (_unsent) {
           if (!syncing) {
@@ -846,11 +1058,12 @@ class ShoppingList extends ChangeNotifier {
             notifyListeners();
           }
           // no document: nothing to merge with, send the list as it is
-          final merged = remote == null ? _copy(items) : mergeLists(_base, items, remote.items);
+          final moved = <_Moved>[];
+          final merged = remote == null ? _copy(items) : mergeLists(_base, items, remote.items, moved: moved);
           final hidden = _unreadableIds(remote);
           merged.removeWhere((i) => hidden.contains(i.id));
           final sent = _copy(items);
-          _unanswered = (sent: sent, merged: merged);
+          _unanswered = (sent: sent, merged: merged, moved: moved);
           final updateTime = await _write(code, merged, remote);
           if (epoch != _epoch) continue;
           _unanswered = null;
@@ -860,9 +1073,7 @@ class ShoppingList extends ChangeNotifier {
             _failed(_unavailable, poll);
             return;
           }
-          // items may have changed while the write was on its way: keep that on top of what was sent
-          take(mergeLists(sent, items, merged, onTop: true));
-          _base = merged;
+          landed(sent, merged, moved);
           _remoteUpdateTime = updateTime;
           await _saveSynced();
         } else if (remote != null && remote.updateTime != _remoteUpdateTime) {

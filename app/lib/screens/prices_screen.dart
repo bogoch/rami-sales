@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../already_on_list.dart';
 import '../alternatives.dart';
 import '../best_seen.dart';
 import '../catalog.dart';
@@ -24,7 +25,8 @@ class PricesScreen extends StatefulWidget {
   final Settings settings;
   final Api api;
   final DealsFile? file;
-  const PricesScreen({super.key, required this.settings, required this.api, required this.file});
+  final int loads; // goes up each time the deals came from the network
+  const PricesScreen({super.key, required this.settings, required this.api, required this.file, this.loads = 0});
 
   @override
   State<PricesScreen> createState() => _PricesScreenState();
@@ -54,7 +56,9 @@ class _PricesScreenState extends State<PricesScreen> {
       _dealsById = liveDealsById(widget.file?.deals ?? const []);
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
-    if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
+    // new data, or the network is back and these prices are an older saved copy (or none)
+    final check = widget.loads != old.loads || (g0 != null && g1 != null && g0 != g1);
+    if (_store != widget.settings.storeId || (check && (_catalog == null || _catalog!.generated != g1))) {
       if (_store != widget.settings.storeId) _catalog = null; // don't show the old store's prices meanwhile
       _store = widget.settings.storeId;
       _load();
@@ -123,10 +127,13 @@ class _PricesScreenState extends State<PricesScreen> {
     setState(() => _error = null);
     final store = widget.settings.storeId;
     try {
-      final c = await widget.api.catalog(store);
-      if (mounted && store == widget.settings.storeId) setState(() => _catalog = c);
+      await for (final c in widget.api.catalogs(store, have: _catalog)) {
+        if (_catalog != null) await Fingers.up();
+        if (!mounted || store != widget.settings.storeId) return;
+        if (!identical(_catalog, c)) setState(() => _catalog = c);
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'לא הצלחתי לטעון את המחירים. בדוק את החיבור ונסה שוב.');
+      if (mounted && store == widget.settings.storeId && _catalog == null) setState(() => _error = 'לא הצלחתי לטעון את המחירים. בדוק את החיבור ונסה שוב.');
     }
   }
 
@@ -182,7 +189,13 @@ class _PricesScreenState extends State<PricesScreen> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: newList.isEmpty ? WrapAlignment.spaceBetween : WrapAlignment.start,
+              children: [
             FilterChip(
               label: const Text('רק במבצע'),
               selected: _promoOnly,
@@ -192,7 +205,6 @@ class _PricesScreenState extends State<PricesScreen> {
               },
             ),
             if (newList.isNotEmpty) ...[
-              const SizedBox(width: 8),
               FilterChip(
                 label: Text('חדש על המדף · ${newList.length}'),
                 selected: _newOnly,
@@ -202,10 +214,10 @@ class _PricesScreenState extends State<PricesScreen> {
                 },
               ),
             ],
-            const Spacer(),
             if (cat != null && newList.isEmpty)
               Text('${grouped(cat.products.length)} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ]),
+          ),
         ),
         Expanded(
           child: cat == null
@@ -253,12 +265,14 @@ class _PricesScreenState extends State<PricesScreen> {
                                 FilledButton.tonalIcon(
                                   icon: const Icon(Icons.playlist_add_rounded, size: 20),
                                   label: Text('הוסף "$_q" לרשימה', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  onPressed: () {
+                                  onPressed: () async {
                                     Haptics.commit();
-                                    ShoppingList.instance.addItem(_q);
-                                    ScaffoldMessenger.of(context)
+                                    final q = _q, messenger = ScaffoldMessenger.of(context);
+                                    final grown = await ShoppingList.instance.addItem(q);
+                                    if (!messenger.mounted || sayAlreadyOnList(messenger, grown)) return;
+                                    messenger
                                       ..hideCurrentSnackBar()
-                                      ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $_q')));
+                                      ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $q')));
                                   },
                                 ),
                               ],
@@ -326,8 +340,11 @@ class _PricesScreenState extends State<PricesScreen> {
         if (p.newSince != null)
           'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
       ].join(' · ')),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      // the row's height comes from the name, so two large prices shrink a little rather than spill out of it
+      trailing: FittedBox(
+       fit: BoxFit.scaleDown,
+       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(nis(ep.price),
@@ -344,6 +361,7 @@ class _PricesScreenState extends State<PricesScreen> {
                   color: cs.onSurfaceVariant,
                 )),
         ],
+       ),
       ),
       onTap: () => _sheet(p),
     );
@@ -646,15 +664,14 @@ class _ProductSheetState extends State<ProductSheet> {
                 return FilledButton.icon(
                   icon: Icon(onList == null ? Icons.add_shopping_cart : Icons.add_rounded),
                   label: Text(onList == null ? 'לרשימת הקניות' : 'ברשימה ×${onList.qty} · עוד אחד'),
-                  onPressed: () {
+                  onPressed: () async {
                     Haptics.commit();
                     final messenger = ScaffoldMessenger.of(context);
-                    ShoppingList.instance.addItem(p.name, code: p.code);
+                    final added = ShoppingList.instance.addItem(p.name, code: p.code);
                     Navigator.of(context).pop();
-                    messenger.showSnackBar(SnackBar(
-                        content: Text(onList == null
-                            ? '${p.name} נוסף לרשימה'
-                            : '${p.name}: עכשיו ×${onList.qty + 1} ברשימה')));
+                    final grown = await added;
+                    if (!messenger.mounted || sayAlreadyOnList(messenger, grown, weighted: p.weighted)) return;
+                    messenger.showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
                   },
                 );
               }),
@@ -700,9 +717,12 @@ class _ProductSheetState extends State<ProductSheet> {
 
   Widget _line(String label, String value, {Color? color}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(children: [
-          Expanded(child: Text(label)),
-          Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
-        ]),
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, children: [
+            Text(label),
+            Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          ]),
+        ),
       );
 }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
@@ -60,6 +61,26 @@ Future<void> initNotifications({bool foreground = false}) async {
 Future<bool> requestNotificationPermission() async {
   final android = _notifs.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
   return await android?.requestNotificationsPermission() ?? false;
+}
+
+/// Whether our notifications can show: allowed for the app, and the channel wasn't turned off by itself (a long
+/// press on a notification offers that). Null when it can't be known (not Android).
+Future<bool?> notificationsAllowed() async {
+  final android = _notifs.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  final on = await android?.areNotificationsEnabled();
+  if (on != true) return on;
+  try {
+    final channels = await android!.getNotificationChannels() ?? const [];
+    return !channels.any((c) => c.id == _channel.channelId && c.importance == Importance.none);
+  } catch (_) {
+    return true;
+  }
+}
+
+/// The phone's notification settings for this app, or its general app page where those can't be opened.
+Future<void> openNotificationSettings() async {
+  final android = _notifs.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+  if (await android?.openAppNotificationSettings() != true) await Geolocator.openAppSettings();
 }
 
 /// Registers the periodic background check (Android keeps it across restarts).

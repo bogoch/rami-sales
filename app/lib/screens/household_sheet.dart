@@ -6,20 +6,22 @@ import '../household_invite.dart';
 import '../shopping.dart';
 import '../ui.dart';
 
-void showHouseholdSheet(BuildContext context) => showModalBottomSheet<void>(
+/// [invite]: a message or a code that was pasted elsewhere, to join with.
+void showHouseholdSheet(BuildContext context, {String? invite}) => showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: const HouseholdSheet(),
+        child: HouseholdSheet(invite: invite),
       ),
     );
 
 /// Sharing the list with the family: join with a code, create a shared list, invite others, stop sharing.
 class HouseholdSheet extends StatefulWidget {
-  const HouseholdSheet({super.key});
+  final String? invite;
+  const HouseholdSheet({super.key, this.invite});
 
   @override
   State<HouseholdSheet> createState() => _HouseholdSheetState();
@@ -27,10 +29,13 @@ class HouseholdSheet extends StatefulWidget {
 
 class _HouseholdSheetState extends State<HouseholdSheet> {
   final _name = TextEditingController(text: ShoppingList.instance.me);
-  final _code = TextEditingController();
+  late final _code = TextEditingController(text: _invited);
   bool _busy = false;
   bool _copied = false;
   String? _err;
+
+  /// Just the code when there is one, so it's clear that it was found.
+  String get _invited => switch (widget.invite) { null => '', final t => householdCodeIn(t) ?? t };
 
   ShoppingList get sl => ShoppingList.instance;
 
@@ -154,7 +159,7 @@ class _HouseholdSheetState extends State<HouseholdSheet> {
       ),
     );
     if (ok != true || !mounted) return;
-    _code.clear();
+    _code.text = _invited; // came with an invite to another list: joining it is the next step
     _copied = false;
     await _run(sl.leaveHousehold);
   }
@@ -199,6 +204,13 @@ class _HouseholdSheetState extends State<HouseholdSheet> {
   }
 
   List<Widget> _shared(String code, TextTheme tt) => [
+        if (widget.invite != null && _invited != code) ...[
+          Text(
+            'ההזמנה שהדבקתם היא לרשימה אחרת. כדי לעבור אליה, לחצו למטה על "הפסק לשתף בטלפון הזה" ואז על "הצטרפות".',
+            style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 16),
+        ],
         FilledButton.icon(
           style: FilledButton.styleFrom(minimumSize: _wide),
           icon: const Icon(Icons.send_rounded),

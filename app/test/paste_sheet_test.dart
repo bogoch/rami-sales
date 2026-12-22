@@ -9,8 +9,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rami_sales/catalog.dart';
 import 'package:rami_sales/data.dart';
+import 'package:rami_sales/household_invite.dart';
 import 'package:rami_sales/list_match.dart';
 import 'package:rami_sales/models.dart';
+import 'package:rami_sales/screens/household_sheet.dart';
 import 'package:rami_sales/screens/list_screen.dart';
 import 'package:rami_sales/screens/paste_sheet.dart';
 import 'package:rami_sales/settings.dart';
@@ -111,6 +113,24 @@ void main() {
           [('לחם', 5.0, 'פרוס'), ('עגבניה', 2.5, ''), ('חלב', 2.0, 'אם יש')]);
       await sl().undoLines(added);
       expect([for (final i in sl().items) (i.name, i.amount, i.note)], before);
+    });
+
+    test('undo leaves what was ticked since: the cart says what was bought', () async {
+      await sl().addItem('לחם');
+      await sl().addItem('עגבניה', code: 't1');
+      await sl().setKg(sl().items.last.id, 1);
+      final added = sl().addLines([
+        line('לחם', qty: 2, note: 'פרוס'),
+        line('עגבניה', code: 't1', kg: 1.5),
+        line('חלב', qty: 2),
+        line('ביצים'),
+      ]);
+      for (final i in sl().items.take(3).toList()) {
+        await sl().setDone(i.id, true);
+      }
+      await sl().undoLines(added);
+      expect([for (final i in sl().items) (i.name, i.amount, i.note, i.done)],
+          [('לחם', 3.0, 'פרוס', true), ('עגבניה', 2.5, '', true), ('חלב', 2.0, '', true)]);
     });
 
     test('a row that is already in the cart is left alone', () async {
@@ -353,5 +373,66 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       expect(find.textContaining('רק טקסט'), findsOneWidget);
     }, () => client);
+  });
+
+  group('an invite to the shared list, pasted as a list', () {
+    const code = 'abcdefgh2345';
+    final client = MockClient((r) async => http.Response('', 404));
+
+    void onList(String name, String clip, Future<void> Function(WidgetTester t) body, {String? household}) =>
+        testWidgets(name, (t) => http.runWithClient(() async {
+              ShoppingList.debugCanShare = true;
+              sl().household = household;
+              addTearDown(() {
+                ShoppingList.debugCanShare = null;
+                sl().household = null;
+              });
+              t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+                  SystemChannels.platform, (c) async => c.method == 'Clipboard.getData' ? {'text': clip} : null);
+              addTearDown(
+                  () => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+              await t.pumpWidget(MaterialApp(home: ListScreen(settings: Settings(), api: Api(), file: null)));
+              await t.pump();
+              await t.tap(find.text('הדבקה מוואטסאפ'));
+              await t.pump();
+              await t.pump(const Duration(seconds: 1));
+              await body(t);
+              expect(sl().items, isEmpty);
+              sl().household = null;
+            }, () => client));
+
+    String joinText(WidgetTester t) => t
+        .widget<TextField>(find.descendant(of: find.byType(HouseholdSheet), matching: find.byType(TextField)).first)
+        .controller!
+        .text;
+
+    onList('the message opens the join sheet with its code', householdInvite(code), (t) async {
+      expect(find.byType(PasteSheet), findsNothing);
+      expect(joinText(t), code);
+      expect(find.text('הצטרפות'), findsOneWidget);
+    });
+
+    onList('so does the code alone', code, (t) async => expect(joinText(t), code));
+
+    onList('already in that household: only says so', householdInvite(code), household: code, (t) async {
+      expect(find.byType(HouseholdSheet), findsNothing);
+      expect(find.byType(PasteSheet), findsNothing);
+      expect(find.text('אתם כבר ברשימה המשותפת הזאת'), findsOneWidget);
+    });
+
+    onList('written into the box of the paste sheet', '', (t) async {
+      await t.enterText(find.descendant(of: find.byType(PasteSheet), matching: find.byType(TextField)), householdInvite(code));
+      await t.pump();
+      await t.tap(find.text('הצטרפות לרשימה המשותפת'));
+      await t.pump();
+      await t.pump(const Duration(seconds: 1));
+      expect(find.byType(PasteSheet), findsNothing);
+      expect(joinText(t), code);
+    });
+
+    onList('a list with a word like a code stays a list', 'חלב\n$code', (t) async {
+      expect(find.byType(HouseholdSheet), findsNothing);
+      expect(find.text('מה שכתוב בהודעה'), findsOneWidget);
+    });
   });
 }

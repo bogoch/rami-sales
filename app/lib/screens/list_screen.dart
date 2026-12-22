@@ -3,13 +3,17 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../aisle_order.dart';
+import '../already_on_list.dart';
 import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
 import '../logic.dart';
 import '../history.dart';
+import '../household_invite.dart';
 import '../models.dart';
+import '../notify_permission.dart';
+import '../on_the_way.dart';
 import '../product_image.dart';
 import '../settings.dart';
 import '../shopping.dart';
@@ -35,7 +39,8 @@ class ListScreen extends StatefulWidget {
   final Settings settings;
   final Api api;
   final DealsFile? file;
-  const ListScreen({super.key, required this.settings, required this.api, required this.file});
+  final int loads; // goes up each time the deals came from the network
+  const ListScreen({super.key, required this.settings, required this.api, required this.file, this.loads = 0});
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -51,6 +56,9 @@ class _ListScreenState extends State<ListScreen> {
 
   /// The same deals for the paste sheet, which can be open while they load (a list shared to a closed app).
   late final _dealsNow = ValueNotifier(_dealsById);
+  /// Goes up after the prices, deals or departments changed: store mode is another route and redraws on it.
+  final _pricesNow = ValueNotifier(0);
+  int _catsVersion = CategoryStyles.version;
   late String _store = widget.settings.storeId;
   late String _hiddenKey = _skipKey;
 
@@ -112,6 +120,7 @@ class _ListScreenState extends State<ListScreen> {
     AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
     _loadCatalog();
+    _maybeOfferNotify();
     listScanRequested.addListener(_onScanRequest);
     sharedListText.addListener(_onSharedText);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -126,23 +135,40 @@ class _ListScreenState extends State<ListScreen> {
     _scan();
   }
 
+  bool _offerNotify = false;
+
+  /// Decided once, as the list opens, so the offer never pops in under a finger later on.
+  Future<void> _maybeOfferNotify() async {
+    final offer = await NotifyPermission.instance.takeOffer(hasList: sl.items.any((i) => !i.done));
+    if (offer && mounted) setState(() => _offerNotify = true);
+  }
+
   bool _loadingCatalog = false;
   PriceHistory? _history; // for "cheaper / dearer since you added it"
 
   void _loadCatalog() {
     final store = widget.settings.storeId;
     _loadingCatalog = true;
-    widget.api.catalog(store).then((c) {
-      if (mounted && store == widget.settings.storeId) {
+    _showCatalogs(store).whenComplete(() => _loadingCatalog = false);
+    widget.api.history(store).then((h) {
+      if (mounted && store == widget.settings.storeId) setState(() => _history = h);
+    }).catchError((_) {});
+  }
+
+  /// The saved prices at once, then the current ones.
+  Future<void> _showCatalogs(String store) async {
+    try {
+      await for (final c in widget.api.catalogs(store, have: _catalog)) {
+        await Fingers.up(); // store mode may be open on top
+        if (!mounted || store != widget.settings.storeId) return;
+        if (identical(_catalog, c)) continue;
         setState(() {
           _catalog = c;
           _resetCaches();
         });
+        _pricesNow.value++;
       }
-    }).catchError((_) {}).whenComplete(() => _loadingCatalog = false);
-    widget.api.history(store).then((h) {
-      if (mounted && store == widget.settings.storeId) setState(() => _history = h);
-    }).catchError((_) {});
+    } catch (_) {}
   }
 
   /// The unit price moved by 5%+ since the item was put on the list (a deal started or ended, a price change).
@@ -164,13 +190,22 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void didUpdateWidget(covariant ListScreen old) {
     super.didUpdateWidget(old);
-    if (!identical(old.file, widget.file)) {
-      final deals = _dealsById = liveDealsById(widget.file?.deals ?? const []);
-      // after the frame: an open sheet can't be rebuilt from here
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _dealsNow.value = deals;
-      });
+    final newCats = _catsVersion != CategoryStyles.version; // departments worked out without them are wrong
+    if (newCats) {
+      _catsVersion = CategoryStyles.version;
       _resetCaches();
+    }
+    if (!identical(old.file, widget.file)) {
+      _dealsById = liveDealsById(widget.file?.deals ?? const []);
+      _resetCaches();
+    }
+    if (newCats || !identical(old.file, widget.file)) {
+      // after the frame: an open sheet or store mode can't be rebuilt from here
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _dealsNow.value = _dealsById;
+        _pricesNow.value++;
+      });
     }
     if (_catalog == null && !_loadingCatalog && _store == widget.settings.storeId) {
       _loadCatalog(); // an earlier load failed (offline): try again when the tab is rebuilt
@@ -180,7 +215,9 @@ class _ListScreenState extends State<ListScreen> {
       _resetCaches();
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
-    if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
+    // new data, or the network is back and these prices are an older saved copy (or none)
+    final check = widget.loads != old.loads || (g0 != null && g1 != null && g0 != g1);
+    if (_store != widget.settings.storeId || (check && (_catalog == null || _catalog!.generated != g1))) {
       if (_store != widget.settings.storeId) _catalog = null; // totals from the old store would be wrong
       _store = widget.settings.storeId;
       _loadCatalog();
@@ -192,6 +229,7 @@ class _ListScreenState extends State<ListScreen> {
     listScanRequested.removeListener(_onScanRequest);
     sharedListText.removeListener(_onSharedText);
     _dealsNow.dispose();
+    _pricesNow.dispose();
     sl.removeListener(_changed);
     AisleOrder.instance.removeListener(_changed);
     _ctl.dispose();
@@ -203,12 +241,16 @@ class _ListScreenState extends State<ListScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _add(String name, {String? code}) async {
-    if (name.trim().isEmpty) return;
+  /// True when it said that this was already on the list.
+  Future<bool> _add(String name, {String? code}) async {
+    if (name.trim().isEmpty) return false;
     Haptics.commit();
     _ctl.clear();
     setState(() => _q = '');
-    await sl.addItem(name.trim(), code: code);
+    final grown = await sl.addItem(name.trim(), code: code);
+    if (!mounted) return false;
+    return sayAlreadyOnList(ScaffoldMessenger.of(context), grown,
+        weighted: _catalog?.byCode[code]?.weighted ?? false);
   }
 
   Future<void> _voice() async {
@@ -237,19 +279,27 @@ class _ListScreenState extends State<ListScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _TextItemSheet(
-        item: i,
-        deals: _textDeals(i),
-        catalog: _catalog,
-        dealsById: _dealsById,
-        skip: _skip,
-        storeName: widget.settings.storeName,
+      // follows the row: renaming it here (or on the other phone) brings the deals of the new name
+      builder: (_) => ListenableBuilder(
+        listenable: sl,
+        builder: (_, __) {
+          final now = sl.items.where((x) => x.id == i.id).firstOrNull ?? i;
+          return _TextItemSheet(
+            item: now,
+            deals: _textDeals(now),
+            catalog: _catalog,
+            dealsById: _dealsById,
+            skip: _skip,
+            storeName: widget.settings.storeName,
+          );
+        },
       ),
     );
   }
 
   /// "סיימתי": saves what is in the cart as a trip (for the monthly budget) and clears it, with undo.
-  Future<void> _finishTrip(List<ListItem> done) async {
+  /// [from]: store mode, when finishing there; it closes once the question is answered, and stays on "not yet".
+  Future<void> _finishTrip(List<ListItem> done, {Route<void>? from}) async {
     if (_finishing) return; // a second tap while the first is still saving would count the trip twice
     if (_catalog == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('המחירים עוד נטענים, נסה שוב בעוד רגע')));
@@ -257,13 +307,13 @@ class _ListScreenState extends State<ListScreen> {
     }
     _finishing = true;
     try {
-      await _saveTrip(done);
+      await _saveTrip(done, from);
     } finally {
       _finishing = false;
     }
   }
 
-  Future<void> _saveTrip(List<ListItem> done) async {
+  Future<void> _saveTrip(List<ListItem> done, Route<void>? from) async {
     Haptics.commit();
     var total = 0.0, saved = 0.0, unpriced = 0;
     final lines = <TripLine>[]; // kept with the trip, to put it back on the list later
@@ -285,6 +335,7 @@ class _ListScreenState extends State<ListScreen> {
     final ask = await askPaid(context, estimate: total, unpriced: unpriced, finishing: true);
     // closed without a button (back, or a notification tap that pops to the first route): cancel, the cart stays
     if (ask == null || !mounted) return;
+    if (from != null && from.isCurrent) Navigator.of(context).pop();
     final paid = ask.paid;
     final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
     final savedBefore = Budget.instance.savedTotal;
@@ -297,7 +348,7 @@ class _ListScreenState extends State<ListScreen> {
     final now = DateTime.now();
     final left = b.monthly == null ? null : b.monthly! - b.spent(now);
     ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
+      ..clearSnackBars() // store mode's waiting news too: the undo must be there at once
       ..showSnackBar(SnackBar(persist: false, 
         duration: Duration(seconds: milestone != null ? 6 : 4),
         content: Text(trip == null
@@ -319,15 +370,25 @@ class _ListScreenState extends State<ListScreen> {
 
   void _storeMode() {
     Haptics.select();
-    Navigator.of(context).push(FluidRoute(
+    late final FluidRoute<void> route;
+    route = FluidRoute(
       builder: (_) => StoreModeScreen(
+        prices: _pricesNow,
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
         cost: (i) {
           // the cart total counts deal groups among what is already in the cart
           return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
         },
-        onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
+        onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList(), from: route),
+        instead: (i, skip) {
+          final c = _catalog, p = c?.byCode[i.code];
+          if (c == null || p == null) return null;
+          final q = shelfAlternative(p, c, _dealsById, skipTags: _skip, skip: skip);
+          if (q == null) return null;
+          final ep = effectivePrice(q, _dealsById, skipTags: _skip, qty: i.kg == null ? i.amount : null);
+          return (name: q.name, code: q.code, weighted: q.weighted, price: nis(lineCost(ep, i.amount, byWeight: i.kg != null).cost));
+        },
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
           final p = _priceOf(i);
@@ -336,7 +397,8 @@ class _ListScreenState extends State<ListScreen> {
           return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
         },
       ),
-    ));
+    );
+    Navigator.of(context).push(route);
   }
 
   /// The open list as WhatsApp text, in store order, with prices where known.
@@ -360,13 +422,19 @@ class _ListScreenState extends State<ListScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  /// Opens WhatsApp with the question written; the person picks who gets it and sends.
+  void _askMissing(List<ListItem> open) {
+    Haptics.commit();
+    launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(onTheWayText(open))}'),
+        mode: LaunchMode.externalApplication);
+  }
+
   Future<void> _scan() async {
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
     final p = _catalog?.scanned(code);
     if (p != null) {
-      await _add(p.name, code: p.code);
-      if (!mounted) return;
+      if (await _add(p.name, code: p.code) || !mounted) return;
       final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
         content: Text(alts.isEmpty
@@ -506,7 +574,9 @@ class _ListScreenState extends State<ListScreen> {
             tooltip: 'עוד',
             onSelected: (v) => switch (v) {
               'store' => _storeMode(),
+              'finish' => _finishTrip(done),
               'share' => _shareText(open),
+              'onTheWay' => _askMissing(open),
               'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
               'paste' => _pasteList(),
               'claude' => _claudePrompt(open),
@@ -518,6 +588,12 @@ class _ListScreenState extends State<ListScreen> {
                     value: 'store', child: ListTile(leading: Icon(Icons.shopping_cart_checkout_rounded), title: Text('אני בסופר'))),
                 PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.send_rounded), title: Text('שלח בוואטסאפ'))),
               ],
+              // the button beside "בעגלה" is below all the open rows
+              if (done.isNotEmpty)
+                const PopupMenuItem(value: 'finish', child: ListTile(leading: Icon(Icons.check_rounded), title: Text('סיימתי'))),
+              const PopupMenuItem(
+                  value: 'onTheWay',
+                  child: ListTile(leading: Icon(Icons.directions_walk_rounded), title: Text('אני בדרך, חסר משהו?'))),
               const PopupMenuItem(
                   value: 'paste', child: ListTile(leading: Icon(Icons.content_paste_rounded), title: Text('הדבקת רשימה'))),
               const PopupMenuItem(
@@ -532,12 +608,6 @@ class _ListScreenState extends State<ListScreen> {
               tooltip: 'שיתוף עם הבית',
               icon: Icon(sl.household != null ? Icons.group_rounded : Icons.group_add_outlined),
               onPressed: () => showHouseholdSheet(context),
-            ),
-          if (done.isNotEmpty)
-            IconButton(
-              tooltip: 'סיימתי קנייה: שמור את הסכום ונקה את מה שבעגלה',
-              icon: const Icon(Icons.remove_done_rounded),
-              onPressed: () => _finishTrip(done),
             ),
         ],
       ),
@@ -579,10 +649,11 @@ class _ListScreenState extends State<ListScreen> {
                       physics: kScrollPhysics,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       children: [
+                        if (_offerNotify) NotifyOffer(onClose: () => setState(() => _offerNotify = false)),
                         if (coupons.isNotEmpty) _couponBanner(coupons),
-                        // when every row already shows its pill, the count banner repeats them
-                        if (onDeal > 0 && onDeal < open.length) _dealBanner(onDeal),
-                        if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total + inCart),
+                        // when every row already shows its pill, the count banner repeats them; it also waits for the offer above
+                        if (onDeal > 0 && onDeal < open.length && !_offerNotify) _dealBanner(onDeal),
+                        if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify) _basketBanner(basketGoals, total + inCart),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
                             _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length), top: k == 0),
@@ -590,10 +661,24 @@ class _ListScreenState extends State<ListScreen> {
                         ],
                         if (done.isNotEmpty)
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
-                            child: Text(
-                                ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
-                                style: tt.titleSmall),
+                            padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 0, 4),
+                            // large text on a narrow phone: the button goes under the sum
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                Text(
+                                    ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
+                                    style: tt.titleSmall),
+                                // as in store mode: saves the trip and clears what is in the cart
+                                FilledButton.tonalIcon(
+                                  icon: const Icon(Icons.check_rounded, size: 18),
+                                  label: const Text('סיימתי'),
+                                  onPressed: () => _finishTrip(done),
+                                ),
+                              ],
+                            ),
                           ),
                         for (final i in done) _row(i),
                       ],
@@ -722,6 +807,8 @@ class _ListScreenState extends State<ListScreen> {
     final overLimit = !i.done && cap != null && i.qty > cap;
     final coupon = _couponText(i, ep);
     final byOther = sl.household != null && i.by.isNotEmpty && i.by != sl.me;
+    // the weight stepper is wider than the unit one, so it moves down sooner
+    final roomy = roomyRow(context, need: _weighted(i) ? 330 : 260);
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
@@ -885,9 +972,10 @@ class _ListScreenState extends State<ListScreen> {
                         child: Text('המבצע עד $cap יח׳, השאר במחיר מלא',
                             style: tt.bodySmall?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
                       ),
+                    if (!i.done && !roomy) Align(alignment: AlignmentDirectional.centerEnd, child: _qty(i)),
                   ]),
                 ),
-                if (!i.done) _qty(i),
+                if (!i.done && roomy) _qty(i),
               ]),
             ),
           ),
@@ -1010,8 +1098,14 @@ class _ListScreenState extends State<ListScreen> {
 
   /// Shows what was found in a message; whatever is approved there is added, with undo.
   Future<void> _addFromText(String text) async {
+    if (sl.canShare && isHouseholdInvite(text)) return _openInvite(text);
     final added = await showPasteSheet(context,
-        text: text, settings: widget.settings, api: widget.api, deals: _dealsNow, skip: _skip);
+        text: text,
+        settings: widget.settings,
+        api: widget.api,
+        deals: _dealsNow,
+        skip: _skip,
+        onInvite: sl.canShare ? _openInvite : null);
     if (added == null || added.isEmpty || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -1020,6 +1114,19 @@ class _ListScreenState extends State<ListScreen> {
         content: Text(added.length == 1 ? 'נוסף פריט אחד' : 'נוספו ${added.length} פריטים'),
         action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoLines(added)),
       ));
+  }
+
+  /// An invite to the shared list, pasted or shared here: its code must not become rows, which go on to others.
+  void _openInvite(String text) {
+    if (!mounted) return;
+    final code = householdCodeIn(text);
+    if (code != null && code == sl.household) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('אתם כבר ברשימה המשותפת הזאת')));
+      return;
+    }
+    showHouseholdSheet(context, invite: text);
   }
 
   Widget _basketBanner(List<({String name, double min})> goals, double total) {
@@ -1196,7 +1303,11 @@ class _ListScreenState extends State<ListScreen> {
           sl.setKg(i.id, kg - step(false));
         },
       ),
-      Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+      Flexible(
+        child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+      ),
       IconButton(
         constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
         padding: EdgeInsets.zero,
@@ -1242,47 +1353,56 @@ class _ListScreenState extends State<ListScreen> {
     final cs = Theme.of(context).colorScheme;
     final lines = totalBarLines(
         total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null && _loadingCatalog);
+    final sum = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      // shrinks rather than cuts: a sum without its last digits is a wrong sum
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700)),
+      ),
+      Text(
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        lines.sub,
+        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+      ),
+    ]);
+    final buttons = [
+      if (_catalog == null)
+        Semantics(
+          label: 'טוען מחירים',
+          child: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+        )
+      else if (widget.settings.myStores.length > 1)
+        IconButton(
+          tooltip: 'השווה סניפים',
+          icon: const Icon(Icons.compare_arrows_rounded),
+          onPressed: () {
+            Haptics.select();
+            showCompareSheet(context, widget.settings, widget.api, _skip);
+          },
+        ),
+      if (count >= 2) ...[
+        const SizedBox(width: 6),
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
+          label: const Text('אני בסופר'),
+          onPressed: _storeMode,
+        ),
+      ],
+    ];
     return Glass(
       child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(lines.head,
-                    maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: display(context, 20, weight: FontWeight.w700)),
-                Text(
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  lines.sub,
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                ),
-              ]),
-            ),
-            if (_catalog == null)
-              Semantics(
-                label: 'טוען מחירים',
-                child: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-              )
-            else if (widget.settings.myStores.length > 1)
-              IconButton(
-                tooltip: 'השווה סניפים',
-                icon: const Icon(Icons.compare_arrows_rounded),
-                onPressed: () {
-                  Haptics.select();
-                  showCompareSheet(context, widget.settings, widget.api, _skip);
-                },
-              ),
-            if (count >= 2) ...[
-              const SizedBox(width: 6),
-              FilledButton.tonalIcon(
-                icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
-                label: const Text('אני בסופר'),
-                onPressed: _storeMode,
-              ),
-            ],
-          ]),
+          // large text on a narrow phone: the buttons go under the total, so the sum is read whole
+          child: roomyRow(context)
+              ? Row(children: [Expanded(child: sum), ...buttons])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  sum,
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
+                ]),
         ),
       ),
     );
@@ -1466,6 +1586,31 @@ class _TextItemSheet extends StatelessWidget {
     required this.storeName,
   });
 
+  Future<void> _rename(BuildContext context) async {
+    var name = item.name;
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('שינוי השם'),
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onChanged: (s) => name = s,
+          onFieldSubmitted: (s) => Navigator.pop(ctx, s),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ביטול')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, name), child: const Text('שמור')),
+        ],
+      ),
+    );
+    if (v == null) return;
+    Haptics.select();
+    await ShoppingList.instance.rename(item.id, v);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
@@ -1491,6 +1636,12 @@ class _TextItemSheet extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(children: [
               Expanded(child: Text(item.name, style: display(context, 22, weight: FontWeight.w700))),
+              if (item.code == null)
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  tooltip: 'שינוי השם',
+                  onPressed: () => _rename(context),
+                ),
               ListenableBuilder(
                 listenable: sl,
                 builder: (_, __) {
@@ -1581,7 +1732,7 @@ class _NoteTile extends StatelessWidget {
                 content: TextField(
                   controller: ctl,
                   autofocus: true,
-                  maxLength: 80,
+                  maxLength: 110, // room for "לא היה על המדף" after a full note
                   textInputAction: TextInputAction.done,
                   onSubmitted: (t) => Navigator.pop(ctx, t),
                   decoration: const InputDecoration(hintText: 'מה חשוב לדעת בסופר'),

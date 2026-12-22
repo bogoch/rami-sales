@@ -121,6 +121,24 @@ List<Alternative> cheaperAlternatives(
   return out.take(limit).toList();
 }
 
+/// What to take instead of a product that isn't on the shelf: the best priced one of the same kind, also when it
+/// costs a little more per kg / litre / unit. Sold the same way (packed or by weight), and a pack of half to twice
+/// the size, since it takes the row's quantity. [skip]: barcodes that are on the list already or weren't there either.
+Product? shelfAlternative(Product p, Catalog catalog, Map<String, Deal> dealsById,
+    {Set<String> skipTags = const {}, Set<String> skip = const {}}) {
+  double size(Product x) => x.price / x.perUnit!; // only products with a price per unit are compared
+  bool fits(Product q) {
+    if (q.weighted != p.weighted) return false;
+    final r = p.weighted ? 1 : size(q) / size(p);
+    return r >= 0.5 && r <= 2;
+  }
+
+  return cheaperAlternatives(p, catalog, dealsById, skipTags: skipTags, limit: catalog.products.length, minPct: -30)
+      .map((a) => a.product)
+      .where((q) => !skip.contains(q.code) && fits(q))
+      .firstOrNull;
+}
+
 /// Store departments in the order most people walk a Rami Levy branch; anything unknown goes last.
 const departmentOrder = [
   'פירות וירקות',

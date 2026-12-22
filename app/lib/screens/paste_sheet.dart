@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../household_invite.dart';
 import '../list_match.dart';
 import '../list_paste.dart';
 import '../logic.dart';
@@ -17,6 +18,7 @@ import 'deal_card.dart';
 
 /// What was found in a message ("חלב, ביצים, 2 לחם ועגבניות"), to check and put on the list in one tap.
 /// With no [text] it starts with a box to write or paste in. Returns what was added, for undo.
+/// An invite to the shared list pasted in the box closes the sheet and goes to [onInvite].
 Future<List<LineAdded>?> showPasteSheet(
   BuildContext context, {
   required String text,
@@ -24,13 +26,14 @@ Future<List<LineAdded>?> showPasteSheet(
   required Api api,
   required ValueListenable<Map<String, Deal>> deals,
   Set<String> skip = const {},
+  void Function(String text)? onInvite,
 }) =>
     showModalBottomSheet<List<LineAdded>>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => PasteSheet(text: text, catalog: api.catalog(settings.storeId), deals: deals, skip: skip),
+      builder: (_) => PasteSheet(text: text, catalog: api.catalogs(settings.storeId).first, deals: deals, skip: skip, onInvite: onInvite),
     );
 
 /// One line of the message and what is chosen for it.
@@ -72,7 +75,9 @@ class PasteSheet extends StatefulWidget {
   final Future<Catalog> catalog;
   final ValueListenable<Map<String, Deal>> deals;
   final Set<String> skip;
-  const PasteSheet({super.key, required this.text, required this.catalog, required this.deals, this.skip = const {}});
+  final void Function(String text)? onInvite;
+  const PasteSheet(
+      {super.key, required this.text, required this.catalog, required this.deals, this.skip = const {}, this.onInvite});
 
   @override
   State<PasteSheet> createState() => _PasteSheetState();
@@ -236,6 +241,7 @@ class _PasteSheetState extends State<PasteSheet> {
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
     final found = parsePastedList(_ctl.text).lines.where((l) => l.likely).length;
+    final invite = widget.onInvite != null && isHouseholdInvite(_ctl.text);
     return SafeArea(
       top: false,
       child: SingleChildScrollView(
@@ -262,7 +268,13 @@ class _PasteSheetState extends State<PasteSheet> {
           const SizedBox(height: 14),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-            onPressed: parsePastedList(_ctl.text).lines.isEmpty
+            onPressed: invite
+                ? () {
+                    Haptics.select();
+                    Navigator.of(context).pop();
+                    widget.onInvite!(_ctl.text);
+                  }
+                : parsePastedList(_ctl.text).lines.isEmpty
                 ? null
                 : () {
                     Haptics.select();
@@ -273,7 +285,9 @@ class _PasteSheetState extends State<PasteSheet> {
                     });
                     _match();
                   },
-            child: Text(found == 0
+            child: Text(invite
+                ? 'הצטרפות לרשימה המשותפת'
+                : found == 0
                 ? 'המשך'
                 : found == 1
                     ? 'המשך עם פריט אחד'

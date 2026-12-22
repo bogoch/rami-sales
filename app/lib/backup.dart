@@ -6,6 +6,7 @@ import 'aisle_order.dart';
 import 'app_state.dart';
 import 'best_seen.dart';
 import 'budget.dart';
+import 'notify_permission.dart';
 import 'recipes.dart';
 import 'settings.dart';
 import 'shopping.dart';
@@ -28,6 +29,10 @@ const _skipKeys = {
   'priceSeen',
   'lastWeeklySummary',
   'boughtThisTrip', // which products this trip already counted; rebuilt from the checked-off items
+  // asking for notifications is per install: a new phone has to ask again
+  notifyAskedKey,
+  notifyOfferedKey,
+  notifyListSinceKey,
   'aisleTripAt', // when store mode last recorded a walk: only for joining a trip split across visits
 };
 const _maxValueChars = 200000; // large caches don't belong in a text backup

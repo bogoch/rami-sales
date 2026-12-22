@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -10,6 +11,7 @@ import '../category_style.dart';
 import '../club_card.dart';
 import '../list_changes.dart';
 import '../logic.dart';
+import '../not_on_shelf.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
 import '../ui.dart';
@@ -67,23 +69,30 @@ ScanAction scanAction(String code, List<ListItem> items,
 
 /// "אני בסופר": the open list in store order, big rows to tick with a thumb, and the screen stays on.
 class StoreModeScreen extends StatefulWidget {
+  /// Notifies when the answers of the functions below may have changed (fresh prices, deals or departments).
+  final Listenable? prices;
   final String Function(ListItem) department;
   final String? Function(ListItem) priceText; // e.g. "₪12.90 · במבצע"
   final bool Function(ListItem) onDeal;
-  /// "סיימתי": save what is in the cart as a trip and clear it (runs after this screen closes).
+  /// "סיימתי": save what is in the cart as a trip and clear it. It closes this screen once the trip is really
+  /// finished; until then the shopping goes on here.
   final VoidCallback? onFinish;
   /// Estimated cost of one list line, for the running cart total; null when unknown.
   final double? Function(ListItem)? cost;
   /// Catalog lookup for a scanned barcode (null result while the catalog loads or the store doesn't sell it).
   final Product? Function(String code)? lookup;
+  /// A similar product to take when this one isn't on the shelf, with the line's price; not one of the [skip] barcodes.
+  final ({String name, String code, bool weighted, String price})? Function(ListItem, Set<String> skip)? instead;
   const StoreModeScreen(
       {super.key,
+      this.prices,
       required this.department,
       required this.priceText,
       required this.onDeal,
       this.onFinish,
       this.cost,
-      this.lookup});
+      this.lookup,
+      this.instead});
 
   @override
   State<StoreModeScreen> createState() => _StoreModeScreenState();
@@ -97,6 +106,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     super.initState();
     WakelockPlus.enable().catchError((_) {});
     sl.addListener(_changed);
+    widget.prices?.addListener(_newPrices);
     _others = sl.fromOthers.listen(_fromOthers);
     // set in settings; read straight from storage so this screen needs nothing new from the list
     SharedPreferences.getInstance().then((p) {
@@ -112,6 +122,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
     sl.removeListener(_changed);
+    widget.prices?.removeListener(_newPrices);
     _others.cancel();
     _scroll.dispose();
     _flushLeaving();
@@ -124,7 +135,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   bool _showCart = false;
   /// Ticked rows stay in place with a check for a moment before they leave, so the row under the thumb doesn't jump.
-  final Set<String> _leaving = {};
+  final Map<String, ListItem> _leaving = {}; // by row id
   /// Row keys, to scroll to the row a scan just ticked.
   final Map<String, GlobalKey> _rowKeys = {};
   /// Rows a scan just found, or the partner just changed: outlined for a moment so the eye lands on them.
@@ -146,6 +157,17 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   /// A tick that went into the cart: note its department and product for the learned order.
   void _ticked(ListItem i) => _walk.add((i.id, widget.department(i), productKey(i.code, i.name)));
 
+  /// What was ticked before the departments were known is learned under the right one.
+  void _newPrices() {
+    if (!mounted) return;
+    for (var k = 0; k < _walk.length; k++) {
+      final (id, _, product) = _walk[k];
+      final row = sl.items.where((x) => x.id == id).firstOrNull;
+      if (row != null) _walk[k] = (id, widget.department(row), product);
+    }
+    setState(() {});
+  }
+
   /// An undone tick doesn't count toward the walk.
   void _unticked(String id) => _walk.removeWhere((e) => e.$1 == id);
 
@@ -158,34 +180,49 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   /// Ticks still in their half-second "leaving" moment count as in the cart.
   void _flushLeaving() {
-    for (final id in _leaving.toList()) {
-      final i = sl.items.where((x) => x.id == id && !x.done).firstOrNull;
-      if (i == null) continue;
-      _ticked(i);
-      sl.setDone(id, true);
-    }
+    final rows = [for (final i in _leaving.values) _current(i)];
     _leaving.clear();
+    for (final i in rows) {
+      if (i.done || !sl.items.any((x) => x.id == i.id)) continue;
+      _ticked(i);
+      sl.setDone(i.id, true);
+    }
+  }
+
+  /// The row to tick for [i]. A sync may have joined it with the partner's row of the same product meanwhile
+  /// ([mergeLists]), and then that open row is the one.
+  ListItem _current(ListItem i) {
+    final same = sl.items.where((x) => x.id == i.id).firstOrNull;
+    if (same != null) return same;
+    final key = Staple.keyOf(i.name, i.code);
+    return sl.items
+            .where((x) => !x.done && !_leaving.containsKey(x.id) && Staple.keyOf(x.name, x.code) == key)
+            .firstOrNull ??
+        i;
   }
 
   void _finish() {
     _flushLeaving();
-    Navigator.of(context).pop();
     widget.onFinish?.call();
   }
 
   /// Tick with a thumb in a moving aisle: easy to hit the wrong row, so every tick can be undone.
   /// [hold]: how long the ticked row stays before it leaves (longer after a scan, so it can be seen).
   void _tick(ListItem i, {Duration hold = const Duration(milliseconds: 450)}) {
-    if (_leaving.remove(i.id)) {
+    if (_leaving.remove(i.id) != null) {
       setState(() {}); // a second tap within the moment takes it back
       return;
     }
+    // a scan found it after all: back in its place to be ticked
+    if (isNotOnShelf(i.note, DateTime.now())) sl.setNotOnShelf(i.id, false);
     Haptics.commit();
-    setState(() => _leaving.add(i.id));
+    setState(() => _leaving[i.id] = i);
+    var row = i;
     Future.delayed(hold, () {
-      if (!mounted || !_leaving.remove(i.id)) return;
-      _ticked(i);
-      sl.setDone(i.id, true); // the partner may have ticked it during the hold
+      if (!mounted || _leaving.remove(i.id) == null) return;
+      row = _current(i);
+      _ticked(row);
+      sl.setDone(row.id, true); // the partner may have ticked it during the hold
     });
     _showOwn(SnackBar(persist: false, 
       content: Text('${i.name} בעגלה'),
@@ -193,14 +230,81 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       action: SnackBarAction(
         label: 'בטל',
         onPressed: () {
-          if (_leaving.remove(i.id)) {
+          if (_leaving.remove(i.id) != null) {
             if (mounted) setState(() {});
-          } else if (sl.items.any((x) => x.id == i.id && x.done)) {
-            _unticked(i.id);
-            sl.setDone(i.id, false);
+          } else if (sl.items.any((x) => x.id == row.id && x.done)) {
+            _unticked(row.id);
+            sl.setDone(row.id, false);
           }
         },
       ),
+    ));
+  }
+
+  /// Barcodes that weren't on the shelf during this visit: never offered instead of something else.
+  final Set<String> _gone = {};
+
+  ({String name, String code, bool weighted, String price})? _instead(ListItem i) =>
+      widget.instead?.call(i, {..._gone, for (final x in sl.items) if (x.code != null) x.code!});
+
+  /// "לא היה על המדף": the row moves to the end of the list, and something similar is offered while still here.
+  void _notOnShelf(ListItem i) {
+    if (_leaving.containsKey(i.id)) return; // just ticked
+    Haptics.commit();
+    if (i.code != null) _gone.add(i.code!);
+    sl.setNotOnShelf(i.id, true);
+    final other = _instead(i);
+    final messenger = ScaffoldMessenger.of(context);
+    final front = Theme.of(context).colorScheme.inversePrimary;
+    Widget button(String label, VoidCallback onPressed) => TextButton(
+          style: TextButton.styleFrom(foregroundColor: front, minimumSize: const Size(48, 48)),
+          onPressed: () {
+            messenger.hideCurrentSnackBar();
+            onPressed();
+          },
+          child: Text(label),
+        );
+    _showOwn(SnackBar(
+      persist: false,
+      duration: Duration(seconds: other == null ? 4 : 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 6),
+      content: Row(children: [
+        Expanded(
+          child: Text(other == null
+              ? '${i.name} הועבר לסוף הרשימה'
+              : 'הועבר לסוף. יש דומה:\n${other.name}, ${other.price}'),
+        ),
+        if (other != null) button('החלף', () => _replace(i, other, messenger)),
+        button('בטל', () => _backOnShelf(i)),
+      ]),
+    ));
+  }
+
+  void _backOnShelf(ListItem i) {
+    _gone.remove(i.code);
+    sl.setNotOnShelf(i.id, false);
+  }
+
+  /// The message with "החלף" may outlive this screen: [messenger] shows the undo on the list then.
+  void _replace(ListItem i, ({String name, String code, bool weighted, String price}) other,
+      ScaffoldMessengerState messenger) {
+    final row = sl.items.where((x) => x.id == i.id && !x.done && x.code == i.code).firstOrNull;
+    if (row == null) return; // the partner got it meanwhile
+    void show(SnackBar bar) => mounted ? _showOwn(bar) : messenger.showSnackBar(bar);
+    if (sl.isOpen(other.name, other.code)) {
+      show(SnackBar(persist: false, content: Text('${other.name} כבר ברשימה'), duration: const Duration(seconds: 3)));
+      return;
+    }
+    Haptics.commit();
+    final before = ListItem.fromJson(row.toJson());
+    sl.replaceItem(row.id, other.name, other.code, weighted: other.weighted);
+    final after = ListItem.fromJson(row.toJson()); // replaced already, only the saving goes on
+    if (mounted) _outline([row.id], const Duration(seconds: 2));
+    show(SnackBar(
+      persist: false,
+      content: Text('במקומו ברשימה: ${other.name}'),
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoReplace(before, after)),
     ));
   }
 
@@ -234,12 +338,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final c = _news;
     _news = ListChanges.none;
     // as things are now: it may have waited, and some of it may be done here meanwhile
-    final open = {for (final i in sl.items) if (!i.done && !_leaving.contains(i.id)) i.id};
+    final open = {for (final i in sl.items) if (!i.done && !_leaving.containsKey(i.id)) i.id};
     List<ListItem> still(List<ListItem> l) => [for (final i in l) if (open.contains(i.id)) i];
     final text = changesText(
         ListChanges(
           added: still(c.added),
           updated: still(c.updated),
+          missing: still(c.missing),
           returned: still(c.returned),
           // ticked on both phones within the same moment: this one already said it
           ticked: [for (final i in c.ticked) if (!open.contains(i.id) && !_mine(i.id)) i],
@@ -254,7 +359,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   }
 
   /// Ticked on this phone during this visit.
-  bool _mine(String id) => _leaving.contains(id) || _walk.any((w) => w.$1 == id);
+  bool _mine(String id) => _leaving.containsKey(id) || _walk.any((w) => w.$1 == id);
 
   void _outline(List<String> ids, Duration time) {
     setState(() => _flash.addAll(ids));
@@ -278,7 +383,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     Haptics.select();
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
-    switch (scanAction(code, sl.items, leaving: _leaving, lookup: widget.lookup)) {
+    switch (scanAction(code, sl.items, leaving: _leaving.keys.toSet(), lookup: widget.lookup)) {
       case ScanTick(:final item):
         _found(item);
       case ScanAlreadyInCart(:final item):
@@ -333,7 +438,9 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final aisle = AisleOrder.instance;
-    final open = storeOrder(sl.items.where((i) => !i.done).toList(),
+    final now = DateTime.now();
+    final missing = sl.items.where((i) => !i.done && isNotOnShelf(i.note, now)).toList();
+    final open = storeOrder(sl.items.where((i) => !i.done && !isNotOnShelf(i.note, now)).toList(),
         dept: widget.department,
         key: (i) => productKey(i.code, i.name),
         byProduct: aisle.byProduct,
@@ -345,7 +452,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     // running total of what is already in the cart (rows still in their "leaving" moment count too)
     var cartSum = 0.0, unknown = 0;
     if (widget.cost != null) {
-      for (final i in sl.items.where((i) => i.done || _leaving.contains(i.id))) {
+      for (final i in sl.items.where((i) => i.done || _leaving.containsKey(i.id))) {
         final c = widget.cost!(i);
         if (c == null) {
           unknown++;
@@ -386,7 +493,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           ),
         ),
       ),
-      body: open.isEmpty
+      body: open.isEmpty && missing.isEmpty
           ? Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TweenAnimationBuilder<double>(
@@ -426,6 +533,21 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                       ]),
                     ),
                   _row(open[k]),
+                ],
+                // at the end of the list, where the eye is when something can't be found
+                if (missing.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+                    child: Text('לא מוצאים מוצר? לחיצה ארוכה עליו מעבירה אותו לסוף',
+                        textAlign: TextAlign.center, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  )
+                else ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(8, open.isEmpty ? 4 : 18, 8, 0),
+                    child: Text('$notOnShelfText · ${missing.length}',
+                        style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
+                  for (final i in missing) ..._missingRow(i),
                 ],
                 if (inCart.isNotEmpty) ...[
                   const SizedBox(height: 18),
@@ -516,24 +638,74 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     );
   }
 
+  /// Still to buy, but out of the way: one tap brings it back, another takes something similar instead.
+  List<Widget> _missingRow(ListItem i) {
+    final cs = Theme.of(context).colorScheme;
+    final own = clearNotOnShelf(i.note);
+    final other = _instead(i);
+    Text action(String t) => Text(t, style: TextStyle(fontSize: 14, color: cs.primary, fontWeight: FontWeight.w600));
+    return [
+      ListTile(
+        key: ValueKey('missing-${i.id}'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        leading: Icon(Icons.remove_shopping_cart_outlined, color: cs.onSurfaceVariant),
+        title: Text('${i.name}${i.kg != null ? ', ${kgText(i.kg!)}' : i.qty > 1 ? ' \u2066×${i.qty}\u2069' : ''}'),
+        subtitle: own.isEmpty ? null : Text(own),
+        trailing: action('החזר'),
+        onTap: () {
+          Haptics.select();
+          _backOnShelf(i);
+        },
+      ),
+      if (other != null)
+        ListTile(
+          key: ValueKey('instead-${i.id}'),
+          contentPadding: const EdgeInsetsDirectional.only(start: 48, end: 8),
+          title: Text('יש דומה: ${other.name}, ${other.price}', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
+          trailing: action('החלף'),
+          onTap: () => _replace(i, other, ScaffoldMessenger.of(context)),
+        ),
+    ];
+  }
+
   Widget _row(ListItem i) {
     final cs = Theme.of(context).colorScheme;
     final price = widget.priceText(i);
     final deal = widget.onDeal(i);
-    final leaving = _leaving.contains(i.id);
+    final leaving = _leaving.containsKey(i.id);
     final flash = _flash.contains(i.id);
     final fast = reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180);
+    final roomy = roomyRow(context);
+    final amount = i.kg == null && i.qty <= 1
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            // a quantity, not a deal tag: neutral
+            decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+            child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
+                textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cs.onSurface)),
+          );
     return Padding(
       key: _rowKeys.putIfAbsent(i.id, GlobalKey.new),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Semantics(
         button: true,
         checked: leaving,
-        label: [i.name, if (price != null) price].join(', '),
+        label: [
+          i.name,
+          if (i.kg != null) kgText(i.kg!) else if (i.qty > 1) 'כמות ${i.qty}', // how many to take
+          if (price != null) price,
+          if (i.note.isNotEmpty) i.note,
+        ].join(', '),
+        onTap: () => _tick(i),
+        // the long press, by name, in the screen reader's actions menu
+        customSemanticsActions: {const CustomSemanticsAction(label: notOnShelfText): () => _notOnShelf(i)},
         excludeSemantics: true,
         child: Pressable(
         pressedScale: 0.98,
         onTap: () => _tick(i),
+        onLongPress: () => _notOnShelf(i),
         child: AnimatedContainer(
           duration: fast,
           constraints: const BoxConstraints(minHeight: 76),
@@ -571,17 +743,10 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                       style: TextStyle(fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
                 if (i.note.isNotEmpty)
                   Text(i.note, style: TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: cs.onSurface)),
+                if (!roomy && amount != null) amount, // large text: under the name, which keeps its width
               ]),
             ),
-            if (i.kg != null || i.qty > 1)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                // a quantity, not a deal tag: neutral
-                decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
-                child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
-                    textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cs.onSurface)),
-              ),
+            if (roomy && amount != null) amount,
           ]),
           ),
         ),

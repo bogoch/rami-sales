@@ -73,7 +73,8 @@ class RamiSalesApp extends StatelessWidget {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
         ),
         segmentedButtonTheme: SegmentedButtonThemeData(
-          style: ButtonStyle(visualDensity: VisualDensity.compact),
+          // compact sideways only: compact height would leave a 40px tap target
+          style: ButtonStyle(visualDensity: VisualDensity(horizontal: -2, vertical: 0)),
         ),
       );
     }

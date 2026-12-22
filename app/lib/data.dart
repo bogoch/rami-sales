@@ -30,8 +30,9 @@ class Api {
     }
   }
 
-  /// Fetch JSON from the network, falling back to the last cached copy.
-  Future<Loaded<Map<String, dynamic>>> _getJson(String path) async {
+  /// Fetch a file from the network, falling back to the last saved copy.
+  /// [parse] runs off the UI thread, and only a file it can read replaces the saved copy.
+  Future<Loaded<T>> _get<T>(String path, T Function(String) parse) async {
     final cache = await _cacheFile(path);
     try {
       final res = await http
@@ -41,7 +42,7 @@ class Api {
         throw HttpException('HTTP ${res.statusCode}');
       }
       final body = utf8.decode(res.bodyBytes);
-      final json = jsonDecode(body) as Map<String, dynamic>;
+      final data = await compute(parse, body);
       if (cache != null) {
         // write aside and rename, so a kill mid-write (or the background task writing at the same time)
         // never leaves a half file that breaks the offline fallback
@@ -52,113 +53,154 @@ class Api {
           await tmp.rename(cache.path);
         } catch (_) {}
       }
-      return Loaded(json);
+      return Loaded(data);
     } catch (e) {
-      if (cache != null && await cache.exists()) {
-        try {
-          final json = jsonDecode(await cache.readAsString()) as Map<String, dynamic>;
-          return Loaded(json, fromCache: true, error: e.toString());
-        } catch (_) {}
-      }
+      final saved = await _saved(path, parse);
+      if (saved != null) return Loaded(saved, fromCache: true, error: e.toString());
       rethrow;
     }
   }
 
-  Future<Loaded<DealsFile>> deals(String storeId) async {
-    final r = await _getJson('deals/$storeId.json');
-    return Loaded(await compute(_parseDeals, r.data), fromCache: r.fromCache, error: r.error);
+  /// The copy saved on the phone, without the network; null when there is none or it can't be read.
+  Future<T?> _saved<T>(String path, T Function(String) parse) async {
+    try {
+      final cache = await _cacheFile(path);
+      if (cache == null || !await cache.exists()) return null;
+      return await compute(parse, await cache.readAsString());
+    } catch (_) {
+      return null;
+    }
   }
 
-  Future<List<Store>> stores() async {
-    final r = await _getJson('stores.json');
-    return (r.data['stores'] as List)
-        .map((e) => Store.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
+  Future<Loaded<DealsFile>> deals(String storeId) => _get('deals/$storeId.json', _parseDeals);
 
-  Future<List<ProductCategory>> categories() async {
-    final r = await _getJson('categories.json');
-    return (r.data['categories'] as List)
-        .map((e) => ProductCategory.fromJson(e as Map<String, dynamic>))
-        .toList();
-  }
+  /// For showing something at once while [deals] is on its way.
+  Future<DealsFile?> savedDeals(String storeId) => _saved('deals/$storeId.json', _parseDeals);
+
+  Future<List<Store>> stores() async => (await _get('stores.json', _parseStores)).data;
+
+  Future<List<ProductCategory>> categories() async => (await _get('categories.json', _parseCategories)).data;
+
+  Future<List<ProductCategory>?> savedCategories() => _saved('categories.json', _parseCategories);
 }
 
-DealsFile _parseDeals(Map<String, dynamic> j) => DealsFile.fromJson(j);
+/// The [saved] copy, or null once [current] is here first (or failed): then there is nothing to wait for.
+Future<T?> savedUnless<T>(Future<Object?> current, Future<T?> saved) =>
+    Future.any<T?>([saved, current.then<T?>((_) => null, onError: (_) => null)]);
 
-Catalog _parseCatalog(Map<String, dynamic> j) => Catalog.fromJson(j);
+Map<String, dynamic> _json(String body) => jsonDecode(body) as Map<String, dynamic>;
+
+DealsFile _parseDeals(String body) => DealsFile.fromJson(_json(body));
+
+Catalog _parseCatalog(String body) => Catalog.fromJson(_json(body));
+
+PriceHistory _parseHistory(String body) => PriceHistory.fromJson(_json(body));
+
+List<Store> _parseStores(String body) =>
+    [for (final e in _json(body)['stores'] as List) Store.fromJson(e as Map<String, dynamic>)];
+
+List<ProductCategory> _parseCategories(String body) =>
+    [for (final e in _json(body)['categories'] as List) ProductCategory.fromJson(e as Map<String, dynamic>)];
+
+/// A big file kept in memory: when it was asked for, and what came.
+class _Kept<T> {
+  final at = DateTime.now();
+  final Future<Loaded<T>> load;
+  Loaded<T>? got; // null while on its way
+  Future<T?>? saved; // the phone's copy, for screens that show it while waiting
+  _Kept(this.load) {
+    load.then((r) {
+      got = r;
+      saved = null;
+    }).ignore();
+  }
+
+  bool get offline => got?.fromCache ?? false;
+
+  /// An offline copy is kept only briefly, so prices update once the signal is back.
+  bool get old => DateTime.now().difference(at) >= (offline ? _offlineTtl : _catalogTtl);
+}
 
 /// Parsed catalogs kept in memory for a while: the list, prices, scanner and comparison screens all
 /// read the same multi-megabyte file, so it is downloaded and parsed once instead of on every visit.
-final _catalogs = <String, ({DateTime at, Future<Catalog> catalog})>{};
+final _catalogs = <String, _Kept<Catalog>>{};
 const _catalogTtl = Duration(minutes: 30);
-/// Stores whose cached catalog came from the offline copy: kept only briefly, so prices update once the signal is back.
-final _offlineCatalogs = <String>{};
 const _offlineTtl = Duration(minutes: 1);
 const _catalogMax = 3; // parsed catalogs are big; keep the current store and a couple of others
 
-/// Drops cached catalogs, e.g. when a newer deals file shows the pipeline published new data.
-void invalidateCatalogs() {
+/// 30-day price history per store, kept in memory like catalogs (one file per store, loaded on demand).
+final _histories = <String, _Kept<PriceHistory>>{};
+
+/// The network answered with [storeId]'s deals, built at [generated]: drops from memory offline copies and what
+/// was loaded before that. Files still on their way stay (on a slow start all are downloaded together, once).
+void dropOldPrices(String storeId, DateTime generated) {
+  bool old(_Kept v) => v.got != null && (v.offline || v.at.isBefore(generated));
+  _catalogs.removeWhere((id, v) {
+    final built = id == storeId ? v.got?.data.generated : null;
+    return built == null ? old(v) : v.offline || built != generated; // its own time doesn't depend on the phone's clock
+  });
+  _histories.removeWhere((_, v) => old(v));
+}
+
+@visibleForTesting
+void forgetPrices() {
   _catalogs.clear();
   _histories.clear();
 }
 
 extension CatalogApi on Api {
-  Future<Catalog> catalog(String storeId) {
-    final now = DateTime.now();
-    _catalogs.removeWhere((id, v) =>
-        now.difference(v.at) >= (_offlineCatalogs.contains(id) ? _offlineTtl : _catalogTtl));
-    final hit = _catalogs.remove(storeId);
-    if (hit != null) {
-      _catalogs[storeId] = hit; // re-insert: the map's order doubles as least-recently-used
-      return hit.catalog;
+  Future<Catalog> catalog(String storeId) => _keptCatalog(storeId).load.then((r) => r.data);
+
+  /// The prices for a screen: the copy saved on the phone at once, then the current one if it is different.
+  /// [have] is what the screen already shows. Fails only when there is nothing to show.
+  Stream<Catalog> catalogs(String storeId, {Catalog? have}) async* {
+    final kept = _keptCatalog(storeId);
+    var shown = have;
+    if (shown == null && kept.got == null) {
+      shown = await savedUnless(kept.load, kept.saved ??= _saved('catalog/$storeId.json', _parseCatalog));
+      if (shown != null) yield shown;
     }
-    _offlineCatalogs.remove(storeId);
-    final f = _fetchCatalog(storeId);
-    _catalogs[storeId] = (at: now, catalog: f);
+    try {
+      final c = (await kept.load).data;
+      if (shown == null || c.generated == null || c.generated != shown.generated) yield c;
+    } catch (_) {
+      if (shown == null) rethrow;
+    }
+  }
+
+  _Kept<Catalog> _keptCatalog(String storeId) {
+    _catalogs.removeWhere((_, v) => v.old);
+    // re-insert: the map's order doubles as least-recently-used
+    final kept = _catalogs.remove(storeId) ?? _Kept(_get('catalog/$storeId.json', _parseCatalog));
+    _catalogs[storeId] = kept;
     while (_catalogs.length > _catalogMax) {
       _catalogs.remove(_catalogs.keys.first);
     }
-    f.catchError((_) {
-      if (identical(_catalogs[storeId]?.catalog, f)) _catalogs.remove(storeId); // don't keep a failure
-      return Catalog(const []);
-    });
-    return f;
+    kept.load.catchError((Object e) {
+      if (identical(_catalogs[storeId], kept)) _catalogs.remove(storeId); // don't keep a failure
+      throw e;
+    }).ignore();
+    return kept;
   }
 
   /// Uncached download for the background check, which must know whether the data is current.
   Future<({Catalog catalog, bool fromCache})> catalogFresh(String storeId) async {
-    final r = await _getJson('catalog/$storeId.json');
-    return (catalog: await compute(_parseCatalog, r.data), fromCache: r.fromCache);
-  }
-
-  Future<Catalog> _fetchCatalog(String storeId) async {
-    final r = await _getJson('catalog/$storeId.json');
-    if (r.fromCache) _offlineCatalogs.add(storeId);
-    return compute(_parseCatalog, r.data);
+    final r = await _get('catalog/$storeId.json', _parseCatalog);
+    return (catalog: r.data, fromCache: r.fromCache);
   }
 }
 
-PriceHistory _parseHistory(Map<String, dynamic> j) => PriceHistory.fromJson(j);
-
-/// 30-day price history per store, kept in memory like catalogs (one file per store, loaded on demand).
-final _histories = <String, ({DateTime at, Future<PriceHistory> history})>{};
-
 extension HistoryApi on Api {
   Future<PriceHistory> history(String storeId) {
-    final now = DateTime.now();
-    _histories.removeWhere((_, v) => now.difference(v.at) >= _catalogTtl);
-    final hit = _histories[storeId];
-    if (hit != null) return hit.history;
-    final f = _getJson('history/$storeId.json').then((r) => compute(_parseHistory, r.data));
-    _histories[storeId] = (at: now, history: f);
+    _histories.removeWhere((_, v) => v.old);
+    final kept = _histories[storeId] ??= _Kept(_get('history/$storeId.json', _parseHistory));
     while (_histories.length > 2) {
       _histories.remove(_histories.keys.first);
     }
-    f.catchError((_) {
-      if (identical(_histories[storeId]?.history, f)) _histories.remove(storeId);
-      return PriceHistory(const [], null, const {});
-    });
-    return f;
+    kept.load.catchError((Object e) {
+      if (identical(_histories[storeId], kept)) _histories.remove(storeId);
+      throw e;
+    }).ignore();
+    return kept.load.then((r) => r.data);
   }
 }

@@ -296,10 +296,6 @@ def test_insurance_regex():
     for d in ["קופון חלב תנובה קרטון 1לי ב1שח", "שמן קנולה 1לי ב2.90-מצטרפים", "הטבת בשר טרי", "מארז שוקולד ב10ש-הטבת בית", "קופון ב5שח-הטבת"]:
         assert not INSURANCE_RE.search(d), d
 
-if __name__ == "__main__":
-    test_build(); test_new_products(); test_shrinkflation(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")
-
-
 def test_unit_basis_size_in_litres_under_ml_unit():
     from deals import unit_basis
     from parse import Item
@@ -562,3 +558,119 @@ def test_download_caps_raw_size():
         assert big.closed == 1 and dl._local.ftp is None
     finally:
         portal.MAX_DOWNLOAD = old
+
+
+def _guard_store(d):
+    """A store built once from `n` products and promotions, and a function that builds it again from other counts."""
+    def run(day, n_items, n_promos, files=(), promo_end="2026-10-31"):
+        item = '<Item><ItemCode>{0}</ItemCode><ItemName>מוצר {0}</ItemName><ItemPrice>10</ItemPrice></Item>'
+        data = {
+            "p": "<Root><Items>" + "".join(item.format(i) for i in range(n_items)) + "</Items></Root>",
+            "q": "<Root><Promotions>" + "".join(promo(f"P{i}", "ב5", [(str(i), "3", "1", "5", "50")])
+                                                for i in range(n_promos)).replace("2026-10-31", promo_end)
+                 + "</Promotions></Root>",
+            "dq": "<Root><Promotions>" + "".join(promo(f"P{i}", "ב5", [(str(i), "3", "1", "5", "50")])
+                                                 for i in range(150)) + "</Promotions></Root>",
+        }
+        class DL:
+            def get(self, name): return data[name].encode()
+        return build.process_store("23", F("p"), F("q"), DL(), Categorizer(), Path(d) / "s", Path(d) / "h", day, "x", files)
+    return run
+
+
+def test_empty_or_tiny_file_keeps_the_last_good_data():
+    import pytest
+    from portal import RemoteFile
+    delta = [RemoteFile("dq", "promo", "23", "20261014120000", 1)]
+    for n_items, n_promos, files in ((0, 300, ()), (1, 300, ()), (140, 300, ()), (300, 0, ()), (300, 5, ()), (300, 0, delta)):
+        with tempfile.TemporaryDirectory() as d:
+            run = _guard_store(d)
+            run("20261013", 300, 300)
+            before = {p: p.read_bytes() for p in Path(d).rglob("*") if p.is_file()}
+            for _ in range(2):  # the retry in main() must not get through either
+                with pytest.raises(RuntimeError, match="keeping the last good data"):
+                    run("20261014", n_items, n_promos, files)
+            assert {p: p.read_bytes() for p in Path(d).rglob("*") if p.is_file()} == before
+            run("20261015", 300, 300)
+            deals = json.loads((Path(d) / "s/deals/23.json").read_text())["deals"]
+            assert len(deals) == 300 and {x["firstSeen"] for x in deals} == {"2026-10-01"}, "not all new again"
+
+
+def test_file_full_of_ended_promos_counts_as_empty():
+    import pytest
+    with tempfile.TemporaryDirectory() as d:
+        run = _guard_store(d)
+        run("20261013", 300, 300)
+        with pytest.raises(RuntimeError, match="0 promotions"):
+            run("20261014", 300, 300, promo_end="2026-10-12")
+
+
+def test_plausible_files_still_go_through():
+    for first, then in (((300, 300), (300, 25)),  # most promotions end on the same day
+                        ((300, 300), (160, 300)),
+                        ((300, 0), (300, 0)),     # like store 39, the online warehouse: never has promotions
+                        ((8, 6), (2, 1))):        # a really small store
+        with tempfile.TemporaryDirectory() as d:
+            run = _guard_store(d)
+            run("20261013", *first)
+            r = run("20261014", *then)
+            assert (r["items"], r["promos"]) == then, r
+
+
+def test_new_store_without_products_fails():
+    import pytest
+    with tempfile.TemporaryDirectory() as d:
+        with pytest.raises(RuntimeError, match="no products"):
+            _guard_store(d)("20261013", 0, 5)
+
+
+def test_lasting_drop_is_accepted_after_a_week():
+    import pytest
+    with tempfile.TemporaryDirectory() as d:
+        run = _guard_store(d)
+        run("20261013", 300, 300)
+        for day in range(14, 20):
+            with pytest.raises(RuntimeError, match="keeping the last good data"):
+                run(f"202610{day}", 120, 5)
+        assert run("20261020", 120, 5)["promos"] == 5
+        assert run("20261021", 120, 5)["promos"] == 5  # and it is the new normal
+
+
+def test_empty_store_is_carried_and_the_run_succeeds():
+    import portal
+    from parse import Store
+    files = [portal.RemoteFile(n, k, sid, "20261013000000", 1) for sid, q in (("23", "q"), ("12", "empty"))
+             for n, k in (("p", "pricefull"), (q, "promofull"))]
+    files.append(portal.RemoteFile("st", "stores", "0", "20261013000000", 1))
+    live = {"stores.json": '{"generated":"G0","stores":[{"id":"12","hasData":true,"deals":3,"items":4}]}',
+            **{f"{k}/12.json": '{"store":"last"}' for k in build.CARRIED_FILES}}
+    class DL:
+        def get(self, name): return b"" if name == "st" else b"<Root/>" if name == "empty" else FakeDL().get(name)
+    saved = (portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config)
+    portal.list_files = lambda: files
+    portal.Downloader = DL
+    build.parse_stores = lambda data: [Store(s, "x", "", "", "", "1") for s in ("23", "12")]
+    build.geocode.resolve = lambda ss: {}
+    build._fetch = lambda url, tries=3: live[url.split("/live/", 1)[1]].encode()
+    build.load_config = lambda: {"stores": ["23", "12"]}
+    argv = sys.argv
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            yesterday = (build.datetime.now(build.TZ) - build.timedelta(days=1)).strftime("%Y%m%d")
+            hist = {"prices": {"1": {yesterday: 7.2}}, "promos": {"A": "2026-10-01"}}
+            build.save_history(Path(f"{d}/h/12.json.gz"), hist)
+            sys.argv = ["build", "--out", f"{d}/site", "--history", f"{d}/h", "--carry-from", "https://x/live/"]
+            assert build.main() == 0
+            rows = {r["id"]: r for r in _strict(f"{d}/site/stores.json")["stores"]}
+            assert rows["12"]["updated"] == "G0" and rows["12"]["deals"] == 3 and rows["23"]["updated"] != "G0"
+            assert _strict(f"{d}/site/deals/12.json") == {"store": "last"}
+            assert _strict(f"{d}/site/meta.json")["storesFailed"] == ["12"]
+            assert build.load_history(Path(f"{d}/h/12.json.gz")) == hist
+    finally:
+        sys.argv = argv
+        portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config = saved
+
+
+if __name__ == "__main__":  # CI runs this file directly, without pytest: only tests that don't import it
+    test_build(); test_new_products(); test_shrinkflation(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex()
+    test_num_treats_impossible_numbers_as_missing(); test_plausible_files_still_go_through(); test_empty_store_is_carried_and_the_run_succeeds(); print("ok")

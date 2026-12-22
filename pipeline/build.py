@@ -43,6 +43,19 @@ HISTORY_DAYS = 30
 NEW_PRODUCT_DAYS = 14  # catalog column "new": first seen in the store within this many days
 SCHEMA = 1
 
+# A portal file can be well-formed and still empty or nearly empty. Publishing it would wipe the store's prices and
+# deals, forget when each deal was first seen, and make the phones forget which deals were hidden.
+# Measured on 64 stores (2026-12-21):
+#   products: a day never had under 99.8% of the day before (28 days of store 23), so half is far outside normal.
+#   promotions: 900-2,700 per store (none in the online warehouse, 39) and they end in big waves: 64% of store 23's
+#   deals end on 2027-01-02. If nothing replaced them, 148 of 2,664 (5.6%) would be left, so only under 3% is refused.
+MIN_ITEMS_KEPT = 0.5
+MIN_PROMOS_KEPT = 0.03
+SMALL_COUNT = 100  # below this a share says little (the smallest real store has 2,685 products): only "none" counts
+# The history is saved only by a good build, so its last day tells how long the store has been refused. After this
+# many days the drop is taken as real and published. A file without any product is never published.
+HOLD_DAYS = 7
+
 
 def dump(path: Path, obj) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,6 +234,22 @@ def carry_over(base: str, out: Path, skip: set[str], fetch=None, threads: int = 
     return carried
 
 
+def check_not_gutted(hist: dict | None, n_items: int, n_promos: int, today: str) -> None:
+    """Raises when the files hold no products, or far less than the store's last good build (see MIN_ITEMS_KEPT)."""
+    if n_items == 0:
+        raise RuntimeError("no products in the price file, keeping the last good data")
+    last = max((d for row in hist["prices"].values() for d in row), default=None) if hist else None
+    if last is None:
+        return  # a new store: nothing to compare with
+    if (datetime.strptime(today, "%Y%m%d") - datetime.strptime(last, "%Y%m%d")).days >= HOLD_DAYS:
+        return
+    had_items = sum(1 for row in hist["prices"].values() if last in row)
+    for what, now, had, share in (("products", n_items, had_items, MIN_ITEMS_KEPT),
+                                  ("promotions", n_promos, len(hist["promos"]), MIN_PROMOS_KEPT)):
+        if (now == 0 and had > 0) or (had >= SMALL_COUNT and now < had * share):
+            raise RuntimeError(f"only {now} {what}, the last good build ({last}) had {had}: keeping the last good data")
+
+
 def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, today, generated, files=()):
     t0 = time.time()
     if promo_file is None:
@@ -229,6 +258,7 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
         raise RuntimeError("no usable PromoFull file")
     items = parse_prices(dl.get(price_file.name))
     promos = parse_promos(dl.get(promo_file.name))
+    full_items, full_promos = len(items), len(promos)
 
     # ---- intraday partial updates published after the nightly full files
     applied = []
@@ -257,6 +287,8 @@ def process_store(store_id, price_file, promo_file, dl, cat, out, hist_dir, toda
     # ---- history: daily regular price + first-seen date per promotion
     hpath = hist_dir / f"{store_id}.json.gz"
     hist = load_history(hpath)
+    # the full files are counted before the partial updates, which could hide an empty one
+    check_not_gutted(hist, full_items, min(full_promos, len(promos)), today)
     first_run = hist is None
     hist = hist or {"prices": {}, "promos": {}}
     cutoff = (datetime.strptime(today, "%Y%m%d") - timedelta(days=HISTORY_DAYS)).strftime("%Y%m%d")
