@@ -35,3 +35,4 @@
 - 20:20 M1 fixed 9061a06 (736 tests), re-review · #13 build 260k
 - 20:24 #13 review: logic fix → builder; asked Yonatan whether to ship the scanner without a camera test · M1 build 310k, review 168k then 190k
 - 20:25 #08 fixed ebcc044 · build 178k then 192k, review 114k then 123k · ship. At the end: send final commit + screenshots (list, store, deals, budget) to the design thread
+- 20:27 M1 c0a64f7 + main merged dc63069 (814 tests) → draft PR
