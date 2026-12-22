@@ -884,23 +884,25 @@ class _ListScreenState extends State<ListScreen> {
     for (final i in open) {
       final p = i.code == null ? null : _catalog!.byCode[i.code];
       final d = p?.promoId == null ? null : _dealsById[p!.promoId];
-      if (d != null && d.tags.contains('coupon') && !isExpired(d)) out.add((item: i, deal: d));
+      if (d == null || !d.tags.contains('coupon') || isExpired(d)) continue;
+      // hidden deals and deal types stay hidden here too
+      final s = widget.settings;
+      if (!s.hiddenDeals.contains(d.id) && !d.tags.any(s.hiddenTags.contains)) out.add((item: i, deal: d));
     }
     return out;
   }
 
   /// "₪1 עם קופון" on the row: why the deals show a lower price than the row does. The estimate stays without it.
+  /// Says "per unit" or "per kg" when the row's price is for more than one.
   /// Null when the coupon was hidden, or is no cheaper than the price the row already counts.
   String? _couponText(ListItem i, ({double price, Deal? deal, DealItem? item})? ep) {
     if (i.done) return null;
     final d = _couponItems([i]).firstOrNull?.deal;
-    final s = widget.settings;
-    if (d == null || s.hiddenDeals.contains(d.id) || d.tags.any(s.hiddenTags.contains)) return null;
+    if (d == null) return null;
     final it = d.items.where((x) => x.code == i.code).firstOrNull;
     if (it == null || (ep != null && it.promo > ep.price - 0.005)) return null;
-    final offer = d.buyQty > 1
-        ? offerText(d)
-        : '${nis(it.promo)}${it.unit == 'kg' && it.regPU == it.regular ? ' לק״ג' : ''}';
+    final per = _weighted(i) ? ' לק״ג' : i.qty > 1 ? ' ליחידה' : '';
+    final offer = d.buyQty > 1 ? offerText(d) : '${nis(it.promo)}$per';
     return '$offer עם קופון';
   }
 
