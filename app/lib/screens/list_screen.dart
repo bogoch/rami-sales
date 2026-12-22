@@ -8,6 +8,7 @@ import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../list_match.dart';
 import '../logic.dart';
 import '../history.dart';
 import '../household_invite.dart';
@@ -15,6 +16,7 @@ import '../models.dart';
 import '../notify_permission.dart';
 import '../on_the_way.dart';
 import '../product_image.dart';
+import '../quick_add.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
@@ -25,6 +27,7 @@ import 'compare_sheet.dart';
 import 'deal_card.dart';
 import 'household_sheet.dart';
 import 'prices_screen.dart';
+import 'row_motion.dart';
 import 'receipt_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
@@ -47,7 +50,7 @@ class ListScreen extends StatefulWidget {
   State<ListScreen> createState() => _ListScreenState();
 }
 
-class _ListScreenState extends State<ListScreen> {
+class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   Catalog? _catalog;
@@ -66,6 +69,8 @@ class _ListScreenState extends State<ListScreen> {
   String get _skipKey => (_skip.toList()..sort()).join(',');
 
   ShoppingList get sl => ShoppingList.instance;
+
+  late final _motion = RowMotion(_changed);
 
   // per-catalog caches, reset in _resetCaches()
   final _altOf = <String, Alternative?>{};
@@ -117,6 +122,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     sl.addListener(_changed);
     AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
@@ -130,8 +136,20 @@ class _ListScreenState extends State<ListScreen> {
     });
   }
 
+  bool _keyboard = false;
+
+  /// The keyboard was put away (Android's back): the field lets go too, or it would come up again on the way back
+  /// from the next screen.
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (_keyboard && !open && _focus.hasFocus) _focus.unfocus();
+    _keyboard = open;
+  }
+
   void _onScanRequest() {
-    if (!listScanRequested.value || !mounted) return;
+    if (!listScanRequested.value || !mounted || _scanning) return; // [_scan] looks again when the camera closes
     listScanRequested.value = false;
     _scan();
   }
@@ -227,11 +245,13 @@ class _ListScreenState extends State<ListScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     listScanRequested.removeListener(_onScanRequest);
     sharedListText.removeListener(_onSharedText);
     _dealsNow.dispose();
     _pricesNow.dispose();
     sl.removeListener(_changed);
+    _motion.dispose();
     AisleOrder.instance.removeListener(_changed);
     _ctl.dispose();
     _focus.dispose();
@@ -254,6 +274,13 @@ class _ListScreenState extends State<ListScreen> {
         weighted: _catalog?.byCode[code]?.weighted ?? false);
   }
 
+  /// From the search field: it is ready for the next product.
+  void _addTyped(String name, {String? code}) {
+    if (name.trim().isEmpty) return;
+    _add(name, code: code);
+    _focus.requestFocus();
+  }
+
   Future<void> _voice() async {
     final t = await listenOnce(context);
     if (t == null || !mounted) return;
@@ -263,7 +290,8 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   /// Item details: for a product, prices and cheaper alternatives (with "החלף"); for free text, matching deals.
-  void _openItem(ListItem i) {
+  void _openItem(ListItem row) {
+    final i = sl.items.where((x) => x.id == row.id).firstOrNull ?? row; // not the copy a moving row is drawn from
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     if (p != null) {
       showProductSheet(context, p,
@@ -355,7 +383,11 @@ class _ListScreenState extends State<ListScreen> {
     final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
     final undone = await showNewReceipt(context,
         trip: trip, storeName: widget.settings.storeName, onUndo: undo, unsaved: unsaved);
-    if (undone || !mounted) return;
+    if (!mounted) return;
+    if (undone) {
+      if (from != null) _storeMode(); // "עוד לא סיימנו": back to the shopping it came from
+      return;
+    }
     // closed: the undo stays a moment longer, as the receipt may have been closed by mistake
     messenger
       ..clearSnackBars()
@@ -374,6 +406,10 @@ class _ListScreenState extends State<ListScreen> {
         prices: _pricesNow,
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
+        productPrice: (p) => nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        search: _search,
+        suggestion: _suggestion,
+        meaning: (p, open) => _catalog == null ? null : rowMeaning(p, open, _catalog!),
         cost: (i) {
           // the cart total counts deal groups among what is in the cart, and the row asked about (just ticked)
           return _basket(sl.items.where((x) => x.done || x.id == i.id))[i.id]?.cost;
@@ -427,32 +463,37 @@ class _ListScreenState extends State<ListScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  bool _scanning = false; // the app icon's shortcut can ask again while the camera is open
+
+  /// The camera stays open: every product goes on the list as it is scanned.
   Future<void> _scan() async {
-    final code = await scanBarcode(context);
-    if (code == null || !mounted) return;
-    final p = _catalog?.scanned(code);
-    if (p != null) {
-      if (await _add(p.name, code: p.code) || !mounted) return;
-      final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
-        content: Text(alts.isEmpty
-            ? '${p.name} נוסף לרשימה'
-            : 'נוסף. יש דומה זול ב־${pctText(alts.first.pctCheaper)} ${perUnitLabel(p.unit)}'),
-        action: alts.isEmpty
-            ? null
-            : SnackBarAction(
-                label: 'הצג',
-                onPressed: () {
-                  final item = sl.items.where((x) => !x.done && x.code == p.code).firstOrNull;
-                  if (item != null) _openItem(item);
-                },
-              ),
-      ));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_catalog == null ? 'הקטלוג עוד נטען, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
-      ));
+    if (_scanning) return;
+    _scanning = true;
+    final seen = <String>{}; // since the camera opened
+    try {
+      await scanMany(context,
+          countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: (code) => _onScanned(code, seen));
+    } finally {
+      _scanning = false;
     }
+    _onScanRequest();
+  }
+
+  Future<QuickResult> _onScanned(String code, Set<String> seen) async {
+    final c = _catalog, p = c?.scanned(code);
+    if (c == null || p == null) {
+      return QuickResult(
+        name: c == null ? 'הקטלוג עוד נטען' : 'המוצר לא נמצא',
+        status: c == null ? 'סרקו שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}',
+        tone: QuickTone.miss,
+      );
+    }
+    final price = nis(effectivePrice(p, _dealsById, skipTags: _skip).price);
+    if (!seen.add(p.code)) return scannedAgain(p, price: price);
+    final alt = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10).firstOrNull;
+    return scanToList(p,
+        price: price,
+        note: alt == null ? null : 'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(p.unit)}');
   }
 
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
@@ -503,6 +544,9 @@ class _ListScreenState extends State<ListScreen> {
     return _basketCache[key] = {for (var k = 0; k < items.length; k++) items[k].id: priced[k]};
   }
 
+  List<Product> _search(String q) =>
+      _catalog?.search(q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const [];
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -517,17 +561,30 @@ class _ListScreenState extends State<ListScreen> {
         return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
       });
     }
-    final onDeal = open.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
+    // what the rows show can lag the data while one is on its way to the cart or back; sums use the data
+    _motion.sync(sl.items, animate: !reduceMotion(context));
+    final shown = sl.items.where((i) => !_motion.shownDone(i)).toList()
+      ..sort((a, b) => _motion.shownTs(a).compareTo(_motion.shownTs(b)));
+    if (byDept) {
+      final order = {for (var k = 0; k < shown.length; k++) shown[k].id: k};
+      shown.sort((a, b) {
+        final r = departmentRank(_dept(a)).compareTo(departmentRank(_dept(b)));
+        return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
+      });
+    }
+    final onDeal = shown.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
+    final shownCart = sl.items.where(_motion.shownDone).toList()
+      ..sort((a, b) => _motion.shownTs(b).compareTo(_motion.shownTs(a)));
     final suggestions = _q.length < 2
         ? const <Product>[]
-        : _catalog?.search(_q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const <Product>[];
+        : _search(_q);
 
     var inCart = 0.0;
     for (final i in done) {
       inCart += _costOf(i)?.cost ?? 0;
     }
-    final coupons = _couponItems(open);
+    final coupons = _couponItems(shown);
     var total = 0.0, saved = 0.0;
     var unpriced = 0;
     for (final i in open) {
@@ -541,7 +598,7 @@ class _ListScreenState extends State<ListScreen> {
     }
     // deals that only count above a basket total ("מעל 75"): how far the list is from unlocking them
     final basketGoals = <({String name, double min})>[];
-    for (final i in open) {
+    for (final i in shown) {
       final mb = _priceOf(i)?.deal?.minBasket;
       if (mb != null && mb > total + inCart && !basketGoals.any((g) => g.min == mb && g.name == i.name)) {
         basketGoals.add((name: i.name, min: mb));
@@ -578,8 +635,11 @@ class _ListScreenState extends State<ListScreen> {
               'budget' => showBudgetSheet(context,
                   history: widget.api.history(widget.settings.storeId),
                   catalog: _catalog,
-                  onProduct: (p) => showProductSheet(context, p,
-                      settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog)),
+                  onProduct: (p) {
+                    Navigator.of(context).pop(); // the budget would cover what the product's sheet has to say
+                    showProductSheet(context, p,
+                        settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog);
+                  }),
               'paste' => _pasteList(),
               'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
@@ -621,8 +681,12 @@ class _ListScreenState extends State<ListScreen> {
             controller: _ctl,
             focusNode: _focus,
             textInputAction: TextInputAction.done,
+            // Enter adds and leaves the keyboard open for the next product; on an empty field it closes it
+            onEditingComplete: () {
+              if (_ctl.text.trim().isEmpty) _focus.unfocus();
+            },
             onChanged: (v) => setState(() => _q = v.trim()),
-            onSubmitted: (v) => _add(v),
+            onSubmitted: _addTyped,
             decoration: InputDecoration(
               hintText: 'מה צריך לקנות?',
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded),
@@ -632,7 +696,7 @@ class _ListScreenState extends State<ListScreen> {
                       IconButton(
                           tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan),
                     ])
-                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
+                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _addTyped(_ctl.text)),
               filled: true,
               fillColor: cs.surfaceContainerHigh,
               isDense: true,
@@ -654,14 +718,14 @@ class _ListScreenState extends State<ListScreen> {
                         if (_offerNotify) NotifyOffer(onClose: () => setState(() => _offerNotify = false)),
                         if (coupons.isNotEmpty) _couponBanner(coupons),
                         // when every row already shows its pill, the count banner repeats them; it also waits for the offer above
-                        if (onDeal > 0 && onDeal < open.length && !_offerNotify) _dealBanner(onDeal),
+                        if (onDeal > 0 && onDeal < shown.length && !_offerNotify) _dealBanner(onDeal),
                         if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify) _basketBanner(basketGoals, total + inCart),
-                        for (var k = 0; k < open.length; k++) ...[
-                          if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
-                            _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length), top: k == 0),
-                          _row(open[k]),
+                        for (var k = 0; k < shown.length; k++) ...[
+                          if (byDept && (k == 0 || _dept(shown[k]) != _dept(shown[k - 1])))
+                            _deptHeader(_dept(shown[k]), first: k == 0 && (onDeal == 0 || onDeal == shown.length), top: k == 0),
+                          _movingRow(shown[k]),
                         ],
-                        if (done.isNotEmpty)
+                        if (done.isNotEmpty || shownCart.isNotEmpty)
                           Padding(
                             padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 0, 4),
                             // large text on a narrow phone: the button goes under the sum
@@ -671,18 +735,18 @@ class _ListScreenState extends State<ListScreen> {
                               spacing: 8,
                               children: [
                                 Text(
-                                    ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
+                                    ['בעגלה · ${done.isEmpty ? shownCart.length : done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
                                     style: tt.titleSmall),
                                 // as in store mode: saves the trip and clears what is in the cart
                                 FilledButton.tonalIcon(
                                   icon: const Icon(Icons.check_rounded, size: 18),
                                   label: const Text('סיימתי'),
-                                  onPressed: () => _finishTrip(done),
+                                  onPressed: done.isEmpty ? null : () => _finishTrip(done),
                                 ),
                               ],
                             ),
                           ),
-                        for (final i in done) _row(i),
+                        for (final i in shownCart) _movingRow(i),
                       ],
                     ),
         ),
@@ -756,7 +820,6 @@ class _ListScreenState extends State<ListScreen> {
       );
 
   Widget _suggestions(List<Product> list) {
-    final cs = Theme.of(context).colorScheme;
     return ListView(
       physics: kScrollPhysics,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -765,33 +828,52 @@ class _ListScreenState extends State<ListScreen> {
           leading: const Icon(Icons.edit_note_rounded),
           title: Text('הוסף "$_q"'),
           subtitle: const Text('בלי לבחור מוצר מסוים'),
-          onTap: () => _add(_q),
+          onTap: () => _addTyped(_q),
         ),
-        for (final p in list)
-          Builder(builder: (context) {
-            final ep = effectivePrice(p, _dealsById, skipTags: _skip);
-            final c = p.cats.isEmpty ? null : p.cats.first;
-            return ListTile(
-              leading: ProductImage(
-                code: p.code,
-                size: 44,
-                fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
-              ),
-              title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text([
-                '${nis(ep.price)}',
-                if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
-                if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
-              ].join(' · ')),
-              trailing: ep.item != null ? Icon(Icons.local_offer_rounded, color: cs.primary, size: 20) : null,
-              onTap: () => _add(p.name, code: p.code),
-            );
-          }),
+        for (final p in list) _suggestion(p, () => _addTyped(p.name, code: p.code)),
       ],
     );
   }
 
-  Widget _row(ListItem i) {
+  /// A search result, here and in store mode's add sheet.
+  Widget _suggestion(Product p, VoidCallback onTap) => Builder(builder: (context) {
+        final ep = effectivePrice(p, _dealsById, skipTags: _skip);
+        final c = p.cats.isEmpty ? null : p.cats.first;
+        return ListTile(
+          leading: ProductImage(
+            code: p.code,
+            size: 44,
+            fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
+          ),
+          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text([
+            '${nis(ep.price)}',
+            if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
+            if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
+          ].join(' · ')),
+          trailing: ep.item != null
+              ? Icon(Icons.local_offer_rounded, color: Theme.of(context).colorScheme.primary, size: 20)
+              : null,
+          onTap: onTap,
+        );
+      });
+
+  /// A row in its place on the screen. While it holds before moving it keeps the layout it had, so nothing
+  /// under the finger changes height; only the check (and the line through the name) show the new state.
+  Widget _movingRow(ListItem i) {
+    final held = _motion.holding(i.id);
+    return FoldRow(
+      key: ValueKey(i.id),
+      folding: _motion.folding(i.id),
+      entering: _motion.entering(i.id),
+      highlight: _motion.highlight(i.id),
+      child: held ? _row(ListItem.fromJson(i.toJson())..done = _motion.shownDone(i), ticked: i.done) : _row(i),
+    );
+  }
+
+  /// [ticked]: the check to show, when it isn't the side of the list the row is laid out for.
+  Widget _row(ListItem i, {bool? ticked}) {
+    final checked = ticked ?? i.done;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final p = i.code == null ? null : _catalog?.byCode[i.code];
@@ -813,7 +895,8 @@ class _ListScreenState extends State<ListScreen> {
     final roomy = roomyRow(context, need: _weighted(i) ? 330 : 260);
     return Dismissible(
       key: ValueKey(i.id),
-      direction: DismissDirection.horizontal,
+      // not while it folds away: a swipe then would dismiss a row that is already leaving this place
+      direction: _motion.folding(i.id) ? DismissDirection.none : DismissDirection.horizontal,
       // same feel as the deals swipe: a tick when it arms, quick settle
       dismissThresholds: const {DismissDirection.startToEnd: 0.35, DismissDirection.endToStart: 0.35},
       movementDuration: const Duration(milliseconds: 220),
@@ -838,10 +921,13 @@ class _ListScreenState extends State<ListScreen> {
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Pressable(
           pressedScale: 0.98,
-          checked: i.done,
+          checked: checked,
           onTap: () {
             Haptics.select();
-            sl.setDone(i.id, !i.done);
+            final now = sl.items.where((x) => x.id == i.id).firstOrNull;
+            if (now == null) return;
+            if (!reduceMotion(context)) _motion.tick(now);
+            sl.setDone(i.id, !checked);
           },
           onLongPress: () => _openItem(i),
           child: AnimatedOpacity(
@@ -859,8 +945,8 @@ class _ListScreenState extends State<ListScreen> {
                   switchInCurve: Curves.easeOutCubic,
                   transitionBuilder: (c, a) => ScaleTransition(
                       scale: Tween(begin: 0.6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
-                  child: Icon(i.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      key: ValueKey(i.done), color: i.done ? cs.primary : cs.outline),
+                  child: Icon(checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                      key: ValueKey(checked), color: checked ? cs.primary : cs.outline),
                 ),
                 const SizedBox(width: 8),
                 // free-text items get a category tile too, so every name starts in the same column
@@ -879,7 +965,7 @@ class _ListScreenState extends State<ListScreen> {
                     Text(i.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: tt.bodyLarge?.copyWith(decoration: i.done ? TextDecoration.lineThrough : null)),
+                        style: tt.bodyLarge?.copyWith(decoration: checked ? TextDecoration.lineThrough : null)),
                     if (ep != null || byOther || textDeals.isNotEmpty)
                       // the deal pill sits inside the price line, so the name gets the row's width;
                       // who added it moves down as one piece when there is no room beside the price
@@ -1215,8 +1301,10 @@ class _ListScreenState extends State<ListScreen> {
 
   /// One-tap chips for regular products (pinned, then often bought) that aren't on the list now.
   Widget _staplesRow() {
-    final due = sl.due();
-    final dueKeys = due.map((s) => s.key).toSet();
+    // a row on its way to the cart still counts as on the list, or this strip would push it down mid-way
+    final leaving = {for (final i in sl.items) if (_motion.holding(i.id)) Staple.keyOf(i.name, i.code)};
+    final due = sl.due().where((s) => !leaving.contains(s.key)).toList();
+    final dueKeys = {...due.map((s) => s.key), ...leaving};
     final pinned = sl.staples.where((s) => !sl.isOpen(s.name, s.code) && !dueKeys.contains(s.key)).toList();
     final freq = sl.frequent().where((s) => !sl.isOpen(s.name, s.code) && !dueKeys.contains(s.key)).toList();
     if (sl.staples.isEmpty && freq.isEmpty && due.isEmpty) return const SizedBox.shrink();
@@ -1272,8 +1360,10 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   /// Deletes an item and offers "בטל" (swipe, or minus at quantity 1).
-  void _removeWithUndo(ListItem i) {
+  void _removeWithUndo(ListItem row) {
     Haptics.commit();
+    // a row on its way to the cart is drawn from a copy: undo must bring back what the list really holds
+    final i = sl.items.where((x) => x.id == row.id).firstOrNull ?? row;
     final copy = ListItem.fromJson(i.toJson());
     sl.remove(i.id);
     ScaffoldMessenger.of(context)
@@ -1351,6 +1441,21 @@ class _ListScreenState extends State<ListScreen> {
         ),
       ]);
 
+  /// Whether the headline fits beside the bar's buttons at its own size, not shrunk to something hard to read.
+  bool _sumFits(String head, double width, int count) {
+    double measure(String text, TextStyle? style) => (TextPainter(
+            text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1)
+          ..layout())
+        .width;
+    var buttons = widget.settings.myStores.length > 1 ? 48.0 : 0.0;
+    // the store-mode button: its words, plus the icon and padding around them
+    if (count >= 2) buttons += measure('אני בסופר', Theme.of(context).textTheme.labelLarge) + 68;
+    return measure(head, display(context, 20, weight: FontWeight.w700)) <= width - buttons;
+  }
+
   Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
     final lines = totalBarLines(
@@ -1360,14 +1465,25 @@ class _ListScreenState extends State<ListScreen> {
       FittedBox(
         fit: BoxFit.scaleDown,
         alignment: AlignmentDirectional.centerStart,
-        child: Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700)),
+        child: lines.sum == null
+            ? Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700))
+            : RollingNis(lines.sum!, prefix: 'הערכה: ', style: display(context, 20, weight: FontWeight.w700)),
       ),
-      Text(
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        lines.sub,
-        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-      ),
+      const SizedBox(height: 2),
+      // large text on a narrow phone: one line, or the bar leaves no list (the cart's sum is in its header)
+      if (!roomyRow(context) && lines.sum != null)
+        Text([lines.items, if (lines.missing != null) lines.missing!].join(' · '),
+            style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant))
+      else ...[
+        // never cut: the lines wrap when they must
+        Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        if (lines.savings != null || lines.missing != null)
+          Wrap(spacing: 8, children: [
+            if (lines.savings case final s?)
+              Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
+            if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          ]),
+      ],
     ]);
     final buttons = [
       if (_catalog == null)
@@ -1398,13 +1514,15 @@ class _ListScreenState extends State<ListScreen> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          // large text on a narrow phone: the buttons go under the total, so the sum is read whole
-          child: roomyRow(context)
-              ? Row(children: [Expanded(child: sum), ...buttons])
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  sum,
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
-                ]),
+          // large text on a narrow phone, or a long sum: the buttons go under the total, so it is read whole
+          child: LayoutBuilder(
+            builder: (context, box) => roomyRow(context) && _sumFits(lines.head, box.maxWidth, count)
+                ? Row(children: [Expanded(child: sum), ...buttons])
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    sum,
+                    Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
+                  ]),
+          ),
         ),
       ),
     );
@@ -1443,10 +1561,11 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Headline and subline of the list's total bar. With no price for any open item, a bold "₪0" would
-/// read as a real estimate, so the headline is the item count and the subline says prices are missing.
+/// The list's total bar: headline, item line, savings and what has no price (apart, so none of them is cut).
+/// [sum] is the headline's amount. With no price for any open item a bold "₪0" would read as a real estimate,
+/// so the headline is the item count and the line under it says prices are missing.
 @visibleForTesting
-({String head, String sub}) totalBarLines({
+({String head, double? sum, String items, String sub, String? savings, String? missing}) totalBarLines({
   required double total,
   required double saved,
   required int unpriced,
@@ -1455,23 +1574,27 @@ class _Pill extends StatelessWidget {
   bool loading = false,
 }) {
   final items = count == 1 ? 'פריט אחד' : '$count פריטים';
+  final cart = inCart > 0 ? '${nis(inCart)} כבר בעגלה' : null;
   if (unpriced >= count && total <= 0) {
     return (
       head: items,
+      sum: null,
+      items: items,
       sub: [
         if (loading) 'טוען מחירים…' else count == 1 ? 'עוד אין לו מחיר' : 'עוד אין מחיר לפריטים',
-        if (inCart > 0) '${nis(inCart)} כבר בעגלה',
+        if (cart != null) cart,
       ].join(' · '),
+      savings: null,
+      missing: null,
     );
   }
   return (
     head: 'הערכה: ${nis(total)}',
-    sub: [
-      items,
-      if (inCart > 0) '${nis(inCart)} כבר בעגלה',
-      if (saved > 0.5) 'חוסכים ${nis(saved)} במבצעים',
-      if (unpriced > 0) '$unpriced בלי מחיר',
-    ].join(' · '),
+    sum: total,
+    items: items,
+    sub: [items, if (cart != null) cart].join(' · '),
+    savings: saved > 0.5 ? 'חוסכים ${nis(saved)}' : null,
+    missing: unpriced == 0 ? null : (unpriced == 1 ? 'אחד בלי מחיר' : '$unpriced בלי מחיר'),
   );
 }
 

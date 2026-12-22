@@ -765,7 +765,7 @@ class _ProductSheetState extends State<ProductSheet> {
                     ShoppingList.instance.items.where((i) => !i.done && i.code == p.code).firstOrNull;
                 return FilledButton.icon(
                   icon: Icon(onList == null ? Icons.add_shopping_cart : Icons.add_rounded),
-                  label: Text(onList == null ? 'לרשימת הקניות' : 'ברשימה ×${onList.qty} · עוד אחד'),
+                  label: Text(onList == null ? 'לרשימת הקניות' : 'ברשימה ${amountText(onList.qty, onList.kg, weighted: p.weighted)} · עוד אחד'),
                   onPressed: () async {
                     Haptics.commit();
                     final messenger = ScaffoldMessenger.of(context);
