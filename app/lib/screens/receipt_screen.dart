@@ -639,9 +639,10 @@ class _BudgetBar extends StatelessWidget {
                     builder: (_, __) {
                       final shown = before + (now - before) * grow.value;
                       return Stack(children: [
-                        if (left < 0) _part(shown, cs.error),
-                        _part(min(shown, end), cs.primary),
-                        _part(min(before, end), cs.outline),
+                        // both start where the grey ends: red painted under it shows as a hairline
+                        if (left < 0) _part(min(before, end), shown, cs.error),
+                        _part(min(before, end), min(shown, end), cs.primary),
+                        _part(0, min(before, end), cs.outline),
                       ]);
                     },
                   ),
@@ -670,10 +671,14 @@ class _BudgetBar extends StatelessWidget {
     ]);
   }
 
-  Widget _part(double width, Color color) => FractionallySizedBox(
-        alignment: AlignmentDirectional.centerStart,
+  Widget _part(double from, double to, Color color) {
+    final width = (to - from).clamp(0.0, 1.0);
+    return FractionallySizedBox(
+        // a box narrower than the track sits at [from] of it
+        alignment: AlignmentDirectional(width < 1 ? from / (1 - width) * 2 - 1 : -1, 0),
         widthFactor: width,
         heightFactor: 1,
         child: ColoredBox(color: color),
       );
+  }
 }
