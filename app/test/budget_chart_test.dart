@@ -9,35 +9,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   final now = DateTime(2026, 12, 22);
 
-  test('six months, oldest first, with spent (paid wins), saved and trip counts', () {
+  test('months from a start, oldest first, with spent (paid wins), saved and trip counts', () {
     final s = monthSeries([
       Trip(DateTime(2026, 12, 3), 100, 10, 1),
       Trip(DateTime(2026, 12, 9), 200, 5, 1, paid: 250),
       Trip(DateTime(2026, 10, 1), 40, 0, 1),
       Trip(DateTime(2025, 12, 1), 999, 9, 1), // a year ago: not this December
-    ], selected: DateTime(2026, 12), now: now);
-    expect(s.map((m) => m.month.month), [7, 8, 9, 10, 11, 12]);
+    ], from: DateTime(2026, 10), now: now);
+    expect(s.map((m) => m.month.month), [10, 11, 12]); // never past this month
     expect(s.last.spent, 350);
     expect(s.last.saved, 15);
     expect(s.last.trips, 2);
-    expect(s[3].spent, 40);
-    expect(s[4].trips, 0);
+    expect(s.first.spent, 40);
+    expect(s[1].trips, 0);
   });
 
-  test('a month older than the window moves it back to start there', () {
-    final s = monthSeries([], selected: DateTime(2026, 2), now: now);
-    expect(s.first.month, DateTime(2026, 2));
-    expect(s.last.month, DateTime(2026, 7));
+  test('the window starts at the first trip, and moves only for a month outside it', () {
+    DateTime start(List<Trip> t, DateTime? held, DateTime pick, [int count = 6]) =>
+        windowStart(t, held: held, selected: pick, now: now, count: count);
+    final oct = [Trip(DateTime(2026, 10, 20), 1, 0, 1)];
+    expect(start(oct, null, DateTime(2026, 12)), DateTime(2026, 10));
+    final old = [Trip(DateTime(2025, 11, 20), 1, 0, 1)];
+    expect(start(old, null, DateTime(2026, 12)), DateTime(2026, 7));
+    expect(start(old, DateTime(2026, 7), DateTime(2026, 3)), DateTime(2026, 3));
+    // held while the pick is inside, also a newer month
+    expect(start(old, DateTime(2026, 3), DateTime(2026, 8)), DateTime(2026, 3));
+    expect(start(old, DateTime(2026, 3), DateTime(2026, 9)), DateTime(2026, 4));
+    expect(start(old, null, DateTime(2026, 12), 5), DateTime(2026, 8));
     // across the year's turn
-    expect(monthSeries([], selected: DateTime(2027, 1), now: DateTime(2027, 1, 5)).first.month, DateTime(2026, 8));
-  });
-
-  test('fewer columns keep the newest months, and the picked one', () {
-    final s = monthSeries([], selected: DateTime(2026, 12), now: now);
-    List<int> shown(DateTime pick) => [for (final m in fitting(s, pick, 5)) m.month.month];
-    expect(shown(DateTime(2026, 12)), [8, 9, 10, 11, 12]);
-    expect(shown(DateTime(2026, 7)), [7, 8, 9, 10, 11]);
-    expect(fitting(s, DateTime(2026, 12), 7), s);
+    expect(windowStart(old, held: null, selected: DateTime(2027, 1), now: DateTime(2027, 1, 5)), DateTime(2026, 8));
   });
 
   test('two months are needed to compare', () {
@@ -47,15 +47,17 @@ void main() {
     expect(hasTwoMonths([a, Trip(DateTime(2025, 12, 3), 1, 0, 1)]), isTrue);
   });
 
-  test('bought most: units, weighed once per trip, at most five', () {
+  test('bought most: more than once only, weighed once per trip, at most five', () {
     Trip trip(List<TripLine> l) => Trip(now, 0, 0, l.length, lines: l);
     final top = topBought([
       trip(const [TripLine('חלב', code: 'm', qty: 2), TripLine('עגבניות', code: 't', kg: 1.5), TripLine('נרות')]),
       trip(const [TripLine('חלב', code: 'm', qty: 3), TripLine('עגבניות', code: 't', kg: 2), TripLine('נרות')]),
-      trip(const [TripLine('א', code: 'a'), TripLine('ב', code: 'b'), TripLine('ג', code: 'c')]),
+      trip(const [TripLine('א', code: 'a'), TripLine('ב', code: 'b', qty: 2), TripLine('ג', code: 'c', qty: 2)]),
+      trip(const [TripLine('ד', code: 'd', qty: 2)]),
     ]);
     expect(top.length, 5);
     expect(top.take(3).map((b) => (b.name, b.count)), [('חלב', 5), ('עגבניות', 2), ('נרות', 2)]);
+    expect(topBought([trip(const [TripLine('א', code: 'a'), TripLine('ב', code: 'b', kg: 1)])]), isEmpty);
     expect(topBought([Trip(now, 10, 0, 1)]), isEmpty);
   });
 
@@ -100,7 +102,8 @@ void main() {
     final newest = find.descendant(of: find.byType(MonthBars), matching: find.text(monthNames[back(0).month - 1]));
     final older = find.descendant(of: find.byType(MonthBars), matching: find.text(monthNames[back(1).month - 1]));
     expect(t.getCenter(newest).dx, lessThan(t.getCenter(older).dx));
-    expect(find.bySemanticsLabel('${monthLabel(back(0))}: הוצאתם ₪3,000, חסכתם ₪20, מעל התקציב'), findsOneWidget);
+    expect(find.bySemanticsLabel('${monthLabel(back(0))}: הוצאתם ₪3,000, חסכתם ₪20, מעל התקציב, עד היום'), findsOneWidget);
+    expect(find.descendant(of: find.byType(MonthBars), matching: find.text('עד היום')), findsOneWidget);
     await t.tap(find.bySemanticsLabel('${monthLabel(back(1))}: הוצאתם ₪800, חסכתם ₪20'));
     await t.pumpAndSettle();
     expect(find.text(monthLabel(back(1))), findsOneWidget); // the sheet's title
@@ -143,7 +146,7 @@ void main() {
   });
 
   testWidgets('a narrow phone shows five columns, each wide enough to tap', (t) async {
-    await open(t, [trip(back(0), 100), trip(back(1), 200)], width: 320);
+    await open(t, [for (var i = 0; i < 6; i++) trip(back(i), 100)], width: 320);
     final names = find.descendant(of: find.byType(MonthBars), matching: find.byType(Pressable));
     expect(names, findsNWidgets(5));
     expect(t.getSize(names.first).width, greaterThanOrEqualTo(48));

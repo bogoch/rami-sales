@@ -17,15 +17,29 @@ const monthNames = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מא�
 
 typedef MonthSum = ({DateTime month, double spent, double saved, int trips});
 
-/// [count] months in a row, oldest first, ending with [now]'s month. A [selected] month older than that
-/// moves the window back so it starts there.
-List<MonthSum> monthSeries(List<Trip> trips, {required DateTime selected, required DateTime now, int count = 6}) {
-  var start = DateTime(now.year, now.month - count + 1);
-  if (selected.isBefore(start)) start = DateTime(selected.year, selected.month);
-  return [
-    for (var i = 0; i < count; i++) _sum(trips, DateTime(start.year, start.month + i)),
-  ];
+/// The first month the chart shows. It begins at the first trip's month (at most [count] back from [now]) and
+/// stays where it was ([held]) until the [selected] month falls outside, then moves just enough to take it in.
+DateTime windowStart(List<Trip> trips,
+    {required DateTime? held, required DateTime selected, required DateTime now, int count = 6}) {
+  var start = held;
+  if (start == null) {
+    start = DateTime(now.year, now.month);
+    for (final t in trips) {
+      if (t.at.isBefore(start!)) start = DateTime(t.at.year, t.at.month);
+    }
+    final oldest = DateTime(now.year, now.month - count + 1);
+    if (start!.isBefore(oldest)) start = oldest;
+  }
+  if (selected.isBefore(start)) return DateTime(selected.year, selected.month);
+  final earliest = DateTime(selected.year, selected.month - count + 1);
+  return earliest.isAfter(start) ? earliest : start;
 }
+
+/// Up to [count] months from [from], oldest first, never past [now]'s month.
+List<MonthSum> monthSeries(List<Trip> trips, {required DateTime from, required DateTime now, int count = 6}) => [
+      for (var i = 0; i < count && !DateTime(from.year, from.month + i).isAfter(now); i++)
+        _sum(trips, DateTime(from.year, from.month + i)),
+    ];
 
 MonthSum _sum(List<Trip> trips, DateTime m) {
   var spent = 0.0, saved = 0.0, n = 0;
@@ -41,17 +55,9 @@ MonthSum _sum(List<Trip> trips, DateTime m) {
 /// Whether there is anything to compare: trips in two different months.
 bool hasTwoMonths(List<Trip> trips) => {for (final t in trips) (t.at.year, t.at.month)}.length >= 2;
 
-/// The newest [n] of [months] (oldest first), moved back when needed so [selected] stays among them.
-List<MonthSum> fitting(List<MonthSum> months, DateTime selected, int n) {
-  if (n >= months.length) return months;
-  final at = months.indexWhere((m) => m.month.year == selected.year && m.month.month == selected.month);
-  final from = at >= 0 ? min(at, months.length - n) : months.length - n;
-  return months.sublist(from, from + n);
-}
-
 typedef Bought = ({String name, String? code, int count});
 
-/// The products bought most in [trips]: units, where a weighed product counts once per trip.
+/// The products bought more than once in [trips], most first: units, where a weighed product counts once per trip.
 /// Ties go to what was in more trips, then to the order met.
 List<Bought> topBought(List<Trip> trips, {int max = 5}) {
   final by = <String, ({String name, String? code, int count, int trips, int order})>{};
@@ -69,7 +75,7 @@ List<Bought> topBought(List<Trip> trips, {int max = 5}) {
       );
     }
   }
-  final all = by.values.toList()
+  final all = by.values.where((e) => e.count >= 2).toList()
     ..sort((a, b) => b.count != a.count
         ? b.count - a.count
         : b.trips != a.trips
@@ -229,11 +235,10 @@ class _BarPainter extends CustomPainter {
 // ------------------------------------------------------------------ the last months
 
 /// The last months as bars against the budget line, newest on the left like the price chart; tapping one
-/// picks it. A narrow phone drops the oldest columns so each stays wide enough to tap; with large text they
-/// are rows, newest first.
+/// picks it. With large text they are rows, newest first.
 class MonthBars extends StatelessWidget {
   final List<MonthSum> months;
-  final DateTime selected;
+  final DateTime selected, now;
   final double? budget;
   final Animation<double> grow;
   final ValueChanged<DateTime> onPick;
@@ -241,6 +246,7 @@ class MonthBars extends StatelessWidget {
       {super.key,
       required this.months,
       required this.selected,
+      required this.now,
       required this.budget,
       required this.grow,
       required this.onPick});
@@ -248,6 +254,9 @@ class MonthBars extends StatelessWidget {
   static const _barArea = 72.0;
 
   bool _on(MonthSum m) => m.month.year == selected.year && m.month.month == selected.month;
+
+  /// The current month isn't over, so it is not to be compared with the full ones as is.
+  bool _unfinished(MonthSum m) => m.month.year == now.year && m.month.month == now.month;
 
   Color _barColor(ColorScheme cs, MonthSum m) => !_on(m)
       ? cs.outlineVariant
@@ -260,6 +269,7 @@ class MonthBars extends StatelessWidget {
       m.trips == 0 ? 'אין קניות' : 'הוצאתם ${nis(m.spent)}',
       if (m.saved > 0.5) 'חסכתם ${nis(m.saved)}',
       if (budget != null && m.spent > budget!) 'מעל התקציב',
+      if (_unfinished(m)) 'עד היום',
     ].join(', ')}';
     void pick() {
       if (!_on(m)) Haptics.select();
@@ -300,14 +310,11 @@ class MonthBars extends StatelessWidget {
         ],
       ),
       const SizedBox(height: 8),
-      LayoutBuilder(builder: (context, c) {
-        if (MediaQuery.textScalerOf(context).scale(10) > 13) return _rows(context, part);
-        return _columns(context, part, fitting(months, selected, (c.maxWidth / 48).floor()));
-      }),
+      MediaQuery.textScalerOf(context).scale(10) > 13 ? _rows(context, part) : _columns(context, part),
     ]);
   }
 
-  Widget _columns(BuildContext context, double Function(double) part, List<MonthSum> shown) {
+  Widget _columns(BuildContext context, double Function(double) part) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final bg = Theme.of(context).bottomSheetTheme.backgroundColor ?? cs.surfaceContainerLow;
@@ -325,7 +332,7 @@ class MonthBars extends StatelessWidget {
         ),
       // oldest first: at the start, which is the right
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        for (final m in shown)
+        for (final m in months)
           Expanded(
             child: _tappable(
               m,
@@ -353,7 +360,7 @@ class MonthBars extends StatelessWidget {
                           ),
                         Container(
                           height: h,
-                          margin: const EdgeInsets.symmetric(horizontal: 10),
+                          width: 36, // the same bar whether there are two months or six
                           decoration: BoxDecoration(
                             color: _barColor(cs, m),
                             borderRadius: const BorderRadius.vertical(top: Radius.circular(6)),
@@ -374,8 +381,7 @@ class MonthBars extends StatelessWidget {
                 ),
                 fit(
                   MediaQuery.textScalerOf(context).scale(11) * 1.6,
-                  Text(m.saved > 0.5 ? nis(m.saved.roundToDouble()) : '',
-                      style: tt.labelSmall?.copyWith(color: saveGreen(context))),
+                  Text(_unfinished(m) ? 'עד היום' : '', style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant)),
                 ),
               ]),
             ),
@@ -401,6 +407,7 @@ class MonthBars extends StatelessWidget {
                   Text(monthNames[m.month.month - 1],
                       style: tt.bodyMedium?.copyWith(fontWeight: _on(m) ? FontWeight.w700 : null)),
                   Text(nis(m.spent), style: tt.bodyMedium?.copyWith(fontWeight: _on(m) ? FontWeight.w700 : null)),
+                  if (_unfinished(m)) Text('עד היום', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                   if (m.saved > 0.5)
                     Text('חסכתם ${nis(m.saved)}', style: tt.bodySmall?.copyWith(color: saveGreen(context))),
                 ]),

@@ -124,6 +124,7 @@ class _BudgetSheetState extends State<_BudgetSheet> with SingleTickerProviderSta
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   Budget get b => Budget.instance;
+  DateTime? _from; // the months chart's first month, so it doesn't slide under the finger
 
   @override
   void didChangeDependencies() {
@@ -178,6 +179,12 @@ class _BudgetSheetState extends State<_BudgetSheet> with SingleTickerProviderSta
         final isThisMonth = _month.year == now.year && _month.month == now.month;
         final f = isThisMonth && trips.isNotEmpty ? b.forecast(now) : null;
         final top = topBought(trips);
+        // as many columns as stay wide enough to tap (large text shows rows, so all six)
+        final columns = MediaQuery.textScalerOf(context).scale(10) > 13
+            ? 6
+            : ((MediaQuery.sizeOf(context).width - 40) / 48).floor().clamp(2, 6);
+        _from = windowStart(b.trips, held: _from, selected: _month, now: now, count: columns);
+        final months = monthSeries(b.trips, from: _from!, now: now, count: columns);
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -254,11 +261,12 @@ class _BudgetSheetState extends State<_BudgetSheet> with SingleTickerProviderSta
                   style: TextButton.styleFrom(padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8)),
                 ),
               ),
-              if (hasTwoMonths(b.trips)) ...[
+              if (hasTwoMonths(b.trips) && months.length > 1) ...[
                 const SizedBox(height: 8),
                 MonthBars(
-                  months: monthSeries(b.trips, selected: _month, now: now),
+                  months: months,
                   selected: _month,
+                  now: now,
                   budget: budget,
                   grow: _grow,
                   onPick: (m) => setState(() => _month = m),
