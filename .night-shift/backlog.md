@@ -17,3 +17,9 @@ Later: ₪/kg strip against similar products (ideas 7, wrong matches risk); mont
 
 ## Leftovers from last night (still small)
 - undoLines doesn't follow a row a sync joined or split (undoAdd does). - Renaming a free-text row to an existing name leaves two rows. - "נסו שוב" vs "נסה שוב": one wording pass. - Partner's changes are shown only in store mode, not on the list screen. - ☆ doesn't ask for notification permission. - Similar product matches on first words (toothbrush → toothpaste). - shared_text.dart is unused until PR 51 lands; remove if it is dropped.
+
+## Status at the end of 2026-12-22 evening
+Done: 01, 02, 03, 04, 05, 06, 08, 12, 13 (from Yonatan: open scanner, add in store mode, keyboard stays), 15 (night review fixes). Dropped: 07 slots (clutter, false "קיבלתם" with a min basket). M1 = draft PR 53.
+Not started: 09 (dropped for now: Yonatan finds the app crowded), 10, 11. Deal-sheet price bars from 07.
+Leftovers: two full-size photo views (photo_view.dart, screens/store_photo.dart); budget bar and receipt bar redden differently over budget; ProductPhotos.known/knownNone used only by tests; receipt feed can take 1.68s; the list's −% uses the regular price and the weekly deck uses the 30-day low.
+The calmer design (list rows, bottom bar, deals) belongs to the design thread, PR 54.
