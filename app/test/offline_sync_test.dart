@@ -132,16 +132,28 @@ void main() {
     server.offline = true;
     await sl.toggleDone('m');
     server.edit((r) {
-      r[0]['qty'] = 5; // same row, another field
+      r[0]['note'] = '3%'; // same row, another field
       r.removeAt(1);
       r.add(_row('x', '7'));
     });
     server.offline = false;
     sl = await open();
-    expect(server.row('1'), containsPair('qty', 5));
+    expect(server.row('1'), containsPair('note', '3%'));
     expect(server.row('1')['done'], isTrue);
     expect(server.rows!.map((r) => r['code']), ['1', '7']);
     expect(sl.items.map((i) => i.code), ['1', '7']);
+  });
+
+  onServer('more was asked for there while the row was bought here without reception: the rest is still open', () async {
+    server.edit((r) => r.add(_row('m', '1')));
+    var sl = await open();
+    server.offline = true;
+    await sl.toggleDone('m');
+    server.edit((r) => r[0]['qty'] = 5);
+    server.offline = false;
+    sl = await open();
+    expect(server.rows!.map((r) => (r['qty'], r['done'])), [(1, true), (4, false)]);
+    expect(sl.items, hasLength(2));
   });
 
   onServer('the same product ticked by two people stays ticked', () async {

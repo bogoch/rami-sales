@@ -141,37 +141,95 @@ String? normalizeHouseholdCode(String input) {
 /// Merges what changed on this phone ([local] compared with [base], the last copy both sides had) into [remote].
 /// Applying the same merge twice gives the same list, so a write whose answer was lost can safely be sent again.
 /// - A row changed here keeps this phone's value for the fields changed here, and the remote one for the rest.
+///   A quantity raised on both sides is the larger of the two.
 /// - A row removed on either side is gone.
+/// - More was asked for on one side, and the other bought the row or removed it before seeing that: what is
+///   missing becomes an open row of its own ([_stillNeeded]), whichever side it was.
 /// - A row added here is added, unless someone else added the same product meanwhile: then it stays one row,
 ///   with the larger of the two quantities.
-List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListItem> remote) {
-  final was = {for (final i in base) i.id: i.toJson()};
+///
+/// [onTop]: [remote] is known to be what became of [base], with nothing of [local]'s changes in it yet, so more
+/// of a product that already has an open row there is added to it (otherwise it may be this very change).
+List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListItem> remote, {bool onTop = false}) {
+  final was = {for (final i in base) i.id: i};
   final mine = {for (final i in local) i.id: i};
+  final there = {for (final i in remote) i.id};
   final out = <ListItem>[];
   final theirs = <ListItem>[]; // rows someone else added since [base]
+  final needed = <ListItem>[]; // asked for here, on rows bought or removed there
+  void addTheirs(ListItem more) {
+    if (there.contains(more.id)) return;
+    out.add(more);
+    theirs.add(more);
+  }
+
   for (final r in remote) {
     final b = was[r.id], l = mine.remove(r.id);
     if (b == null) {
-      // on both sides but not in [base]: an earlier write from this phone whose answer was lost
-      final row = ListItem.fromJson((l != null && l.ts >= r.ts ? l : r).toJson());
-      if (l != null) _fillExtra(row, l.ts >= r.ts ? r : l);
+      if (l == null) {
+        final row = ListItem.fromJson(r.toJson());
+        out.add(row);
+        theirs.add(row);
+        continue;
+      }
+      // on both sides but not in [base]: an earlier write from this phone whose answer was lost. The later one
+      // counts, without losing more that was asked for on the other.
+      final (last, other) = l.ts >= r.ts ? (l, r) : (r, l);
+      final row = ListItem.fromJson(last.toJson());
+      _fillExtra(row, other);
       out.add(row);
-      if (l == null) theirs.add(row);
-    } else if (l != null) {
-      final now = l.toJson(), row = r.toJson();
-      for (final k in {...b.keys, ...now.keys}) {
-        if (_json(now[k]) == _json(b[k])) continue; // as text: an unknown field may hold a list or a map
+      if (!last.done && !other.done) {
+        row.qty = max(l.qty, r.qty);
+        if (l.kg != null && r.kg != null) row.kg = max(l.kg!, r.kg!);
+      } else if (last.done) {
+        final more = _stillNeeded(other, last, last);
+        if (more != null) other == l ? needed.add(more) : addTheirs(more);
+      }
+    } else if (l == null) {
+      // removed here
+      final more = b.done ? null : _stillNeeded(r, b, null);
+      if (more != null) addTheirs(more);
+    } else {
+      final had = b.toJson(), now = l.toJson(), row = r.toJson();
+      final mineMore = r.done && !b.done ? _stillNeeded(l, b, r) : null;
+      final theirMore = l.done && !b.done ? _stillNeeded(r, b, l) : null;
+      if (mineMore != null) needed.add(mineMore);
+      for (final k in {...had.keys, ...now.keys}) {
+        if (k == 'qty' || k == 'kg') {
+          // the row in the cart says what was bought
+          if (mineMore != null) continue;
+          if (theirMore != null) {
+            row[k] = now[k];
+            continue;
+          }
+        }
+        if (_json(now[k]) == _json(had[k])) continue; // as text: an unknown field may hold a list or a map
         if (now.containsKey(k)) {
-          row[k] = now[k];
+          final (a, m, t) = (had[k], now[k], row[k]);
+          // both asked for more: the larger, whoever syncs last
+          final both = (k == 'qty' || k == 'kg') && a is num && m is num && t is num && m > a && t > a;
+          row[k] = both ? max(m, t) : m;
         } else {
           row.remove(k);
         }
       }
       out.add(ListItem.fromJson(row));
+      if (theirMore != null) addTheirs(theirMore);
     }
   }
+  final added = <ListItem>[];
   for (final l in local) {
-    if (!mine.containsKey(l.id) || was.containsKey(l.id)) continue;
+    if (!mine.containsKey(l.id)) continue;
+    final b = was[l.id];
+    if (b == null) {
+      added.add(l);
+    } else if (!b.done) {
+      if (_stillNeeded(l, b, null) case final more?) needed.add(more); // removed there
+    }
+  }
+  for (final l in [...needed, ...added]) {
+    final raised = needed.contains(l);
+    if (raised && there.contains(l.id)) continue; // already sent, and theirs to change since
     final same = l.done || l.kg != null
         ? null
         : theirs
@@ -180,12 +238,31 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
     if (same == null) {
       out.add(ListItem.fromJson(l.toJson()));
     } else {
-      same.qty = max(same.qty, l.qty);
+      same.qty = raised && onTop ? same.qty + l.qty : max(same.qty, l.qty);
       if (same.note.isEmpty) same.note = l.note;
       _fillExtra(same, l);
     }
   }
   return out;
+}
+
+/// What is still missing of [up], a row that was [had] when both sides last agreed and has more on it since,
+/// after the other side bought it as [got] or removed it (null). Null when nothing is.
+/// The id comes from the request itself, so every phone and every repeat makes the same row.
+ListItem? _stillNeeded(ListItem up, ListItem had, ListItem? got) {
+  if (up.done) return null;
+  up = ListItem.fromJson(up.toJson()); // as every phone reads it
+  int grams(double? kg) => ((kg ?? 0) * 1000).round();
+  final g = up.kg == null || had.kg == null ? 0 : grams(up.kg) - max(grams(had.kg), grams(got?.kg));
+  final qty = up.qty - max(had.qty, got?.qty ?? 0);
+  if (g <= 0 && qty <= 0) return null;
+  return ListItem.fromJson({
+    ...up.toJson(),
+    'id': '${up.id}-${up.ts.toRadixString(36)}-${g > 0 ? grams(up.kg) : up.qty}',
+    'qty': g > 0 ? 1 : qty,
+    'kg': g > 0 ? g / 1000 : null,
+    'added': up.ts,
+  });
 }
 
 /// Two copies became one [row]: unknown fields only the [other] one has are kept too.
@@ -697,7 +774,7 @@ class ShoppingList extends ChangeNotifier {
         _unanswered = null;
         if (lost != null && remote != null && _encode(remote.items) == _encode(lost.merged)) {
           // it did land. Without this, an undo made since then would look like "nothing changed here".
-          take(mergeLists(lost.sent, items, lost.merged));
+          take(mergeLists(lost.sent, items, lost.merged, onTop: true));
           _base = lost.merged;
         }
         if (_unsent) {
@@ -721,7 +798,7 @@ class ShoppingList extends ChangeNotifier {
             return;
           }
           // items may have changed while the write was on its way: keep that on top of what was sent
-          take(mergeLists(sent, items, merged));
+          take(mergeLists(sent, items, merged, onTop: true));
           _base = merged;
           _remoteUpdateTime = updateTime;
           await _saveSynced();
