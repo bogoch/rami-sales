@@ -9,6 +9,8 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
+import 'logic.dart';
+
 /// Critically damped spring (damping ratio 1.0, response ~0.35s): no overshoot.
 final SpringDescription kSpring = SpringDescription.withDampingRatio(
   mass: 1,
@@ -119,6 +121,36 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
         ),
       ),
     ),
+    );
+  }
+}
+
+/// A sum that rolls to its new value, so a change is seen. Screen readers get the final amount only.
+class RollingNis extends StatelessWidget {
+  final double value;
+  final String prefix;
+  final TextStyle style;
+  const RollingNis(this.value, {super.key, this.prefix = '', required this.style});
+
+  @override
+  Widget build(BuildContext context) {
+    final end = '$prefix${nis(value)}';
+    final agorot = nis(value).contains('.');
+    Widget text(double v) {
+      var s = nis(v);
+      if (agorot && !s.contains('.')) s = '$s.00'; // the same digits all the way, so nothing jitters
+      return Text(v == value ? end : '$prefix$s',
+          semanticsLabel: end,
+          maxLines: 1,
+          style: style.copyWith(fontFeatures: const [FontFeature.tabularFigures()]));
+    }
+
+    if (reduceMotion(context)) return text(value);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: value),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      builder: (_, v, __) => text(v),
     );
   }
 }

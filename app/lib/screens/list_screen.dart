@@ -1358,14 +1358,25 @@ class _ListScreenState extends State<ListScreen> {
       FittedBox(
         fit: BoxFit.scaleDown,
         alignment: AlignmentDirectional.centerStart,
-        child: Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700)),
+        child: lines.sum == null
+            ? Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700))
+            : RollingNis(lines.sum!, prefix: 'הערכה: ', style: display(context, 20, weight: FontWeight.w700)),
       ),
-      Text(
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        lines.sub,
-        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-      ),
+      const SizedBox(height: 2),
+      // never cut: what doesn't fit beside goes under, and wraps
+      Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        if (lines.savings case final s?)
+          DecoratedBox(
+            decoration: BoxDecoration(
+                border: Border.all(color: saveGreen(context).withValues(alpha: 0.35)), borderRadius: BorderRadius.circular(8)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              child: Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
+            ),
+          ),
+        if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+      ]),
     ]);
     final buttons = [
       if (_catalog == null)
@@ -1441,10 +1452,11 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Headline and subline of the list's total bar. With no price for any open item, a bold "₪0" would
-/// read as a real estimate, so the headline is the item count and the subline says prices are missing.
+/// The list's total bar: headline, item line, savings and what has no price (apart, so none of them is cut).
+/// [sum] is the headline's amount. With no price for any open item a bold "₪0" would read as a real estimate,
+/// so the headline is the item count and the line under it says prices are missing.
 @visibleForTesting
-({String head, String sub}) totalBarLines({
+({String head, double? sum, String sub, String? savings, String? missing}) totalBarLines({
   required double total,
   required double saved,
   required int unpriced,
@@ -1453,23 +1465,25 @@ class _Pill extends StatelessWidget {
   bool loading = false,
 }) {
   final items = count == 1 ? 'פריט אחד' : '$count פריטים';
+  final cart = inCart > 0 ? '${nis(inCart)} בעגלה' : null;
   if (unpriced >= count && total <= 0) {
     return (
       head: items,
+      sum: null,
       sub: [
         if (loading) 'טוען מחירים…' else count == 1 ? 'עוד אין לו מחיר' : 'עוד אין מחיר לפריטים',
-        if (inCart > 0) '${nis(inCart)} כבר בעגלה',
+        if (cart != null) cart,
       ].join(' · '),
+      savings: null,
+      missing: null,
     );
   }
   return (
     head: 'הערכה: ${nis(total)}',
-    sub: [
-      items,
-      if (inCart > 0) '${nis(inCart)} כבר בעגלה',
-      if (saved > 0.5) 'חוסכים ${nis(saved)} במבצעים',
-      if (unpriced > 0) '$unpriced בלי מחיר',
-    ].join(' · '),
+    sum: total,
+    sub: [items, if (cart != null) cart].join(' · '),
+    savings: saved > 0.5 ? 'חוסכים ${nis(saved)}' : null,
+    missing: unpriced == 0 ? null : (unpriced == 1 ? 'פריט אחד בלי מחיר' : '$unpriced פריטים בלי מחיר'),
   );
 }
 
