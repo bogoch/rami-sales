@@ -11,4 +11,5 @@
 - 19:08 baseline green on 555fb3b: 707 app tests, analyze 0 errors/warnings
 - 19:11 discovery: ideas (sonnet) 10, 120k · design (sonnet) 10, ? · outside (sonnet) 6, 112k · skipped security/bugs/users: nothing changed since last night's review
 - 19:23 Yonatan asked for more product photos and designs that count on them → task 12 (opus), all running builders told
-- 19:29 04 · sonnet · built (tokens ?)
+- 19:29 04 · sonnet · built 196k
+- 19:38 04 · sonnet · SHIP after small fix · build 196k, review 129k
