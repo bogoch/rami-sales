@@ -44,3 +44,4 @@
 - 20:37 Whole-night review: ? tokens, 8 findings, ship; 6 of them → task 15 (opus)
 - 20:39 #06 build 241k then 266k, review 140k then ? · one small fix left
 - 20:42 #15 built d5dc8ac (830 tests), re-review · #06 review 140k then 166k · night review 218k
+- 20:43 #06 c87f0e6 ship · build 275k total · #15 ship · review 218k then ? · final merge of 06+13+15 under full test
