@@ -68,7 +68,7 @@ class PriceMovesView extends StatelessWidget {
     if (moves.isEmpty) {
       return filtered
           ? _empty(context, 'אין שינוי מחיר שמתאים', 'נסו בלי החיפוש או הסינון.')
-          : _empty(context, 'המחירים לא זזו השבוע', 'אף מחיר רגיל לא השתנה ב־2% או יותר.');
+          : _empty(context, 'המחירים לא זזו השבוע', '${suspicious == 0 ? 'אף' : 'חוץ ממה שנראה כטעות בקובץ, אף'} מחיר רגיל לא השתנה ב־2% או יותר.');
     }
     return ListenableBuilder(
       listenable: Listenable.merge([ShoppingList.instance, Watchlist.instance]),

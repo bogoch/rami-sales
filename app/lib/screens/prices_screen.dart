@@ -348,13 +348,15 @@ class _PricesScreenState extends State<PricesScreen> {
     if (h == null) {
       return Center(
         child: _historyFailed
-            ? Column(mainAxisSize: MainAxisSize.min, children: [
-                const Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('לא הצלחתי לטעון את שינויי המחירים. בדקו את החיבור ונסו שוב.',
-                        textAlign: TextAlign.center)),
-                FilledButton.tonal(onPressed: _loadHistory, child: const Text('נסו שוב')),
-              ])
+            ? SingleChildScrollView( // the keyboard may be open
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('לא הצלחתי לטעון את שינויי המחירים. בדקו את החיבור ונסו שוב.',
+                          textAlign: TextAlign.center)),
+                  FilledButton.tonal(onPressed: _loadHistory, child: const Text('נסו שוב')),
+                ]),
+              )
             : const CircularProgressIndicator(semanticsLabel: 'טוען את שינויי המחירים'),
       );
     }
