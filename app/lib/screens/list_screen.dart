@@ -23,6 +23,7 @@ import '../budget.dart';
 import 'budget_recipes.dart';
 import 'compare_sheet.dart';
 import 'deal_card.dart';
+import 'deal_progress.dart';
 import 'household_sheet.dart';
 import 'prices_screen.dart';
 import 'row_motion.dart';
@@ -488,6 +489,19 @@ class _ListScreenState extends State<ListScreen> {
     return dealUnits(d, group + need) > dealUnits(d, group) ? need : 0;
   }
 
+  /// Where this row's "6 ב־₪20" stands: units towards the next pack, or all of it ([filled] == [total]) once
+  /// every unit of the group gets the deal price. Null when there is no such deal to talk about.
+  ({int filled, int total})? _dealProgress(ListItem i, ({double price, Deal? deal, DealItem? item})? p) {
+    final d = p?.deal;
+    if (d == null || i.kg != null || d.buyQty <= 1 || i.done) return null;
+    final buy = d.buyQty.round();
+    final need = _missingForDeal(i, p);
+    if (need > 0) return (filled: buy - need, total: buy);
+    final group = _dealQty(d) ?? i.qty;
+    final complete = group % buy == 0 && dealUnits(d, group) == group && (_costOf(i)?.saved ?? 0) > 0;
+    return complete ? (filled: buy, total: buy) : null;
+  }
+
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) => _basket()[i.id]?.ep;
 
   final _basketCache = <String, Map<String, BasketPrice>>{};
@@ -832,7 +846,7 @@ class _ListScreenState extends State<ListScreen> {
         : _catOfText.putIfAbsent(i.name, () => _catalog?.search(i.name, limit: 1).firstOrNull?.cats.firstOrNull);
     final textDeals = i.done ? const <Deal>[] : _textDeals(i);
     final alt = i.done ? null : _alt(i);
-    final need = _missingForDeal(i, ep);
+    final progress = _dealProgress(i, ep);
     final moved = _sinceAdded(i, ep);
     final d = ep?.deal;
     final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
@@ -982,24 +996,17 @@ class _ListScreenState extends State<ListScreen> {
                               fontWeight: FontWeight.w600),
                         ),
                       ),
-                    if (need > 0)
+                    if (progress != null)
                       // "2 ב־10" with one on the list pays full price: one tap completes the deal
-                      Semantics(
-                        button: true,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            Haptics.commit();
-                            sl.setQty(i.id, i.qty + need);
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 2, bottom: 8),
-                            child: Text(
-                              'הוסיפו $need וקבלו ${offerText(d!)}\u00A0‹', // the chevron never wraps alone
-                              style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ),
+                      DealProgress(
+                        key: const ValueKey('deal'),
+                        filled: progress.filled,
+                        total: progress.total,
+                        offer: offerText(d!),
+                        onComplete: () {
+                          Haptics.commit();
+                          sl.setQty(i.id, i.qty + progress.total - progress.filled);
+                        },
                       ),
                     if (overLimit)
                       Padding(
@@ -1380,11 +1387,27 @@ class _ListScreenState extends State<ListScreen> {
           tooltip: 'עוד אחד',
           icon: const Icon(Icons.add_rounded, size: 20),
           onPressed: () {
-            Haptics.select();
+            // the unit that completes a deal is felt more than the others
+            _missingForDeal(i, _priceOf(i)) == 1 ? Haptics.commit() : Haptics.select();
             sl.setQty(i.id, i.qty + 1);
           },
         ),
       ]);
+
+  /// Whether the headline fits beside the bar's buttons at its own size, not shrunk to something hard to read.
+  bool _sumFits(String head, double width, int count) {
+    double measure(String text, TextStyle? style) => (TextPainter(
+            text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)),
+            textDirection: Directionality.of(context),
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1)
+          ..layout())
+        .width;
+    var buttons = widget.settings.myStores.length > 1 ? 48.0 : 0.0;
+    // the store-mode button: its words, plus the icon and padding around them
+    if (count >= 2) buttons += measure('אני בסופר', Theme.of(context).textTheme.labelLarge) + 68;
+    return measure(head, display(context, 20, weight: FontWeight.w700)) <= width - buttons;
+  }
 
   Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
@@ -1444,13 +1467,15 @@ class _ListScreenState extends State<ListScreen> {
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          // large text on a narrow phone: the buttons go under the total, so the sum is read whole
-          child: roomyRow(context)
-              ? Row(children: [Expanded(child: sum), ...buttons])
-              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                  sum,
-                  Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
-                ]),
+          // large text on a narrow phone, or a long sum: the buttons go under the total, so it is read whole
+          child: LayoutBuilder(
+            builder: (context, box) => roomyRow(context) && _sumFits(lines.head, box.maxWidth, count)
+                ? Row(children: [Expanded(child: sum), ...buttons])
+                : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    sum,
+                    Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
+                  ]),
+          ),
         ),
       ),
     );

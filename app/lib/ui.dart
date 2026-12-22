@@ -18,6 +18,9 @@ final SpringDescription kSpring = SpringDescription.withDampingRatio(
   ratio: 1.0,
 );
 
+/// A small overshoot, for the rare moment something is completed (a deal's last unit).
+final SpringDescription kPopSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 520, ratio: 0.55);
+
 /// Press-in is faster than release (response ~0.16s): the finger should feel the press at once.
 final SpringDescription kPressSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 1500, ratio: 1.0);
 
