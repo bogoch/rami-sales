@@ -39,7 +39,7 @@ class _PriceChartState extends State<PriceChart> {
     final reg = hv == null ? null : h.regular[hv];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SizedBox(
-        height: MediaQuery.textScalerOf(context).scale(22),
+        height: MediaQuery.textScalerOf(context).scale(11) * 2,
         width: double.infinity,
         child: FittedBox(
           fit: BoxFit.scaleDown,

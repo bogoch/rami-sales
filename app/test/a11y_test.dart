@@ -231,6 +231,29 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
   },
 };
 
+/// Android 14+ enlarges big letters less than small ones: its table for the largest setting (×2.0).
+class _AndroidLargest extends TextScaler {
+  const _AndroidLargest();
+  static const _from = [0.0, 8.0, 10.0, 12.0, 14.0, 18.0, 20.0, 24.0, 30.0, 100.0];
+  static const _to = [0.0, 16.0, 20.0, 24.0, 26.0, 30.0, 34.0, 36.0, 38.0, 100.0];
+
+  @override
+  double scale(double fontSize) {
+    for (var i = 1; i < _from.length; i++) {
+      if (fontSize > _from[i]) continue;
+      return _to[i - 1] + (fontSize - _from[i - 1]) * (_to[i] - _to[i - 1]) / (_from[i] - _from[i - 1]);
+    }
+    return fontSize;
+  }
+
+  // not exactly 2: MediaQuery compares only this number, and would miss the change from plain ×2.0
+  @override
+  double get textScaleFactor => 1.999;
+}
+
+/// Set by a test to use a scaler of its own instead of the plain ×n one.
+final _scaler = ValueNotifier<TextScaler?>(null);
+
 /// A short figure broken over two lines ("−26" / "%") doesn't overflow, but can't be read.
 void _brokenFigures(String where, Set<String> problems) {
   for (final e in find.byType(RichText).evaluate()) {
@@ -277,13 +300,19 @@ void main() {
             t.view.devicePixelRatio = 1;
             t.view.physicalSize = const Size(390, 844);
             t.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+            addTearDown(() => _scaler.value = null);
             addTearDown(t.view.reset);
             addTearDown(t.platformDispatcher.clearAllTestValues);
             final settings = Settings();
             ShoppingList.debugCanShare = true;
             await loadAll(settings);
             invalidateCatalogs();
-            await t.pumpWidget(RamiSalesApp(settings: settings, api: Api(), updater: Updater()));
+            await t.pumpWidget(ValueListenableBuilder(
+              valueListenable: _scaler,
+              builder: (context, scaler, app) =>
+                  MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: scaler), child: app!),
+              child: RamiSalesApp(settings: settings, api: Api(), updater: Updater()),
+            ));
             await _settle(t);
             await _screens[screen]!(t);
             expect(find.text(_sign[screen]!), findsWidgets);
@@ -349,13 +378,17 @@ void main() {
           final at = RegExp(r'file://\S+/lib/(\S+)').firstMatch(d.toString())?.group(1);
           spills.add('$where: ${d.exceptionAsString().split('\n').first} $at');
         };
-        for (final width in [320.0, 390.0]) {
-          for (final scale in [1.0, 1.3, 1.6, 2.0]) {
-            where = '${width.round()}px ×$scale';
+        for (final width in [320.0, 360.0, 390.0]) {
+          for (final scale in [1.0, 1.15, 1.3, 1.6, 2.0, null]) {
+            where = '${width.round()}px ${scale == null ? 'Android 14 largest' : '×$scale'}';
+            _scaler.value = scale == null ? const _AndroidLargest() : null;
             t.view.physicalSize = Size(width, width == 320 ? 640 : 844);
-            t.platformDispatcher.textScaleFactorTestValue = scale;
+            t.platformDispatcher.textScaleFactorTestValue = scale ?? 2;
             await t.pump();
             await t.pump(const Duration(milliseconds: 500));
+            if (scale == null) {
+              expect(MediaQuery.textScalerOf(t.element(find.byType(Navigator).first)), isA<_AndroidLargest>());
+            }
             await _scrollThrough(t, () => _brokenFigures(where, spills));
           }
         }
@@ -363,5 +396,26 @@ void main() {
         expect(spills, isEmpty, reason: spills.join('\n'));
       });
     }
+
+    screenTest('list: the total is read whole', screen: 'list', checks: (t) async {
+      final cut = <String>[];
+      for (final width in [320.0, 360.0, 390.0]) {
+        for (final scale in [1.0, 1.15, 1.3, 1.6, 2.0]) {
+          t.view.physicalSize = Size(width, 844);
+          t.platformDispatcher.textScaleFactorTestValue = scale;
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 500));
+          final head = find.textContaining(RegExp(r'^הערכה: ₪[\d.,]+$'));
+          expect(head, findsOneWidget);
+          final text = t.renderObject<RenderParagraph>(find.descendant(of: head, matching: find.byType(RichText)));
+          final need = text.getMaxIntrinsicWidth(double.infinity);
+          final at = t.getRect(head);
+          if (text.size.width < need - 0.5 || at.left < 0 || at.right > width) {
+            cut.add('${width.round()}px ×$scale: ${text.size.width.round()} of ${need.round()}');
+          }
+        }
+      }
+      expect(cut, isEmpty, reason: cut.join('\n'));
+    });
   });
 }

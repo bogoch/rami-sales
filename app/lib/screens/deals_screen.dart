@@ -384,13 +384,13 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
             SliverToBoxAdapter(child: _searchField(cs)),
             if (_cats.isNotEmpty)
               SliverToBoxAdapter(
-                  child: SizedBox(height: 70 + MediaQuery.textScalerOf(context).scale(22), child: _groupTiles())),
+                  child: SizedBox(height: 70 + MediaQuery.textScalerOf(context).scale(11) * 2, child: _groupTiles())),
             if (_segment == 0 && _query.isEmpty && _group == null && good.length >= 3)
               SliverToBoxAdapter(child: _hero(good, file!)),
             SliverPersistentHeader(
               pinned: true,
               delegate: _HeaderDelegate(
-                height: MediaQuery.textScalerOf(context).scale(60).clamp(60.0, 84.0),
+                height: (MediaQuery.textScalerOf(context).scale(15) * 4).clamp(60.0, 84.0),
                 child: Glass(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -673,8 +673,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
           child: Text('הכי שווים היום', style: display(context, 19, weight: FontWeight.w700)),
         ),
         SizedBox(
-          // grows with the phone's text size so the big numbers never overflow the card
-          height: MediaQuery.textScalerOf(context).scale(150).clamp(150.0, 320.0),
+          // grows with the phone's text size so the big numbers never overflow the card; measured by a text-sized
+          // number, because Android 14+ enlarges big sizes less
+          height: (MediaQuery.textScalerOf(context).scale(15) * 10).clamp(150.0, 320.0),
           child: PageView.builder(
             controller: _heroCtl,
             padEnds: false,
@@ -862,7 +863,7 @@ class _GroupTile extends StatelessWidget {
       onTap: onTap,
       pressedScale: 0.94,
       child: SizedBox(
-        width: MediaQuery.textScalerOf(context).scale(74).clamp(74.0, 96.0),
+        width: (MediaQuery.textScalerOf(context).scale(12) * 74 / 12).clamp(74.0, 96.0),
         child: Column(children: [
           AnimatedContainer(
             duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 200),

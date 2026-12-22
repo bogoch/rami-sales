@@ -758,7 +758,7 @@ class _ListScreenState extends State<ListScreen> {
     final coupon = _couponText(i, ep);
     final byOther = sl.household != null && i.by.isNotEmpty && i.by != sl.me;
     // the weight stepper is wider than the unit one, so it moves down sooner
-    final roomy = roomyRow(context, need: _weighted(i) ? 340 : 260);
+    final roomy = roomyRow(context, need: _weighted(i) ? 330 : 260);
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
@@ -1285,8 +1285,12 @@ class _ListScreenState extends State<ListScreen> {
     final lines = totalBarLines(
         total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null && _loadingCatalog);
     final sum = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      Text(lines.head,
-          maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: display(context, 20, weight: FontWeight.w700)),
+      // shrinks rather than cuts: a sum without its last digits is a wrong sum
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700)),
+      ),
       Text(
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
