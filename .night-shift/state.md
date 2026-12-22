@@ -29,3 +29,4 @@
 - 20:07 M1 review 168k: logic fix → builder. #12 fixed (763 tests), re-review
 - 20:10 #12 landed cddc5e6 (763 tests) · build 238k then 279k, review 144k then ?
 - 20:11 #01 fixed · build 237k then 268k, review 166k then ? · ship; #12 review 144k then 165k
+- 20:17 #08 · sonnet · built · build ? · 737 tests pass, review running
