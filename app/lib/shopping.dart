@@ -359,11 +359,13 @@ class ShoppingList extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------------ operations
+  /// A change is done once it is saved on the phone; the household gets it behind that, however weak the
+  /// reception is ([syncError] says when it couldn't). [pull] waits for the sync.
   Future<void> _apply(ListOp op) async {
     op(items);
     await _saveLocal();
     notifyListeners();
-    if (household != null) await _sync();
+    if (household != null) unawaited(_sync());
   }
 
   Future<void> addItem(String name, {String? code, int qty = 1}) =>
@@ -671,7 +673,11 @@ class ShoppingList extends ChangeNotifier {
     var conflicts = 0;
     var started = _epoch, quiet = !_opened;
     var news = ListChanges.none;
+    // most polls bring nothing: the screens are told only when something they show is different
+    final shown = (syncError, outOfReach);
+    var changed = false;
     void take(List<ListItem> next) {
+      changed = changed || _encode(next) != _encode(items);
       news = joinChanges(news, listChanges(items, next));
       items = next;
     }
@@ -740,8 +746,9 @@ class ShoppingList extends ChangeNotifier {
       _failed(e is String || e is FormatException || e is Error ? _unavailable : 'אין קליטה', poll);
     } finally {
       _running = null;
+      final tell = changed || syncing || (syncError, outOfReach) != shown;
       syncing = false;
-      notifyListeners();
+      if (tell) notifyListeners();
       if (!quiet && started == _epoch && !news.isEmpty) _fromOthers.add(news);
     }
   }
@@ -816,7 +823,7 @@ class ShoppingList extends ChangeNotifier {
     await _saveSynced();
     await _p?.setString('household', code);
     notifyListeners();
-    if (_unsent) await _sync();
+    if (_unsent) unawaited(_sync()); // joined already; sending this phone's rows can wait for reception
     startPolling();
   }
 

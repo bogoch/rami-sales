@@ -88,7 +88,9 @@ void main() {
       expect(server.writes, 0);
 
       await sl.toggleDone('m');
+      await sl.pull();
       await sl.addItem('לחם', code: '9');
+      await sl.pull();
       expect(sl.syncError, isNull);
       expect(server.row('m')['done'], isTrue);
       for (final o in odd) {
@@ -107,7 +109,9 @@ void main() {
       final sl = await open();
       server.loseNextWriteResponse = true;
       await sl.toggleDone('m');
+      await sl.pull();
       await sl.toggleDone('m');
+      await sl.pull();
       expect(server.row('m')['done'], isFalse);
       expect(server.rows, hasLength(2));
     });
@@ -118,6 +122,7 @@ void main() {
       final sl = ShoppingList();
       await sl.load();
       await sl.joinHousehold(_code);
+      await sl.pull();
       sl.stopPolling();
       expect(server.rows.map((r) => r['id']), unorderedEquals(['m', 'b']));
       expect(server.row('m')['qty'], '3 packs');
@@ -139,6 +144,7 @@ void main() {
       }
       server.put(jsonEncode([_row('m')]));
       await sl.toggleDone('m');
+      await sl.pull();
       expect(sl.syncError, isNull);
     });
   });
@@ -181,6 +187,7 @@ void main() {
       expect(server.writes, 0); // reading an odd row is not a change
 
       await a.addItem('לחם', code: '9');
+      await a.pull();
       expect(a.syncError, isNull);
       expect(server.writes, 1);
       for (var i = 0; i < 3; i++) {
@@ -241,8 +248,10 @@ void main() {
       server.put(jsonEncode([_row('m', more), _row('b')]));
       var sl = await open();
       await sl.toggleDone('m');
+      await sl.pull();
       sl = await open();
       await sl.setQty('m', 3);
+      await sl.pull();
       for (final raw in [server.data!, (await stored('shoppingList'))!, (await stored('listBase'))!]) {
         final m = (jsonDecode(raw) as List).firstWhere((r) => r['id'] == 'm') as Map;
         expect(m, allOf(containsPair('doneBy', 'דנה'), containsPair('qty', 3), containsPair('done', true)));

@@ -80,7 +80,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     s.addListener(_onSettings);
     widget.updater.addListener(_onSettings);
     Watchlist.instance.addListener(_onSettings);
-    ShoppingList.instance.addListener(_onSettings);
+    ShoppingList.instance.addListener(_onList);
     _load();
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
@@ -172,8 +172,13 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     s.removeListener(_onSettings);
     widget.updater.removeListener(_onSettings);
     Watchlist.instance.removeListener(_onSettings);
-    ShoppingList.instance.removeListener(_onSettings);
+    ShoppingList.instance.removeListener(_onList);
     super.dispose();
+  }
+
+  /// The badge and the deals on what's on the list. The home-screen widget doesn't show the list, so it stays as is.
+  void _onList() {
+    if (mounted) setState(() {});
   }
 
   void _onSettings() {

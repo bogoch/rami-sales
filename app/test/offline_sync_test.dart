@@ -172,9 +172,11 @@ void main() {
     server.loseNextWriteResponse = true;
     await sl.addItem('מוצר 1', code: '1');
     await sl.pull();
+    await sl.pull();
     expect(server.row('1')['qty'], 2);
     server.loseNextWriteResponse = true;
     await sl.addItem('לחם', code: '2');
+    await sl.pull();
     await sl.pull();
     expect(server.rows, hasLength(2));
     expect(sl.items, hasLength(2));
@@ -195,6 +197,7 @@ void main() {
     final sl = await open();
     server.beforeWrite = () => server.edit((r) => r.add(_row('x', '7')));
     await sl.toggleDone('m');
+    await sl.pull();
     expect(server.rows!.map((r) => r['code']), ['1', '7']);
     expect(server.row('1')['done'], isTrue);
   });
@@ -227,6 +230,7 @@ void main() {
     final sl = await open();
     server.rows = null;
     await sl.toggleDone('m');
+    await sl.pull();
     expect(server.rows, hasLength(2));
     expect(sl.items, hasLength(2));
   });
@@ -263,6 +267,7 @@ void main() {
     final cart = sl.items.where((i) => i.done).toList();
     server.loseNextWriteResponse = true;
     await sl.clearDone();
+    await sl.pull();
     expect(server.rows, hasLength(1));
     server.offline = true; // the undo itself has no reception either
     for (final i in cart) {
@@ -275,7 +280,9 @@ void main() {
 
     server.loseNextWriteResponse = true;
     await sl.toggleDone('e');
+    await sl.pull();
     await sl.toggleDone('e');
+    await sl.pull();
     expect(server.row('3')['done'], isFalse);
     expect(item(sl, '3').done, isFalse);
   });
@@ -299,6 +306,7 @@ void main() {
       sl.leaveHousehold();
     };
     await sl.toggleDone('m');
+    await sl.pull();
     expect(sl.household, isNull);
     expect(sl.items, hasLength(2));
     expect((await SharedPreferences.getInstance()).containsKey('listBase'), isFalse);
@@ -318,6 +326,7 @@ void main() {
       }();
     };
     await sl.toggleDone('m');
+    await sl.pull();
     await reload;
     await sl.pull();
     expect(server.rows!.map((r) => r['code']), ['1', '2']);
@@ -331,6 +340,7 @@ void main() {
     await sl.load();
     await sl.addItem('לחם', code: '2');
     await sl.joinHousehold(_code);
+    await sl.pull();
     sl.stopPolling();
     expect(server.rows!.map((r) => r['code']), ['1', '2']);
     expect(sl.items, hasLength(2));
