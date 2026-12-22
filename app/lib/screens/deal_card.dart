@@ -11,125 +11,105 @@ import '../ui.dart';
 import '../shopping.dart';
 import '../watch.dart';
 
+/// A deal in one quiet row: photo, name, the price (with how many to buy), the old price, and what it depends on.
+/// The rest is in the deal's sheet.
 class DealCard extends StatelessWidget {
   final Deal deal;
   final DateTime dataDate;
   final String storeName;
+  /// What was searched for: the row is named after the product that matches.
+  final String query;
+  /// Sorted by price per kg / litre: the number the order follows is shown.
+  final bool perUnit;
   /// One visible tap from a deal to the list (the swipe stays as a shortcut).
   /// It gets the button's context, for the product to take off from.
   final ValueChanged<BuildContext>? onAdd;
-  const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd});
+  const DealCard(
+      {super.key,
+      required this.deal,
+      required this.dataDate,
+      required this.storeName,
+      this.query = '',
+      this.perUnit = false,
+      this.onAdd});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final it = deal.best;
-    final ending = endingText(deal, DateTime.now());
-    final fresh = isNew(deal, dataDate);
-    // running for months: a calm hint that there's no rush (an ending date wins when it's close)
-    final steady = ending == null && isAlwaysOn(deal, dataDate);
     final pu = unitLabel(it.unit);
-    final showPU = pu != null && it.promoPU != null && it.regPU != it.regular;
+    final condition = conditionText(deal);
+    final left = daysLeft(deal, DateTime.now());
+    // the last two days are always said; earlier, only when nothing else is
+    final ending = condition.isEmpty || (left != null && left <= 1) ? endingText(deal, DateTime.now()) : null;
+    final more = [if (condition.isNotEmpty) condition, if (ending != null) ending].join(' · ');
+    final regular = nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1)); // "2 ב־20" vs two at full price
+    final small = tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
+    final photo = cardPhoto(context);
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+    return ColoredBox(
+      color: cs.surface, // covers the swipe's colour until it is swiped
       child: Pressable(
+        pressedScale: 0.98,
         onTap: () => showDealSheet(context, deal, storeName),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(color: cs.shadow.withValues(alpha: 0.06), blurRadius: 16, offset: const Offset(0, 4)),
-            ],
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // large text on a narrow phone: the prices need the picture's width, or "₪129.90" breaks in two
-              if (roomyRow(context)) ...[
-                ProductImage(
-                    code: deal.best.code,
-                    size: cardPhoto(context),
-                    fallback: CategoryTile.forDeal(deal, size: cardPhoto(context))),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text.rich(
+        child: Row(children: [
+          const SizedBox(width: 20),
+          ProductImage(code: it.code, size: photo, fallback: CategoryTile.forDeal(deal, size: photo)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 80),
+              padding: const EdgeInsetsDirectional.fromSTEB(0, 10, 12, 10),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant, width: 0.5))),
+              child: Row(children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text.rich(
                         TextSpan(children: [
                           if (Watchlist.instance.watched(deal))
                             WidgetSpan(
                               alignment: PlaceholderAlignment.middle,
                               child: Padding(
                                 padding: const EdgeInsetsDirectional.only(end: 4),
-                                child: Icon(Icons.notifications_active_rounded, size: 15, color: cs.primary),
+                                child: Icon(Icons.notifications_active_rounded,
+                                    size: 16, color: cs.primary, semanticLabel: 'במעקב'),
                               ),
                             ),
-                          TextSpan(text: deal.desc),
+                          TextSpan(text: deal.isComplex ? deal.desc : dealName(deal, query)),
+                          if (!deal.isComplex && deal.items.length > 1)
+                            TextSpan(text: ' ועוד\u00A0${deal.items.length - 1}', style: small),
                         ]),
-                        style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w600, height: 1.25),
                         maxLines: 2,
-                        overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 2),
-                    // the count is the useful part, so only the name gets cut
-                    Row(children: [
-                      Flexible(
-                        child: Text(it.name,
-                            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis),
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.bodyLarge,
                       ),
-                      if (deal.items.length > 1)
-                        Text(' ועוד ${deal.items.length - 1}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                    ]),
-                    if (!deal.isComplex) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.end,
-                        spacing: 8,
-                        children: [
-                          Text(offerText(deal), style: display(context, 18, weight: FontWeight.w700)),
-                          Text(
-                            '${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}', // "2 ב־20" vs two at full price
-                            style: tt.bodyMedium?.copyWith(
-                              decoration: TextDecoration.lineThrough,
-                              color: cs.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                      if (showPU)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 2),
-                          child: Text('${nis(it.promoPU!)} $pu · במקום ${nis(it.regPU!)}',
-                              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                        ),
+                      if (!deal.isComplex)
+                        Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
+                          Text(offerText(deal), style: display(context, 18, weight: FontWeight.w700).copyWith(height: 1.3)),
+                          Text(regular,
+                              semanticsLabel: 'במקום $regular',
+                              style: small?.copyWith(decoration: TextDecoration.lineThrough)),
+                        ]),
+                      if (perUnit && pu != null && it.promoPU != null) Text('${nis(it.promoPU!)} $pu', style: small),
+                      // never cut: a price without its condition would mislead
+                      if (more.isNotEmpty)
+                        Text(more, style: small?.copyWith(color: deal.isComplex ? null : cs.primary)),
                     ],
-                    if (fresh || ending != null || steady || deal.tags.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Wrap(spacing: 6, runSpacing: 4, children: [
-                        if (fresh) _Tag('חדש היום', color: cs.tertiaryContainer, fg: cs.onTertiaryContainer),
-                        if (ending != null) _Tag(ending, color: cs.errorContainer, fg: cs.onErrorContainer),
-                        if (steady) const _Tag('תמיד במבצע'),
-                        for (final t in tagTexts(deal)) _Tag(t),
-                      ]),
-                    ],
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 12),
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                ConstrainedBox(constraints: const BoxConstraints(maxWidth: 76), child: _PctBadge(deal: deal)),
-                if (onAdd != null) _AddButton(deal: deal, onAdd: onAdd!),
+                if (onAdd != null) ...[
+                  const SizedBox(width: 8),
+                  _AddButton(deal: deal, onAdd: onAdd!),
+                ],
               ]),
-            ],
+            ),
           ),
-        ),
+        ]),
       ),
     );
   }
@@ -151,19 +131,18 @@ class _AddButton extends StatelessWidget {
         final on = sl.isOpen(deal.best.name, deal.best.code);
         return IconButton(
           tooltip: on ? 'כבר ברשימה' : 'הוסף לרשימה',
-          // looks 36 like before (44 with compact density), but always takes a 48 tap target
+          // looks 36, but always takes a 48 tap target
           visualDensity: VisualDensity.standard,
           style: IconButton.styleFrom(
             minimumSize: const Size(36, 36),
             tapTargetSize: MaterialTapTargetSize.padded,
-            backgroundColor: on ? null : cs.secondaryContainer,
-            foregroundColor: cs.onSecondaryContainer,
+            backgroundColor: on ? null : cs.surfaceContainerHigh,
+            foregroundColor: cs.onSurface,
             disabledForegroundColor: saveGreen(context),
           ),
           icon: AnimatedSwitcher(
             duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180),
-            child: Icon(on ? Icons.playlist_add_check_rounded : Icons.add_shopping_cart_rounded,
-                key: ValueKey(on), size: 20),
+            child: Icon(on ? Icons.check_rounded : Icons.add_rounded, key: ValueKey(on), size: 20),
           ),
           onPressed: on
               ? null
@@ -173,71 +152,6 @@ class _AddButton extends StatelessWidget {
                 },
         );
       },
-    );
-  }
-}
-
-class _PctBadge extends StatelessWidget {
-  final Deal deal;
-  const _PctBadge({required this.deal});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    if (deal.isComplex) {
-      return Container(
-        width: 52,
-        height: 52,
-        decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(16)),
-        child: Icon(deal.tags.contains('gift') ? Icons.card_giftcard_rounded : Icons.help_outline_rounded,
-            color: cs.onSecondaryContainer),
-      );
-    }
-    // one spoken phrase instead of four separate nodes
-    return Semantics(
-      label: 'הנחה ${deal.pct.round()} אחוז, חיסכון ${money(deal.best.save * deal.buyQty)} שקל',
-      excludeSemantics: true,
-      child: Column(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text('${deal.pct.round()}%',
-              textDirection: TextDirection.ltr,
-              style: display(context, 26, weight: FontWeight.w700, color: pctColor(context, deal.pct))),
-        ),
-        Text('הנחה', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w500)),
-        const SizedBox(height: 6),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text('${nis(deal.best.save * deal.buyQty)}',
-              textDirection: TextDirection.ltr,
-              style: display(context, 14, weight: FontWeight.w700, color: cs.onSurface)),
-        ),
-        Text('חיסכון', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
-      ],
-    ),
-    );
-  }
-}
-
-class _Tag extends StatelessWidget {
-  final String text;
-  final Color? color;
-  final Color? fg;
-  const _Tag(this.text, {this.color, this.fg});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color ?? (cs.brightness == Brightness.dark ? cs.surfaceContainerHighest : cs.surfaceContainerHigh),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(text,
-          style: TextStyle(fontSize: 11.5, letterSpacing: 0.1, fontWeight: FontWeight.w500, color: fg ?? cs.onSurfaceVariant)),
     );
   }
 }
@@ -274,6 +188,7 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
             const SizedBox(height: 10),
             Text(
               [
+                if (isNew(deal, DateTime.now())) 'חדש היום',
                 if (isAlwaysOn(deal, DateTime.now())) 'תמיד במבצע, מאז ${deal.start!.day}.${deal.start!.month}.${deal.start!.year}',
                 if (deal.end != null) 'בתוקף עד ${deal.end!.day}.${deal.end!.month}.${deal.end!.year}',
                 ...tagTexts(deal),

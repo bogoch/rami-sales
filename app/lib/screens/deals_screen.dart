@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,6 +52,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   int _loads = 0; // the network answered, or the app came back: the list and prices tabs check theirs
   bool _catsChecked = false; // the saved categories were compared with the current ones
   String _query = '';
+  bool _searching = false; // the search field is open
+  final _searchFocus = FocusNode();
+  final _listTop = GlobalKey(); // just above the categories, for getting back to the start of the deals
   final _searchCtl = TextEditingController();
   String? _group; // selected category group, null = all
   int _segment = 0; // 0 = good deals, 1 = gifts & complex
@@ -190,6 +194,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   void dispose() {
     Fingers.unwatch();
     _searchCtl.dispose();
+    _searchFocus.dispose();
     WidgetsBinding.instance.removeObserver(this);
     notificationTabRequested.removeListener(_onNotificationTap);
     sharedListText.removeListener(_onSharedText);
@@ -385,18 +390,12 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final file = _file;
-    final filter = Filter(query: _query, groupCats: _group == null ? null : _groups[_group]);
-    var good = file == null ? <Deal>[] : goodDeals(file.deals, s, filter);
-    var complex = file == null ? <Deal>[] : complexDeals(file.deals, s, filter);
-    final codes = _ourCodes();
-    _oursCount = good.where((d) => _isOurs(d, codes)).length;
-    if (_group == _ours) {
-      good = good.where((d) => _isOurs(d, codes)).toList();
-      complex = complex.where((d) => _isOurs(d, codes)).toList();
-    }
+    final (:good, :complex) = _found();
     final shown = _segment == 0 ? good : complex;
+    // the big cards stay as they are while a category is chosen, so the categories don't move under the finger
+    final best = file == null || _segment != 0 || _query.isNotEmpty ? const <Deal>[] : goodDeals(file.deals, s, const Filter());
 
-    final deals = RefreshIndicator(
+    final deals = ColoredBox(color: cs.surface, child: RefreshIndicator(
         onRefresh: () => _load(manual: true),
         edgeOffset: MediaQuery.paddingOf(context).top + 96,
         child: CustomScrollView(
@@ -413,7 +412,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               // the store line lives inside the expanded header, so the first deals start higher
               flexibleSpace: Glass(
                 child: _DealsHeader(
-                  title: 'מבצעי רמי',
+                  title: 'מבצעים',
                   subtitle: Text(
                     [
                       'סניף ${s.storeName}',
@@ -431,62 +430,39 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                 ),
               ),
               actions: [
-                PopupMenuButton<SortBy>(
-                  icon: const Icon(Icons.swap_vert_rounded),
-                  tooltip: 'מיון',
-                  initialValue: s.sort,
-                  onSelected: (v) {
-                    Haptics.select();
-                    s.setSort(v);
-                  },
-                  itemBuilder: (_) => [
-                    for (final e in sortLabels.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
-                  ],
+                IconButton(
+                  icon: Icon(_searching ? Icons.close_rounded : Icons.search_rounded),
+                  tooltip: _searching ? 'סגירת החיפוש' : 'חיפוש במבצעים',
+                  onPressed: _searching ? _closeSearch : _openSearch,
                 ),
-                IconButton(icon: const Icon(Icons.tune_rounded), tooltip: 'הגדרות', onPressed: _openSettings),
+                IconButton(
+                  // a dot while something other than the plain deals is shown
+                  icon: Badge(isLabelVisible: _segment != 0, smallSize: 8, child: const Icon(Icons.tune_rounded)),
+                  tooltip: 'סינון ומיון',
+                  onPressed: _openFilter,
+                ),
                 const SizedBox(width: 4),
               ],
             ),
-            SliverToBoxAdapter(child: _searchField(cs)),
+            if (_searching) SliverToBoxAdapter(child: _searchField(cs)),
+            if (best.length >= 3) SliverToBoxAdapter(child: _hero(best)),
+            SliverToBoxAdapter(key: _listTop, child: const SizedBox.shrink()),
             if (_cats.isNotEmpty)
-              SliverToBoxAdapter(
-                  child: SizedBox(height: 70 + MediaQuery.textScalerOf(context).scale(11) * 2, child: _groupTiles())),
-            if (_segment == 0 && _query.isEmpty && _group == null && good.length >= 3)
-              SliverToBoxAdapter(child: _hero(good, file!)),
-            SliverPersistentHeader(
-              pinned: true,
-              delegate: _HeaderDelegate(
-                height: (MediaQuery.textScalerOf(context).scale(15) * 4).clamp(60.0, 84.0),
-                child: Glass(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<int>(
-                            showSelectedIcon: false,
-                            segments: [
-                              ButtonSegment(value: 0, label: Text('מבצעים · ${good.length}')),
-                              ButtonSegment(
-                                  value: 1,
-                                  label: Text('מתנות ומורכבים · ${complex.length}',
-                                      maxLines: 1, overflow: TextOverflow.ellipsis)),
-                            ],
-                            selected: {_segment},
-                            onSelectionChanged: (v) {
-                              Haptics.select();
-                              setState(() => _segment = v.first);
-                            },
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              SliverPersistentHeader(
+                pinned: true,
+                delegate: _HeaderDelegate(
+                  height: (MediaQuery.textScalerOf(context).scale(15) * 1.4 + 35).clamp(56.0, 96.0),
+                  child: Glass(child: _groupPills()),
                 ),
               ),
-            ),
+            if (_segment == 1)
+              SliverToBoxAdapter(
+                child: _Notice(
+                  text: 'מתנות ומבצעים מורכבים · ${complex.length}',
+                  action: 'חזרה למבצעים',
+                  onAction: () => setState(() => _segment = 0),
+                ),
+              ),
             if (widget.updater.available != null)
               SliverToBoxAdapter(
                 child: _Notice(
@@ -513,8 +489,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               ),
             if (_loading && file == null)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-                sliver: SliverList.builder(itemCount: 5, itemBuilder: (_, i) => const _SkeletonCard()),
+                padding: const EdgeInsets.only(bottom: 32),
+                sliver: SliverList.builder(itemCount: 6, itemBuilder: (_, i) => const _SkeletonCard()),
               )
             else if (_error != null && file == null)
               SliverFillRemaining(hasScrollBody: false, child: _errorView())
@@ -532,12 +508,12 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                       : (_query.isNotEmpty || _group != null)
                           ? 'נקה חיפוש'
                           : 'שינוי הסף',
-                  onAction: (_query.isNotEmpty || _group != null) ? _clearSearch : _openSettings,
+                  onAction: (_query.isNotEmpty || _group != null) ? _clearSearch : _openFilter,
                 ),
               )
             else
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                padding: const EdgeInsets.only(bottom: 32),
                 sliver: SliverList.builder(
                   itemCount: shown.length,
                   itemBuilder: (_, i) => Appear(
@@ -557,6 +533,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                         deal: shown[i],
                         dataDate: file!.generated,
                         storeName: s.storeName,
+                        query: _query,
+                        perUnit: s.sort == SortBy.perUnit,
                       ),
                     )),
                   ),
@@ -564,16 +542,17 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               ),
           ],
         ),
-      );
+      ));
 
     final watchCount = file == null ? 0 : Watchlist.instance.matches(liveDeals(file.deals), hiddenTags: s.hiddenTags).length;
     int listCount() => ShoppingList.instance.openCount;
     Widget tab(int i, Widget Function() build) => _visited.contains(i) ? build() : const SizedBox.shrink();
 
     return PopScope(
-      canPop: _tab == 0, // Android back from another tab goes to the deals first
+      canPop: _tab == 0 && !_searching, // Android back from another tab goes to the deals first, and closes a search
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _goTab(0);
+        if (didPop) return;
+        _tab == 0 ? _closeSearch() : _goTab(0);
       },
       child: Scaffold(
         body: TabFade(
@@ -637,7 +616,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         persist: false,
         duration: Duration(seconds: 6),
-        content: Text('החלקה שמאלה מוסיפה לרשימה, ימינה מסתירה. או לחצו על סל הקניות בכרטיס.'),
+        content: Text('החלקה שמאלה מוסיפה לרשימה, ימינה מסתירה. אפשר גם ללחוץ על הפלוס.'),
       ));
     } finally {
       _tipPending = false;
@@ -660,7 +639,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     if (r == null) return null;
     final rtl = Directionality.of(card) == TextDirection.rtl;
     final p = cardPhoto(card);
-    return Rect.fromLTWH(rtl ? r.right - 16 - p : r.left + 16, r.top + 20, p, p);
+    return Rect.fromLTWH(rtl ? r.right - 20 - p : r.left + 20, r.top + (r.height - p) / 2, p, p);
   }
 
   Future<void> _addToList(Deal d, Rect? from) async {
@@ -699,6 +678,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
         child: TextField(
           controller: _searchCtl,
+          focusNode: _searchFocus,
           textInputAction: TextInputAction.search,
           onChanged: (v) => setState(() => _query = v.trim()),
           decoration: InputDecoration(
@@ -716,30 +696,127 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         ),
       );
 
-  Widget _groupTiles() {
-    final groups = _groups.keys.toList();
-    Widget tile(String label, GroupStyle st, bool selected, VoidCallback onTap) => _GroupTile(
-          label: label,
-          style: st,
-          selected: selected,
-          onTap: () {
-            Haptics.select();
-            onTap();
-          },
-        );
-    return ListView(
-      scrollDirection: Axis.horizontal,
-      physics: kScrollPhysics,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      children: [
-        tile('הכל', const GroupStyle(Color(0xFFD62828), 'basket'), _group == null,
-            () => setState(() => _group = null)),
-        if (_oursCount > 0 || _group == _ours)
-          tile('בשבילנו', const GroupStyle(Color(0xFFC2416B), 'heart'), _group == _ours,
-              () => setState(() => _group = _group == _ours ? null : _ours)),
-        for (final g in groups)
-          tile(_shortGroup(g), CategoryStyles.group(g), _group == g, () => setState(() => _group = _group == g ? null : g)),
-      ],
+  Widget _groupPills() => ListView(
+        scrollDirection: Axis.horizontal,
+        physics: kScrollPhysics,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        children: [
+          _TextPill('הכל', selected: _group == null, onTap: () => _pick(null)),
+          if (_oursCount > 0 || _group == _ours)
+            _TextPill('בשבילנו', selected: _group == _ours, onTap: () => _pick(_group == _ours ? null : _ours)),
+          for (final g in _groups.keys)
+            _TextPill(_shortGroup(g), selected: _group == g, onTap: () => _pick(_group == g ? null : g)),
+        ],
+      );
+
+  /// Another category: from its first deal, not from the middle of the previous one.
+  void _pick(String? group) {
+    setState(() => _group = group);
+    final top = _listTop.currentContext?.findRenderObject();
+    if (top == null || !_dealsScroll.hasClients) return;
+    final at = RenderAbstractViewport.of(top).getOffsetToReveal(top, 0).offset;
+    if (_dealsScroll.offset > at) _dealsScroll.jumpTo(at);
+  }
+
+  /// What passes the settings, the search and the chosen category.
+  ({List<Deal> good, List<Deal> complex}) _found() {
+    final file = _file;
+    if (file == null) return (good: const [], complex: const []);
+    final filter = Filter(query: _query, groupCats: _group == null ? null : _groups[_group]);
+    var good = goodDeals(file.deals, s, filter);
+    var complex = complexDeals(file.deals, s, filter);
+    final codes = _ourCodes();
+    // of every category, so the word stays in its place while another one is chosen
+    _oursCount = goodDeals(file.deals, s, Filter(query: _query)).where((d) => _isOurs(d, codes)).length;
+    if (_group == _ours) {
+      good = good.where((d) => _isOurs(d, codes)).toList();
+      complex = complex.where((d) => _isOurs(d, codes)).toList();
+    }
+    return (good: good, complex: complex);
+  }
+
+  void _openSearch() {
+    Haptics.select();
+    setState(() => _searching = true);
+    if (_dealsScroll.hasClients) _dealsScroll.jumpTo(0);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _searchFocus.requestFocus());
+  }
+
+  void _closeSearch() {
+    Haptics.select();
+    _searchCtl.clear();
+    setState(() {
+      _searching = false;
+      _query = '';
+    });
+  }
+
+  /// Everything that decides which deals are shown and in what order, behind one button.
+  void _openFilter() {
+    Haptics.select();
+    ScaffoldMessenger.of(context).clearSnackBars();
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => ListenableBuilder(
+        listenable: s,
+        builder: (context, _) => StatefulBuilder(builder: (context, refresh) {
+          final (:good, :complex) = _found();
+          final tt = Theme.of(context).textTheme;
+          Widget title(String t) => Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 4), child: Text(t, style: tt.titleSmall));
+          Widget pills(List<Widget> children) =>
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Wrap(children: children));
+          void show(int segment) {
+            setState(() => _segment = segment);
+            refresh(() {});
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                title('מה להציג'),
+                pills([
+                  _TextPill('מבצעים · ${good.length}', selected: _segment == 0, onTap: () => show(0)),
+                  _TextPill('מתנות ומורכבים · ${complex.length}', selected: _segment == 1, onTap: () => show(1)),
+                ]),
+                title('מה קודם'),
+                pills([
+                  for (final e in sortLabels.entries)
+                    _TextPill(e.value, selected: s.sort == e.key, onTap: () => s.setSort(e.key)),
+                ]),
+                title('הנחה של לפחות ${s.minPct.round()}%'),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Slider(
+                    value: s.minPct.clamp(10, 80),
+                    min: 10,
+                    max: 80,
+                    divisions: 14,
+                    label: '${s.minPct.round()}%',
+                    semanticFormatterCallback: (v) => 'הנחה של לפחות ${v.round()} אחוז',
+                    onChanged: (v) {
+                      if (v.round() != s.minPct.round()) Haptics.select();
+                      s.setThresholds(pct: v);
+                    },
+                  ),
+                ),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                  leading: const Icon(Icons.settings_outlined),
+                  title: const Text('כל ההגדרות'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _openSettings();
+                  },
+                ),
+              ]),
+            ),
+          );
+        }),
+      ),
     );
   }
 
@@ -754,35 +831,29 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       }[g] ??
       g;
 
-  Widget _hero(List<Deal> good, DealsFile file) {
+  Widget _hero(List<Deal> good) {
     // strongest deals that don't need a coupon/insurance, falling back to anything
     var top = good.where((d) => !d.tags.contains('insurance') && !d.tags.contains('coupon')).toList();
     if (top.length < 3) top = List.of(good);
     top.sort((a, b) => b.pct.compareTo(a.pct));
     top = top.take(6).toList();
     return Padding(
-      padding: const EdgeInsets.only(top: 4, bottom: 6),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-          child: Text('הכי שווים היום', style: display(context, 19, weight: FontWeight.w700)),
-        ),
-        SizedBox(
-          // grows with the phone's text size so the big numbers never overflow the card; measured by a text-sized
-          // number, because Android 14+ enlarges big sizes less
-          height: (MediaQuery.textScalerOf(context).scale(15) * 10).clamp(150.0, 320.0),
-          child: PageView.builder(
-            controller: _heroCtl,
-            padEnds: false,
-            physics: kScrollPhysics,
-            itemCount: top.length,
-            itemBuilder: (_, i) => Padding(
-              padding: EdgeInsetsDirectional.only(start: i == 0 ? 16 : 6, end: 6),
-              child: _HeroCard(deal: top[i], storeName: s.storeName),
-            ),
+      padding: const EdgeInsets.only(top: 4, bottom: 8),
+      child: SizedBox(
+        // grows with the phone's text size so the big numbers never overflow the card; measured by a text-sized
+        // number, because Android 14+ enlarges big sizes less
+        height: (MediaQuery.textScalerOf(context).scale(15) * 10).clamp(150.0, 320.0),
+        child: PageView.builder(
+          controller: _heroCtl,
+          padEnds: false,
+          physics: kScrollPhysics,
+          itemCount: top.length,
+          itemBuilder: (_, i) => Padding(
+            padding: EdgeInsetsDirectional.only(start: i == 0 ? 16 : 6, end: 6),
+            child: _HeroCard(deal: top[i], storeName: s.storeName),
           ),
         ),
-      ]),
+      ),
     );
   }
 
@@ -942,50 +1013,43 @@ class _Notice extends StatelessWidget {
   }
 }
 
-class _GroupTile extends StatelessWidget {
+/// A choice written in words: quiet until it is the chosen one.
+class _TextPill extends StatelessWidget {
   final String label;
-  final GroupStyle style;
   final bool selected;
   final VoidCallback onTap;
-  const _GroupTile({required this.label, required this.style, required this.selected, required this.onTap});
+  const _TextPill(this.label, {required this.selected, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
     return Pressable(
       selected: selected,
-      onTap: onTap,
-      pressedScale: 0.94,
-      child: SizedBox(
-        width: (MediaQuery.textScalerOf(context).scale(12) * 74 / 12).clamp(74.0, 96.0),
-        child: Column(children: [
-          AnimatedContainer(
-            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 200),
-            curve: Curves.easeOut,
-            width: 54,
-            height: 54,
+      pressedScale: 0.96,
+      onTap: () {
+        Haptics.select();
+        onTap();
+      },
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: AnimatedContainer(
+            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: selected ? style.color : style.color.withValues(alpha: dark ? 0.22 : 0.12),
-              borderRadius: BorderRadius.circular(18),
-            ),
-            alignment: Alignment.center,
-            child: PIcon(
-              style.icon,
-              size: 28,
-              color: selected ? Colors.white : (dark ? Color.lerp(style.color, Colors.white, 0.35)! : Color.lerp(style.color, Colors.black, 0.2)!),
-            ),
+                color: cs.secondaryContainer.withValues(alpha: selected ? 1 : 0), borderRadius: BorderRadius.circular(20)),
+            child: Text(label,
+                softWrap: false,
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.4,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? cs.onSecondaryContainer : cs.onSurfaceVariant,
+                )),
           ),
-          const SizedBox(height: 6),
-          Text(label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? cs.onSurface : cs.onSurfaceVariant,
-              )),
-        ]),
+        ),
       ),
     );
   }
@@ -1001,6 +1065,7 @@ class _HeroCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final dark = cs.brightness == Brightness.dark;
     final it = deal.best;
+    final condition = conditionText(deal);
     // One warm surface for every card: the ink of the snackbars in light mode, a lifted step in dark mode.
     // The discount is in brand red, and the product itself has the other half.
     final bg = dark ? cs.surfaceContainerHighest : cs.inverseSurface;
@@ -1012,22 +1077,26 @@ class _HeroCard extends StatelessWidget {
     final words = [
       FittedBox(
         fit: BoxFit.scaleDown, // "62%" never breaks in two
-        child: Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+        child: Text('${deal.pct.round()}%',
+            textDirection: TextDirection.ltr,
+            semanticsLabel: '${deal.pct.round()} אחוז הנחה',
+            style: display(context, 36, color: red)),
       ),
-      const SizedBox(height: 2),
-      Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
     ];
     final offer = [
       Text(deal.desc,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
+          style: TextStyle(color: fg, fontSize: 16, fontWeight: FontWeight.w600, height: 1.25)),
       const SizedBox(height: 2),
-      Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
-          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 12.5)),
+      Text(
+          [
+            '${offerText(deal)}, במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
+            if (condition.isNotEmpty) condition,
+          ].join(' · '),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: muted, fontSize: 13)),
     ];
     Widget column(List<Widget> children) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: children);
     return Pressable(
@@ -1072,42 +1141,31 @@ class _HeroCard extends StatelessWidget {
   }
 }
 
-/// The shape of a deal card while the first load runs: static, no shimmer.
+/// The shape of a deal's row while the first load runs: static, no shimmer.
 class _SkeletonCard extends StatelessWidget {
   const _SkeletonCard();
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final block = cs.surfaceContainerHigh;
+    final block = Theme.of(context).colorScheme.surfaceContainerHigh;
     Widget bar(double w, double h) =>
         Container(width: w, height: h, decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(6)));
+    final photo = cardPhoto(context);
     return Semantics(
       label: 'טוען מבצעים',
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 5),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: cs.brightness == Brightness.dark ? cs.surfaceContainer : cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(20),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: Row(children: [
+          Container(width: photo, height: photo, decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(14))),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              bar(double.infinity, 14),
+              const SizedBox(height: 10),
+              bar(96, 18),
+            ]),
           ),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(width: 64, height: 64, decoration: BoxDecoration(color: block, borderRadius: BorderRadius.circular(14))),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                bar(double.infinity, 14),
-                const SizedBox(height: 8),
-                bar(120, 12),
-                const SizedBox(height: 14),
-                bar(80, 18),
-              ]),
-            ),
-            const SizedBox(width: 12),
-            bar(44, 30),
-          ]),
-        ),
+        ]),
       ),
     );
   }

@@ -211,7 +211,7 @@ Future<void> _menu(WidgetTester t, String item) async {
 
 /// Text that shows the screen was really reached.
 const _sign = {
-  'deals': 'הכי שווים היום',
+  'deals': 'הכל', // the first category
   'deal sheet': 'מוצרים במבצע (2)',
   'prices': '7 מוצרים בסניף',
   'product sheet': 'מחיר רגיל',
@@ -224,6 +224,7 @@ const _sign = {
   'household sheet': 'קוד הבית:',
   'join a household': 'קיבלתם הודעה עם קוד?',
   'watch': 'אני עוקב אחרי',
+  'deals filter': 'מה קודם',
   'settings': 'הסניפים שלי',
   'budget sheet': 'שנו תקציב',
   'recipes sheet': 'מתכון חדש',
@@ -295,7 +296,11 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await _tap(t, find.byTooltip('שיתוף עם הבית'));
   },
   'watch': (t) => _tab(t, 'מעקב'),
-  'settings': (t) => _tap(t, find.byTooltip('הגדרות')),
+  'deals filter': (t) => _tap(t, find.byTooltip('סינון ומיון')),
+  'settings': (t) async {
+    await _tap(t, find.byTooltip('סינון ומיון'));
+    await _tap(t, find.text('כל ההגדרות'));
+  },
   'budget sheet': (t) async {
     await _tab(t, 'רשימה');
     await _menu(t, 'תקציב והוצאות');

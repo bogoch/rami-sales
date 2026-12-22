@@ -94,6 +94,29 @@ List<String> tagTexts(Deal d) {
   return out;
 }
 
+/// What the price depends on, in full words, for a deal's row; "" when it is simply the price.
+/// How many to buy is not here: it is written with the price itself ([offerText]).
+String conditionText(Deal d) => [
+      for (final t in tagTexts(d))
+        if (t == tagLabels['coupon'])
+          'בקופון, צריך לגזור'
+        else if (t == tagLabels['club'])
+          'לחברי מועדון'
+        else if (t != tagLabels['complex'])
+          t,
+    ].join(' · ');
+
+/// The product a deal's row is named after: the best one, or the one that was searched for.
+String dealName(Deal d, [String query = '']) {
+  final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+  bool has(DealItem it) => words.every(it.name.toLowerCase().contains);
+  if (words.isEmpty || has(d.best)) return d.best.name;
+  for (final it in d.items) {
+    if (has(it)) return it.name;
+  }
+  return d.desc; // found by the deal's own words
+}
+
 /// What the promo asks you to buy, e.g. "2 ב-₪20" or "₪9.90".
 String offerText(Deal d) {
   final it = d.best;

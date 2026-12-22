@@ -64,8 +64,8 @@ BorderRadius plateRadius(double side) => BorderRadius.circular((side * 0.24).cla
 /// The photo at the top of a product's sheet; large text on a narrow phone needs the width for the name.
 double sheetPhoto(BuildContext context) => roomyRow(context) ? 116 : 72;
 
-/// The photo on a deal card: the narrowest phones keep the price's width.
-double cardPhoto(BuildContext context) => roomyRow(context, need: 340) ? 80 : 64;
+/// The photo on a deal's row: large text on a narrow phone keeps the price's width.
+double cardPhoto(BuildContext context) => roomyRow(context) ? 56 : 44;
 
 /// Haptics only for meaningful moments (selection change, commit).
 class Haptics {
@@ -476,14 +476,9 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
           return Stack(children: [
             if (dx.abs() > 1)
               Positioned.fill(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      // solid from the first pixel so the white label is always readable; only the content grows
-                      color: color,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
+                child: Container(
+                    // solid from the first pixel so the white label is always readable; only the content grows
+                    color: color,
                     padding: const EdgeInsets.symmetric(horizontal: 22),
                     alignment: dx > 0 ? Alignment.centerLeft : Alignment.centerRight,
                     child: Transform.scale(
@@ -494,7 +489,6 @@ class _SwipeActionsState extends State<SwipeActions> with SingleTickerProviderSt
                         Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600)),
                       ]),
                     ),
-                  ),
                 ),
               ),
             Transform.translate(offset: Offset(dx, 0), child: child),
