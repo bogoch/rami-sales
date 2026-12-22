@@ -18,6 +18,8 @@ Leftovers of 19.12 re-checked: 25 (ETag) dropped again (can't verify, small win)
 11 [v3 S-M low] "לא היה על המדף" in store mode. (leftover, ideas 9)
 12 [v2 S low] "אני בדרך לסופר, חסר משהו?" WhatsApp. (outside 7)
 
+18 [v3 S low] Recipe total says how many ingredients have no price (like the list does). (from 15)
+
 ## Design / polish
 13 [v3 S-M low] Accessibility guideline tests (targets, labels, contrast), large text. (outside 8)
 14 [v3 S low] Calmer rows: who added it only when it's someone else, no lonely wrapped words, no "לא ידוע" brand. (design 7-9)

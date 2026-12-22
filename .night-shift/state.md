@@ -1,7 +1,7 @@
-## עכשיו (02:03)
-רץ: 02, 15 בסקירה · 08 מצב סופר לשניים
-נכנסו: 4 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 07 הזמנה והצטרפות לרשימה המשותפת
+## עכשיו (02:11)
+רץ: 02 בסקירה · 08 מצב סופר לשניים · 10 תזכורות מהרשימה המשותפת
+נכנסו: 5 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: 15 חיפוש שמוצא את המוצר שהקלדת
 בריאות: טסטים pass (216 app, 24 pipeline) · analyze 0 errors
 הבא בתור: 04 קליטה חלשה · 06 פריט שהולך לאיבוד · 08 עדכון חי במצב סופר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית stop
@@ -15,3 +15,4 @@
 - 01:58 14 · sonnet · calmer list rows, 'לא ידוע' hidden → main (review SHIP)
 - 02:01 01 · opus · two people ticking/finishing → main (review SHIP)
 - 02:03 07 · opus · WhatsApp invite, paste-to-join, Hebrew errors, confirms → main (review FIX once, then SHIP)
+- 02:11 15 · opus · search ranks by meaning, honest recipe ingredient prices → main (review FIX once, then SHIP; 0 lost matches in 5,764 queries)
