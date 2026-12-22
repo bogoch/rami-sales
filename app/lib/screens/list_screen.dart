@@ -567,12 +567,6 @@ class _ListScreenState extends State<ListScreen> {
               icon: Icon(sl.household != null ? Icons.group_rounded : Icons.group_add_outlined),
               onPressed: () => showHouseholdSheet(context),
             ),
-          if (done.isNotEmpty)
-            IconButton(
-              tooltip: 'סיימתי קנייה: שמור את הסכום ונקה את מה שבעגלה',
-              icon: const Icon(Icons.remove_done_rounded),
-              onPressed: () => _finishTrip(done),
-            ),
         ],
       ),
       body: Column(children: [
@@ -625,10 +619,21 @@ class _ListScreenState extends State<ListScreen> {
                         ],
                         if (done.isNotEmpty)
                           Padding(
-                            padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
-                            child: Text(
-                                ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
-                                style: tt.titleSmall),
+                            padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 0, 4),
+                            child: Row(children: [
+                              Expanded(
+                                child: Text(
+                                    ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
+                                    style: tt.titleSmall),
+                              ),
+                              const SizedBox(width: 8),
+                              // as in store mode: saves the trip and clears what is in the cart
+                              FilledButton.tonalIcon(
+                                icon: const Icon(Icons.check_rounded, size: 18),
+                                label: const Text('סיימתי'),
+                                onPressed: () => _finishTrip(done),
+                              ),
+                            ]),
                           ),
                         for (final i in done) _row(i),
                       ],

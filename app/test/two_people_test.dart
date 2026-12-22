@@ -407,7 +407,7 @@ void main() {
     }
 
     Future<void> finish(WidgetTester t) async {
-      await t.tap(find.byIcon(Icons.remove_done_rounded));
+      await t.tap(find.text('סיימתי'));
       await settle(t);
       expect(find.text('סיימתם קנייה'), findsOneWidget);
     }
@@ -417,6 +417,19 @@ void main() {
       await t.tap(find.text('שמור'));
       await settle(t);
     }
+
+    onServer('the list has one button for it, beside "בעגלה", only when something is in the cart', (t) async {
+      await start(t, [_row('1'), _row('2')], list());
+      expect(find.text('סיימתי'), findsNothing);
+      await t.tap(find.text('מוצר 1'));
+      await t.tap(find.text('מוצר 2')); // nothing left to pick: no store-mode button either
+      await settle(t);
+      final b = find.ancestor(of: find.text('סיימתי'), matching: find.bySubtype<FilledButton>());
+      expect(b, findsOneWidget);
+      expect(t.getSize(b).height, greaterThanOrEqualTo(48));
+      expect((t.getCenter(b).dy - t.getCenter(find.textContaining('בעגלה · 2')).dy).abs(), lessThan(2));
+      expect(find.byIcon(Icons.remove_done_rounded), findsNothing);
+    });
 
     onServer('what the partner ticks while the dialog is open stays on the list', (t) async {
       await start(t, [_row('1', done: true), _row('2'), _row('3')], list());

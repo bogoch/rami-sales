@@ -236,7 +236,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
               const Divider(height: 24),
               if (trips.isEmpty)
                 Text(
-                  'כאן יופיעו הקניות. בסוף קנייה לחצו "סיימתי" ברשימה, והסכום יישמר',
+                  'כאן יופיעו הקניות. בסוף קנייה לחצו "סיימתי" ליד "בעגלה" ברשימה, והסכום יישמר',
                   style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
               if (trips.isNotEmpty)
