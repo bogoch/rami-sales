@@ -1,9 +1,9 @@
-## עכשיו (02:13)
-רץ: 04+06 קליטה חלשה ופריט שהולך לאיבוד · 08 מצב סופר לשניים · 10 תזכורות
-נכנסו: 6 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 02 שורה פגומה לא עוצרת סנכרון
-בריאות: טסטים pass (216 app, 24 pipeline) · analyze 0 errors
-הבא בתור: M1 שיתוף הודעה לרשימה · 11 לא היה על המדף · 13 נגישות
+## עכשיו (02:16)
+רץ: 04+06 קליטה חלשה · 08 מצב סופר לשניים (תיקון אחרי סקירה) · M1 שיתוף הודעה לרשימה
+נכנסו: 7 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: 10 תזכורות לפי הרשימה המשותפת העדכנית
+בריאות: טסטים pass (341 app, 24 pipeline) · analyze 0 errors
+הבא בתור: 11 לא היה על המדף · 13 נגישות · 05, 17, 18
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית stop
 
 ## Log
@@ -18,3 +18,4 @@
 - 02:11 15 · opus · search ranks by meaning, honest recipe ingredient prices → main (review FIX once, then SHIP; 0 lost matches in 5,764 queries)
 - 02:12 02 · opus · robust shared list parsing, unknown fields kept, corrupt local list never deletes → main (review SHIP; 3-phone simulation)
 - 02:13 02 landed after a one-line merge with 07 (joinHousehold)
+- 02:16 10 · opus · Thursday/ending reminders read the shared list fresh, read-only → main 0599038 (review FIX once)
