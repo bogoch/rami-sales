@@ -757,6 +757,8 @@ class _ListScreenState extends State<ListScreen> {
     final overLimit = !i.done && cap != null && i.qty > cap;
     final coupon = _couponText(i, ep);
     final byOther = sl.household != null && i.by.isNotEmpty && i.by != sl.me;
+    // the weight stepper is wider than the unit one, so it moves down sooner
+    final roomy = roomyRow(context, need: _weighted(i) ? 340 : 260);
     return Dismissible(
       key: ValueKey(i.id),
       direction: DismissDirection.horizontal,
@@ -920,9 +922,10 @@ class _ListScreenState extends State<ListScreen> {
                         child: Text('המבצע עד $cap יח׳, השאר במחיר מלא',
                             style: tt.bodySmall?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
                       ),
+                    if (!i.done && !roomy) Align(alignment: AlignmentDirectional.centerEnd, child: _qty(i)),
                   ]),
                 ),
-                if (!i.done) _qty(i),
+                if (!i.done && roomy) _qty(i),
               ]),
             ),
           ),
@@ -1231,7 +1234,11 @@ class _ListScreenState extends State<ListScreen> {
           sl.setKg(i.id, kg - step(false));
         },
       ),
-      Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+      Flexible(
+        child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(_kgText(kg), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14))),
+      ),
       IconButton(
         constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
         padding: EdgeInsets.zero,
@@ -1277,47 +1284,52 @@ class _ListScreenState extends State<ListScreen> {
     final cs = Theme.of(context).colorScheme;
     final lines = totalBarLines(
         total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null && _loadingCatalog);
+    final sum = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(lines.head,
+          maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: display(context, 20, weight: FontWeight.w700)),
+      Text(
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        lines.sub,
+        style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
+      ),
+    ]);
+    final buttons = [
+      if (_catalog == null)
+        Semantics(
+          label: 'טוען מחירים',
+          child: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+        )
+      else if (widget.settings.myStores.length > 1)
+        IconButton(
+          tooltip: 'השווה סניפים',
+          icon: const Icon(Icons.compare_arrows_rounded),
+          onPressed: () {
+            Haptics.select();
+            showCompareSheet(context, widget.settings, widget.api, _skip);
+          },
+        ),
+      if (count >= 2) ...[
+        const SizedBox(width: 6),
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
+          label: const Text('אני בסופר'),
+          onPressed: _storeMode,
+        ),
+      ],
+    ];
     return Glass(
       child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(lines.head,
-                    maxLines: 1, softWrap: false, overflow: TextOverflow.fade, style: display(context, 20, weight: FontWeight.w700)),
-                Text(
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  lines.sub,
-                  style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant),
-                ),
-              ]),
-            ),
-            if (_catalog == null)
-              Semantics(
-                label: 'טוען מחירים',
-                child: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-              )
-            else if (widget.settings.myStores.length > 1)
-              IconButton(
-                tooltip: 'השווה סניפים',
-                icon: const Icon(Icons.compare_arrows_rounded),
-                onPressed: () {
-                  Haptics.select();
-                  showCompareSheet(context, widget.settings, widget.api, _skip);
-                },
-              ),
-            if (count >= 2) ...[
-              const SizedBox(width: 6),
-              FilledButton.tonalIcon(
-                icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
-                label: const Text('אני בסופר'),
-                onPressed: _storeMode,
-              ),
-            ],
-          ]),
+          // large text on a narrow phone: the buttons go under the total, so the sum is read whole
+          child: roomyRow(context)
+              ? Row(children: [Expanded(child: sum), ...buttons])
+              : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  sum,
+                  Row(mainAxisAlignment: MainAxisAlignment.end, children: buttons),
+                ]),
         ),
       ),
     );

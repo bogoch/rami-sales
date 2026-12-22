@@ -47,8 +47,11 @@ class DealCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ProductImage(code: deal.best.code, size: 64, fallback: CategoryTile.forDeal(deal, size: 64)),
-              const SizedBox(width: 12),
+              // large text on a narrow phone: the prices need the picture's width, or "₪129.90" breaks in two
+              if (roomyRow(context)) ...[
+                ProductImage(code: deal.best.code, size: 64, fallback: CategoryTile.forDeal(deal, size: 64)),
+                const SizedBox(width: 12),
+              ],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -201,9 +204,12 @@ class _PctBadge extends StatelessWidget {
         ),
         Text('הנחה', style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant, fontWeight: FontWeight.w500)),
         const SizedBox(height: 6),
-        Text('${nis(deal.best.save * deal.buyQty)}',
-            textDirection: TextDirection.ltr,
-            style: display(context, 14, weight: FontWeight.w700, color: cs.onSurface)),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text('${nis(deal.best.save * deal.buyQty)}',
+              textDirection: TextDirection.ltr,
+              style: display(context, 14, weight: FontWeight.w700, color: cs.onSurface)),
+        ),
         Text('חיסכון', style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant)),
       ],
     ),
@@ -475,6 +481,7 @@ class DealPill extends StatelessWidget {
       decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
       child: Text(text,
           textDirection: ltr ? TextDirection.ltr : null,
+          textScaler: TextScaler.noScaling, // the line it sits in already enlarges it
           style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
     );
   }

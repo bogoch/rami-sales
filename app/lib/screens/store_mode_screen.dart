@@ -657,13 +657,29 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final leaving = _leaving.containsKey(i.id);
     final flash = _flash.contains(i.id);
     final fast = reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180);
+    final roomy = roomyRow(context);
+    final amount = i.kg == null && i.qty <= 1
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            // a quantity, not a deal tag: neutral
+            decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+            child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
+                textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cs.onSurface)),
+          );
     return Padding(
       key: _rowKeys.putIfAbsent(i.id, GlobalKey.new),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Semantics(
         button: true,
         checked: leaving,
-        label: [i.name, if (price != null) price, if (i.note.isNotEmpty) i.note].join(', '),
+        label: [
+          i.name,
+          if (i.kg != null) kgText(i.kg!) else if (i.qty > 1) 'כמות ${i.qty}', // how many to take
+          if (price != null) price,
+          if (i.note.isNotEmpty) i.note,
+        ].join(', '),
         onTap: () => _tick(i),
         // the long press, by name, in the screen reader's actions menu
         customSemanticsActions: {const CustomSemanticsAction(label: notOnShelfText): () => _notOnShelf(i)},
@@ -709,17 +725,10 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                       style: TextStyle(fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
                 if (i.note.isNotEmpty)
                   Text(i.note, style: TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: cs.onSurface)),
+                if (!roomy && amount != null) amount, // large text: under the name, which keeps its width
               ]),
             ),
-            if (i.kg != null || i.qty > 1)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                // a quantity, not a deal tag: neutral
-                decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
-                child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
-                    textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cs.onSurface)),
-              ),
+            if (roomy && amount != null) amount,
           ]),
           ),
         ),

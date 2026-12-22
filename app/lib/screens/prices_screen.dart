@@ -182,7 +182,13 @@ class _PricesScreenState extends State<PricesScreen> {
         ),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(children: [
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: newList.isEmpty ? WrapAlignment.spaceBetween : WrapAlignment.start,
+              children: [
             FilterChip(
               label: const Text('רק במבצע'),
               selected: _promoOnly,
@@ -192,7 +198,6 @@ class _PricesScreenState extends State<PricesScreen> {
               },
             ),
             if (newList.isNotEmpty) ...[
-              const SizedBox(width: 8),
               FilterChip(
                 label: Text('חדש על המדף · ${newList.length}'),
                 selected: _newOnly,
@@ -202,10 +207,10 @@ class _PricesScreenState extends State<PricesScreen> {
                 },
               ),
             ],
-            const Spacer(),
             if (cat != null && newList.isEmpty)
               Text('${grouped(cat.products.length)} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
           ]),
+          ),
         ),
         Expanded(
           child: cat == null
@@ -326,8 +331,11 @@ class _PricesScreenState extends State<PricesScreen> {
         if (p.newSince != null)
           'חדש מ־${int.parse(p.newSince!.substring(8))}.${int.parse(p.newSince!.substring(5, 7))}',
       ].join(' · ')),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
+      // the row's height comes from the name, so two large prices shrink a little rather than spill out of it
+      trailing: FittedBox(
+       fit: BoxFit.scaleDown,
+       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           Text(nis(ep.price),
@@ -344,6 +352,7 @@ class _PricesScreenState extends State<PricesScreen> {
                   color: cs.onSurfaceVariant,
                 )),
         ],
+       ),
       ),
       onTap: () => _sheet(p),
     );
@@ -700,9 +709,12 @@ class _ProductSheetState extends State<ProductSheet> {
 
   Widget _line(String label, String value, {Color? color}) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(children: [
-          Expanded(child: Text(label)),
-          Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
-        ]),
+        child: SizedBox(
+          width: double.infinity,
+          child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, children: [
+            Text(label),
+            Text(value, style: TextStyle(fontWeight: FontWeight.w600, color: color)),
+          ]),
+        ),
       );
 }

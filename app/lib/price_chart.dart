@@ -39,9 +39,13 @@ class _PriceChartState extends State<PriceChart> {
     final reg = hv == null ? null : h.regular[hv];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       SizedBox(
-        height: 22,
-        child: hv == null || eff == null
-            ? Row(children: [
+        height: MediaQuery.textScalerOf(context).scale(22),
+        width: double.infinity,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: hv == null || eff == null
+            ? Row(mainAxisSize: MainAxisSize.min, children: [
                 _legend(cs.primary, 'מחיר בפועל', dashed: false),
                 const SizedBox(width: 14),
                 _legend(cs.outline, 'מחיר רגיל', dashed: true),
@@ -51,10 +55,15 @@ class _PriceChartState extends State<PriceChart> {
                 '${reg != null && reg - eff > 0.005 ? ' (רגיל ${nis(reg)})' : ''}',
                 style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
+        ),
       ),
       const SizedBox(height: 6),
       LayoutBuilder(builder: (context, c) {
-        return GestureDetector(
+        // the drawing itself says nothing to a screen reader
+        return Semantics(
+         label: 'גרף המחיר ב־${h.days.length} הימים האחרונים',
+         child: GestureDetector(
+          excludeFromSemantics: true,
           behavior: HitTestBehavior.opaque,
           onTapDown: (e) => _pick(e.localPosition, c.maxWidth),
           onHorizontalDragUpdate: (e) => _pick(e.localPosition, c.maxWidth),
@@ -74,6 +83,7 @@ class _PriceChartState extends State<PriceChart> {
               label: tt.bodySmall!.copyWith(color: cs.onSurfaceVariant, fontSize: 11),
             ),
           ),
+         ),
         );
       }),
       const SizedBox(height: 4),

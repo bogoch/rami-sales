@@ -28,6 +28,11 @@ Color saveGreen(BuildContext context) =>
 
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
+/// Whether a row still has room for side columns beside its text. Large system text on a narrow phone leaves a
+/// name a few letters wide: then pictures get smaller and buttons move under it. [need] is in points of normal text.
+bool roomyRow(BuildContext context, {double need = 260}) =>
+    MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) >= need;
+
 /// Haptics only for meaningful moments (selection change, commit).
 class Haptics {
   static void select() => HapticFeedback.selectionClick();

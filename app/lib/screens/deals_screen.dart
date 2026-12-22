@@ -674,7 +674,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         ),
         SizedBox(
           // grows with the phone's text size so the big numbers never overflow the card
-          height: MediaQuery.textScalerOf(context).scale(150).clamp(150.0, 250.0),
+          height: MediaQuery.textScalerOf(context).scale(150).clamp(150.0, 320.0),
           child: PageView.builder(
             controller: _heroCtl,
             padEnds: false,
@@ -921,7 +921,11 @@ class _HeroCard extends StatelessWidget {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+                FittedBox(
+                  fit: BoxFit.scaleDown, // "62%" never breaks in two
+                  child: Text('${deal.pct.round()}%',
+                      textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+                ),
                 const SizedBox(height: 2),
                 Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
                     maxLines: 1,

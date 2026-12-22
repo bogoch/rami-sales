@@ -180,7 +180,11 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                 ),
               ]),
               const SizedBox(height: 12),
-              Text('${nis(spent)}', style: display(context, 40)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text('${nis(spent)}', style: display(context, 40)),
+              ),
               Text(
                 budget == null
                     ? (trips.isEmpty ? 'עוד אין קניות בחודש הזה' : trips.length == 1 ? 'בקנייה אחת' : 'ב־${trips.length} קניות')
