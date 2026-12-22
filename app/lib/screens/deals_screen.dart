@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:quick_actions/quick_actions.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../already_on_list.dart';
 import '../background.dart';
 import '../best_seen.dart';
 import '../category_style.dart';
@@ -585,10 +586,11 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       ));
   }
 
-  void _addToList(Deal d) {
+  Future<void> _addToList(Deal d) async {
     final it = d.best;
     final qty = d.buyQty > 1 ? d.buyQty.round() : 1;
-    ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
+    final grown = await ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
+    if (!mounted || sayAlreadyOnList(ScaffoldMessenger.of(context), grown)) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(persist: false, 

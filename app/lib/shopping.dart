@@ -123,6 +123,9 @@ typedef NewLine = ({String name, String? code, int qty, double? kg, String note}
 /// What [ShoppingList.addLines] did for one line: a new row, or an open one that grew by [amount].
 typedef LineAdded = ({String id, bool fresh, double amount, String noteWas, String note});
 
+/// An open row that [ShoppingList.addItem] found already on the list: its amount before, and now.
+typedef Grown = ({String id, String name, String? code, int qtyWas, double? kgWas, int qty, double? kg});
+
 typedef ListOp = void Function(List<ListItem> items);
 
 const _ridAlphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -549,8 +552,48 @@ class ShoppingList extends ChangeNotifier {
     if (household != null) unawaited(_sync());
   }
 
-  Future<void> addItem(String name, {String? code, int qty = 1}) =>
-      _apply((list) => _addTo(list, name, code: code, qty: qty));
+  /// Returns the row that was already open and grew instead (for [undoAdd]), null when it is a new one.
+  Future<Grown?> addItem(String name, {String? code, int qty = 1}) async {
+    Grown? grown;
+    await _apply((list) => grown = _addTo(list, name, code: code, qty: qty));
+    return grown;
+  }
+
+  /// Takes back an [addItem] that made an open row grow: only what it added goes, so a change the partner made
+  /// meanwhile stays. Never below what was there before, and what was bought stays as it is.
+  Future<void> undoAdd(Grown g) => _apply((list) {
+        final was = g.kgWas ?? g.qtyWas, added = (g.kg ?? g.qty) - was;
+        void takeBack(ListItem x) {
+          final now = x.kg ?? x.qty;
+          if (now <= was) return; // lowered since: nothing of this is left in it
+          final left = max(was, now - added);
+          x.kg != null ? x.kg = left.toDouble() : x.qty = left.round();
+        }
+
+        final row = list.where((x) => x.id == g.id).firstOrNull;
+        if (row != null && !row.done) {
+          if (row.code != g.code) return; // swapped for another product since: this amount isn't about it
+          return takeBack(row);
+        }
+        // The partner bought or removed the row: the sync kept what is still missing as an open row of its own, and
+        // what was added here is a part of it.
+        final rest = list.where((x) => !x.done && x.id.startsWith('${g.id}-')).firstOrNull;
+        if (rest != null) {
+          final kg = rest.kg == null ? null : rest.kg! - ((g.kg ?? 0) - (g.kgWas ?? 0));
+          final qty = rest.qty - (g.qty - g.qtyWas);
+          if (kg != null ? kg < 0.001 : qty <= 0) {
+            list.remove(rest);
+          } else if (kg != null) {
+            rest.kg = kg;
+          } else {
+            rest.qty = qty;
+          }
+          return;
+        }
+        if (row != null) return;
+        // both had added the same product: one row now, with the partner's id
+        list.where((x) => !x.done && Staple.keyOf(x.name, x.code) == Staple.keyOf(g.name, g.code)).take(1).forEach(takeBack);
+      });
 
   /// Adds several products in one change (one sync write, so a shared list never drops any of them).
   Future<void> addItems(List<({String name, String? code, int qty})> all) => _apply((list) {
@@ -631,15 +674,22 @@ class ShoppingList extends ChangeNotifier {
     return _apply((list) => list.removeWhere((x) => set.contains(x.id)));
   }
 
-  void _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
+  Grown? _addTo(List<ListItem> list, String name, {String? code, int qty = 1}) {
     name = _cleanName(name); // as it will be saved, so adding it again finds the row
     final existing = list.where((i) => !i.done && ((code != null && i.code == code) || (code == null && i.name == name)));
     if (existing.isNotEmpty) {
-      existing.first.qty += qty;
-      existing.first.ts = DateTime.now().millisecondsSinceEpoch;
-    } else {
-      list.add(ListItem(id: _rid(10), name: name, code: code, qty: qty, by: me));
+      final x = existing.first;
+      final (qtyWas, kgWas) = (x.qty, x.kg);
+      if (kgWas != null) {
+        x.kg = min(kgWas + qty, _maxKg); // the weight is what counts: one more is one more kilo
+      } else {
+        x.qty = min(x.qty + qty, _maxQty);
+      }
+      x.ts = DateTime.now().millisecondsSinceEpoch;
+      return (id: x.id, name: x.name, code: x.code, qtyWas: qtyWas, kgWas: kgWas, qty: x.qty, kg: x.kg);
     }
+    list.add(ListItem(id: _rid(10), name: name, code: code, qty: qty, by: me));
+    return null;
   }
 
   Future<void> setQty(String id, int qty) => _apply((list) {

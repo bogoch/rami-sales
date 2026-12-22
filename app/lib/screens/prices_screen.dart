@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../already_on_list.dart';
 import '../alternatives.dart';
 import '../best_seen.dart';
 import '../catalog.dart';
@@ -258,12 +259,14 @@ class _PricesScreenState extends State<PricesScreen> {
                                 FilledButton.tonalIcon(
                                   icon: const Icon(Icons.playlist_add_rounded, size: 20),
                                   label: Text('הוסף "$_q" לרשימה', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  onPressed: () {
+                                  onPressed: () async {
                                     Haptics.commit();
-                                    ShoppingList.instance.addItem(_q);
-                                    ScaffoldMessenger.of(context)
+                                    final q = _q, messenger = ScaffoldMessenger.of(context);
+                                    final grown = await ShoppingList.instance.addItem(q);
+                                    if (!messenger.mounted || sayAlreadyOnList(messenger, grown)) return;
+                                    messenger
                                       ..hideCurrentSnackBar()
-                                      ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $_q')));
+                                      ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $q')));
                                   },
                                 ),
                               ],
@@ -655,15 +658,14 @@ class _ProductSheetState extends State<ProductSheet> {
                 return FilledButton.icon(
                   icon: Icon(onList == null ? Icons.add_shopping_cart : Icons.add_rounded),
                   label: Text(onList == null ? 'לרשימת הקניות' : 'ברשימה ×${onList.qty} · עוד אחד'),
-                  onPressed: () {
+                  onPressed: () async {
                     Haptics.commit();
                     final messenger = ScaffoldMessenger.of(context);
-                    ShoppingList.instance.addItem(p.name, code: p.code);
+                    final added = ShoppingList.instance.addItem(p.name, code: p.code);
                     Navigator.of(context).pop();
-                    messenger.showSnackBar(SnackBar(
-                        content: Text(onList == null
-                            ? '${p.name} נוסף לרשימה'
-                            : '${p.name}: עכשיו ×${onList.qty + 1} ברשימה')));
+                    final grown = await added;
+                    if (!messenger.mounted || sayAlreadyOnList(messenger, grown, weighted: p.weighted)) return;
+                    messenger.showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
                   },
                 );
               }),

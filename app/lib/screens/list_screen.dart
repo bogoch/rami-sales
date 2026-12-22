@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../aisle_order.dart';
+import '../already_on_list.dart';
 import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
@@ -215,12 +216,16 @@ class _ListScreenState extends State<ListScreen> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _add(String name, {String? code}) async {
-    if (name.trim().isEmpty) return;
+  /// True when it said that this was already on the list.
+  Future<bool> _add(String name, {String? code}) async {
+    if (name.trim().isEmpty) return false;
     Haptics.commit();
     _ctl.clear();
     setState(() => _q = '');
-    await sl.addItem(name.trim(), code: code);
+    final grown = await sl.addItem(name.trim(), code: code);
+    if (!mounted) return false;
+    return sayAlreadyOnList(ScaffoldMessenger.of(context), grown,
+        weighted: _catalog?.byCode[code]?.weighted ?? false);
   }
 
   Future<void> _voice() async {
@@ -396,8 +401,7 @@ class _ListScreenState extends State<ListScreen> {
     if (code == null || !mounted) return;
     final p = _catalog?.scanned(code);
     if (p != null) {
-      await _add(p.name, code: p.code);
-      if (!mounted) return;
+      if (await _add(p.name, code: p.code) || !mounted) return;
       final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
         content: Text(alts.isEmpty
