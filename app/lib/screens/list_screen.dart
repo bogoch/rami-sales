@@ -331,6 +331,14 @@ class _ListScreenState extends State<ListScreen> {
           return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
         },
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList(), from: route),
+        instead: (i, skip) {
+          final c = _catalog, p = c?.byCode[i.code];
+          if (c == null || p == null) return null;
+          final q = shelfAlternative(p, c, _dealsById, skipTags: _skip, skip: skip);
+          if (q == null) return null;
+          final ep = effectivePrice(q, _dealsById, skipTags: _skip, qty: i.kg == null ? i.amount : null);
+          return (name: q.name, code: q.code, weighted: q.weighted, price: nis(lineCost(ep, i.amount, byWeight: i.kg != null).cost));
+        },
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
           final p = _priceOf(i);
@@ -1585,7 +1593,7 @@ class _NoteTile extends StatelessWidget {
                 content: TextField(
                   controller: ctl,
                   autofocus: true,
-                  maxLength: 80,
+                  maxLength: 110, // room for "לא היה על המדף" after a full note
                   textInputAction: TextInputAction.done,
                   onSubmitted: (t) => Navigator.pop(ctx, t),
                   decoration: const InputDecoration(hintText: 'מה חשוב לדעת בסופר'),

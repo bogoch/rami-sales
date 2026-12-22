@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'budget.dart';
 import 'list_changes.dart';
+import 'not_on_shelf.dart';
 import 'safe_load.dart';
 
 /// Firebase project used for the shared household list. Empty = local-only list.
@@ -213,6 +214,10 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
             continue;
           }
         }
+        if (k == 'note') {
+          row[k] = mergeNotes(b.note, l.note, r.note);
+          continue;
+        }
         if (_json(now[k]) == _json(had[k])) continue; // as text: an unknown field may hold a list or a map
         if (now.containsKey(k)) {
           final (a, m, t) = (had[k], now[k], row[k]);
@@ -223,7 +228,9 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
           row.remove(k);
         }
       }
-      out.add(ListItem.fromJson(row));
+      final merged = ListItem.fromJson(row);
+      if (merged.done) merged.note = clearNotOnShelf(merged.note); // bought on one phone: it was there after all
+      out.add(merged);
       if (theirMore != null) addTheirs(theirMore);
     }
   }
@@ -258,7 +265,7 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
           same.qty = max(same.qty, _cleanQty(asked.qty) - bought);
         }
       }
-      if (same.note.isEmpty) same.note = l.note;
+      same.note = joinNotes(same.note, l.note);
       _fillExtra(same, l);
     }
   }
@@ -595,6 +602,7 @@ class ShoppingList extends ChangeNotifier {
     await _apply((list) {
       for (final x in list.where((x) => x.id == id)) {
         x.done = done;
+        if (done) x.note = clearNotOnShelf(x.note); // found after all
         x.ts = DateTime.now().millisecondsSinceEpoch;
       }
     });
@@ -616,6 +624,19 @@ class ShoppingList extends ChangeNotifier {
           x.note = note.trim();
         }
       });
+
+  /// "לא היה על המדף": marks an open row as missing from the shop today, or takes the mark back ([missing] false).
+  Future<void> setNotOnShelf(String id, bool missing) async {
+    final now = DateTime.now();
+    String note(ListItem x) => missing ? markNotOnShelf(x.note, now) : clearNotOnShelf(x.note);
+    bool changes(ListItem x) => x.id == id && !x.done && note(x) != x.note;
+    if (!items.any(changes)) return; // marked already, here or by the partner
+    await _apply((list) {
+      for (final x in list.where(changes)) {
+        x.note = note(x);
+      }
+    });
+  }
 
   Future<void> remove(String id) => _apply((list) => list.removeWhere((x) => x.id == id));
 
@@ -765,8 +786,16 @@ class ShoppingList extends ChangeNotifier {
         }
         x.name = name;
         x.code = code;
+        x.note = clearNotOnShelf(x.note); // that was the other product
         x.ts = DateTime.now().millisecondsSinceEpoch;
         x.added = x.ts; // another product: its own "since added" starts now
+      });
+
+  /// Undo of [replaceItem]: the row as it was [before], unless it was bought, removed or changed to something else
+  /// than [code] since.
+  Future<void> undoReplace(ListItem before, String code) => _apply((list) {
+        final k = list.indexWhere((x) => x.id == before.id && !x.done && x.code == code);
+        if (k >= 0) list[k] = ListItem.fromJson(before.toJson())..ts = DateTime.now().millisecondsSinceEpoch;
       });
 
   // ------------------------------------------------------------------ household

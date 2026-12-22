@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -10,6 +11,7 @@ import '../category_style.dart';
 import '../club_card.dart';
 import '../list_changes.dart';
 import '../logic.dart';
+import '../not_on_shelf.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
 import '../ui.dart';
@@ -77,6 +79,8 @@ class StoreModeScreen extends StatefulWidget {
   final double? Function(ListItem)? cost;
   /// Catalog lookup for a scanned barcode (null result while the catalog loads or the store doesn't sell it).
   final Product? Function(String code)? lookup;
+  /// A similar product to take when this one isn't on the shelf, with the line's price; not one of the [skip] barcodes.
+  final ({String name, String code, bool weighted, String price})? Function(ListItem, Set<String> skip)? instead;
   const StoreModeScreen(
       {super.key,
       required this.department,
@@ -84,7 +88,8 @@ class StoreModeScreen extends StatefulWidget {
       required this.onDeal,
       this.onFinish,
       this.cost,
-      this.lookup});
+      this.lookup,
+      this.instead});
 
   @override
   State<StoreModeScreen> createState() => _StoreModeScreenState();
@@ -192,6 +197,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       setState(() {}); // a second tap within the moment takes it back
       return;
     }
+    // a scan found it after all: back in its place to be ticked
+    if (isNotOnShelf(i.note, DateTime.now())) sl.setNotOnShelf(i.id, false);
     Haptics.commit();
     setState(() => _leaving[i.id] = i);
     var row = i;
@@ -215,6 +222,72 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           }
         },
       ),
+    ));
+  }
+
+  /// Barcodes that weren't on the shelf during this visit: never offered instead of something else.
+  final Set<String> _gone = {};
+
+  ({String name, String code, bool weighted, String price})? _instead(ListItem i) =>
+      widget.instead?.call(i, {..._gone, for (final x in sl.items) if (x.code != null) x.code!});
+
+  /// "לא היה על המדף": the row moves to the end of the list, and something similar is offered while still here.
+  void _notOnShelf(ListItem i) {
+    if (_leaving.containsKey(i.id)) return; // just ticked
+    Haptics.commit();
+    if (i.code != null) _gone.add(i.code!);
+    sl.setNotOnShelf(i.id, true);
+    final other = _instead(i);
+    final messenger = ScaffoldMessenger.of(context);
+    final front = Theme.of(context).colorScheme.inversePrimary;
+    Widget button(String label, VoidCallback onPressed) => TextButton(
+          style: TextButton.styleFrom(foregroundColor: front, minimumSize: const Size(48, 48)),
+          onPressed: () {
+            messenger.hideCurrentSnackBar();
+            onPressed();
+          },
+          child: Text(label),
+        );
+    _showOwn(SnackBar(
+      persist: false,
+      duration: Duration(seconds: other == null ? 4 : 8),
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 8, 6),
+      content: Row(children: [
+        Expanded(
+          child: Text(other == null
+              ? '${i.name} הועבר לסוף הרשימה'
+              : 'הועבר לסוף. יש דומה:\n${other.name}, ${other.price}'),
+        ),
+        if (other != null) button('החלף', () => _replace(i, other, messenger)),
+        button('בטל', () => _backOnShelf(i)),
+      ]),
+    ));
+  }
+
+  void _backOnShelf(ListItem i) {
+    _gone.remove(i.code);
+    sl.setNotOnShelf(i.id, false);
+  }
+
+  /// The message with "החלף" may outlive this screen: [messenger] shows the undo on the list then.
+  void _replace(ListItem i, ({String name, String code, bool weighted, String price}) other,
+      ScaffoldMessengerState messenger) {
+    final row = sl.items.where((x) => x.id == i.id && !x.done && x.code == i.code).firstOrNull;
+    if (row == null) return; // the partner got it meanwhile
+    void show(SnackBar bar) => mounted ? _showOwn(bar) : messenger.showSnackBar(bar);
+    if (sl.isOpen(other.name, other.code)) {
+      show(SnackBar(persist: false, content: Text('${other.name} כבר ברשימה'), duration: const Duration(seconds: 3)));
+      return;
+    }
+    Haptics.commit();
+    final before = ListItem.fromJson(row.toJson());
+    sl.replaceItem(row.id, other.name, other.code, weighted: other.weighted);
+    if (mounted) _outline([row.id], const Duration(seconds: 2));
+    show(SnackBar(
+      persist: false,
+      content: Text('במקומו ברשימה: ${other.name}'),
+      duration: const Duration(seconds: 4),
+      action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoReplace(before, other.code)),
     ));
   }
 
@@ -347,7 +420,9 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final aisle = AisleOrder.instance;
-    final open = storeOrder(sl.items.where((i) => !i.done).toList(),
+    final now = DateTime.now();
+    final missing = sl.items.where((i) => !i.done && isNotOnShelf(i.note, now)).toList();
+    final open = storeOrder(sl.items.where((i) => !i.done && !isNotOnShelf(i.note, now)).toList(),
         dept: widget.department,
         key: (i) => productKey(i.code, i.name),
         byProduct: aisle.byProduct,
@@ -400,7 +475,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           ),
         ),
       ),
-      body: open.isEmpty
+      body: open.isEmpty && missing.isEmpty
           ? Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 TweenAnimationBuilder<double>(
@@ -440,6 +515,21 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                       ]),
                     ),
                   _row(open[k]),
+                ],
+                // at the end of the list, where the eye is when something can't be found
+                if (missing.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+                    child: Text('לא מוצאים מוצר? לחיצה ארוכה עליו מעבירה אותו לסוף',
+                        textAlign: TextAlign.center, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+                  )
+                else ...[
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(8, open.isEmpty ? 4 : 18, 8, 0),
+                    child: Text('$notOnShelfText · ${missing.length}',
+                        style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant)),
+                  ),
+                  for (final i in missing) ..._missingRow(i),
                 ],
                 if (inCart.isNotEmpty) ...[
                   const SizedBox(height: 18),
@@ -530,6 +620,36 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     );
   }
 
+  /// Still to buy, but out of the way: one tap brings it back, another takes something similar instead.
+  List<Widget> _missingRow(ListItem i) {
+    final cs = Theme.of(context).colorScheme;
+    final own = clearNotOnShelf(i.note);
+    final other = _instead(i);
+    Text action(String t) => Text(t, style: TextStyle(fontSize: 14, color: cs.primary, fontWeight: FontWeight.w600));
+    return [
+      ListTile(
+        key: ValueKey('missing-${i.id}'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+        leading: Icon(Icons.remove_shopping_cart_outlined, color: cs.onSurfaceVariant),
+        title: Text('${i.name}${i.kg != null ? ', ${kgText(i.kg!)}' : i.qty > 1 ? ' \u2066×${i.qty}\u2069' : ''}'),
+        subtitle: own.isEmpty ? null : Text(own),
+        trailing: action('החזר'),
+        onTap: () {
+          Haptics.select();
+          _backOnShelf(i);
+        },
+      ),
+      if (other != null)
+        ListTile(
+          key: ValueKey('instead-${i.id}'),
+          contentPadding: const EdgeInsetsDirectional.only(start: 48, end: 8),
+          title: Text('יש דומה: ${other.name}, ${other.price}', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
+          trailing: action('החלף'),
+          onTap: () => _replace(i, other, ScaffoldMessenger.of(context)),
+        ),
+    ];
+  }
+
   Widget _row(ListItem i) {
     final cs = Theme.of(context).colorScheme;
     final price = widget.priceText(i);
@@ -543,11 +663,15 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       child: Semantics(
         button: true,
         checked: leaving,
-        label: [i.name, if (price != null) price].join(', '),
+        label: [i.name, if (price != null) price, if (i.note.isNotEmpty) i.note].join(', '),
+        onTap: () => _tick(i),
+        // the long press, by name, in the screen reader's actions menu
+        customSemanticsActions: {const CustomSemanticsAction(label: notOnShelfText): () => _notOnShelf(i)},
         excludeSemantics: true,
         child: Pressable(
         pressedScale: 0.98,
         onTap: () => _tick(i),
+        onLongPress: () => _notOnShelf(i),
         child: AnimatedContainer(
           duration: fast,
           constraints: const BoxConstraints(minHeight: 76),

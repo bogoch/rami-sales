@@ -62,6 +62,7 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
   Offset? _down;
 
   void _to(double target) {
+    if (!mounted) return; // a long press can take the row away before the finger lifts
     if (reduceMotion(context)) {
       _c.value = target;
       return;
