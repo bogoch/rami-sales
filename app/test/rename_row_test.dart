@@ -58,6 +58,26 @@ void main() {
     expect((b.name, b.done), ('קוטג', true));
   });
 
+  test('renamed here while the partner chose a product for it: the product keeps its own name', () {
+    final m = mergeLists([_i()], [_i(name: 'קוטג')], [_i(name: 'קוטג׳ תנובה 5%', code: '7')]).single;
+    expect((m.name, m.code), ('קוטג׳ תנובה 5%', '7'));
+    // and the other way around
+    final n = mergeLists([_i()], [_i(name: 'קוטג׳ תנובה 5%', code: '7')], [_i(name: 'קוטג')]).single;
+    expect((n.name, n.code), ('קוטג׳ תנובה 5%', '7'));
+  });
+
+  test('a pinned text gets the new name in its pin too, once', () async {
+    await start(_i());
+    await sl().toggleStaple('חלב', null);
+    await sl().toggleStaple('קוטגג', null);
+    await sl().rename('a', 'קוטג');
+    expect([for (final s in sl().staples) s.name], ['חלב', 'קוטג']);
+    await sl().load();
+    expect([for (final s in sl().staples) s.name], ['חלב', 'קוטג']);
+    await sl().rename('a', 'חלב');
+    expect([for (final s in sl().staples) s.name], ['חלב']);
+  });
+
   testWidgets('from the row\'s sheet', (t) => http.runWithClient(() async {
         await start(_i());
         await t.pumpWidget(MaterialApp(

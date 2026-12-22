@@ -590,7 +590,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final it = d.best;
     final qty = d.buyQty > 1 ? d.buyQty.round() : 1;
     final grown = await ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
-    if (!mounted || sayAlreadyOnList(ScaffoldMessenger.of(context), grown)) return;
+    var weighted = false;
+    if (grown != null && it.unit == 'kg' && it.regPU == it.regular) {
+      // sold by weight, or a pack of one kilo: only the catalog tells
+      weighted = await widget.api
+          .catalog(s.storeId)
+          .timeout(const Duration(seconds: 2))
+          .then((c) => c.byCode[it.code]?.weighted ?? false, onError: (_) => false);
+    }
+    if (!mounted || sayAlreadyOnList(ScaffoldMessenger.of(context), grown, weighted: weighted)) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(persist: false, 

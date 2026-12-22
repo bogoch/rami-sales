@@ -548,6 +548,7 @@ class _ListScreenState extends State<ListScreen> {
             tooltip: 'עוד',
             onSelected: (v) => switch (v) {
               'store' => _storeMode(),
+              'finish' => _finishTrip(done),
               'share' => _shareText(open),
               'onTheWay' => _askMissing(open),
               'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
@@ -561,6 +562,9 @@ class _ListScreenState extends State<ListScreen> {
                     value: 'store', child: ListTile(leading: Icon(Icons.shopping_cart_checkout_rounded), title: Text('אני בסופר'))),
                 PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.send_rounded), title: Text('שלח בוואטסאפ'))),
               ],
+              // the button beside "בעגלה" is below all the open rows
+              if (done.isNotEmpty)
+                const PopupMenuItem(value: 'finish', child: ListTile(leading: Icon(Icons.check_rounded), title: Text('סיימתי'))),
               const PopupMenuItem(
                   value: 'onTheWay',
                   child: ListTile(leading: Icon(Icons.directions_walk_rounded), title: Text('אני בדרך, חסר משהו?'))),
@@ -632,20 +636,23 @@ class _ListScreenState extends State<ListScreen> {
                         if (done.isNotEmpty)
                           Padding(
                             padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 0, 4),
-                            child: Row(children: [
-                              Expanded(
-                                child: Text(
+                            // large text on a narrow phone: the button goes under the sum
+                            child: Wrap(
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                Text(
                                     ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
                                     style: tt.titleSmall),
-                              ),
-                              const SizedBox(width: 8),
-                              // as in store mode: saves the trip and clears what is in the cart
-                              FilledButton.tonalIcon(
-                                icon: const Icon(Icons.check_rounded, size: 18),
-                                label: const Text('סיימתי'),
-                                onPressed: () => _finishTrip(done),
-                              ),
-                            ]),
+                                // as in store mode: saves the trip and clears what is in the cart
+                                FilledButton.tonalIcon(
+                                  icon: const Icon(Icons.check_rounded, size: 18),
+                                  label: const Text('סיימתי'),
+                                  onPressed: () => _finishTrip(done),
+                                ),
+                              ],
+                            ),
                           ),
                         for (final i in done) _row(i),
                       ],

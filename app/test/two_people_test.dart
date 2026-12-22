@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -438,6 +440,38 @@ void main() {
       expect(t.getSize(b).height, greaterThanOrEqualTo(48));
       expect((t.getCenter(b).dy - t.getCenter(find.textContaining('בעגלה · 2')).dy).abs(), lessThan(2));
       expect(find.byIcon(Icons.remove_done_rounded), findsNothing);
+    });
+
+    onServer('also from the menu, when the button is far down the list', (t) async {
+      await start(t, [_row('1')], list());
+      await t.tap(find.byTooltip('עוד'));
+      await settle(t);
+      expect(find.text('סיימתי'), findsNothing);
+      await t.tapAt(const Offset(5, 500));
+      await settle(t);
+      await start(t, [_row('0', done: true), for (var k = 1; k < 30; k++) _row('$k')], list());
+      expect(find.text('סיימתי'), findsNothing); // not built yet: below the open rows
+      await t.tap(find.byTooltip('עוד'));
+      await settle(t);
+      await t.tap(find.text('סיימתי'));
+      await settle(t);
+      expect(find.text('סיימתם קנייה'), findsOneWidget);
+    });
+
+    onServer('its heading fits a narrow phone with large text', (t) async {
+      t.view.devicePixelRatio = 1;
+      t.view.physicalSize = const Size(320, 640);
+      const paths = MethodChannel('plugins.flutter.io/path_provider'); // the product's picture is kept in a file
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) => Completer<Object?>().future);
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearAllTestValues);
+      await start(t, [_row('1', done: true)..addAll({'name': 'מוצר 1', 'code': '1', 'qty': 99})], list());
+      final head = t.getRect(find.textContaining('בעגלה · 1')), b = t.getRect(find.text('סיימתי'));
+      expect(b.top, greaterThanOrEqualTo(head.bottom)); // on a line of its own, the sum keeps the width
+      expect(b.left, greaterThanOrEqualTo(0));
+      expect(t.takeException(), isNull);
     });
 
     onServer('what the partner ticks while the dialog is open stays on the list', (t) async {

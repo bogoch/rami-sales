@@ -100,6 +100,8 @@ void main() {
       ('the code in bold', '*$_code*'),
       ('the code with a word', 'הקוד: $_code'),
       ('direction marks', '\u2068$_code\u2069'),
+      ('in other words', 'היי!\nקוד הבית שלנו: $_code\nנתראה'),
+      ('here is the code', 'הנה הקוד $_code'),
     ]) {
       test(name, () => expect(isHouseholdInvite(text), isTrue));
     }
@@ -113,6 +115,8 @@ void main() {
       ('a short English list that adds up to 12', 'pasta\n2 eggs\nx'),
       ('the same on one line', '3 eggs 2 bread'),
       ('talk about the code', 'לבקש מאבא את קוד הבית\nחלב'),
+      ('talk about our code', 'קוד הבית שלנו השתנה\nחלב'),
+      ('here is a list', 'הנה הרשימה: חלב $_code'),
       ('a door code', 'קוד הבית 2345, להביא חלב'),
       ('nothing', ''),
     ]) {

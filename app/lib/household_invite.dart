@@ -70,8 +70,8 @@ String? householdCodeIn(String text) {
 }
 
 const _codeShape = r'([a-z0-9]{12}|[a-z0-9]{4}(?:[ -]+[a-z0-9]{4}){2}|[a-z0-9]{6}[ -]+[a-z0-9]{6})(?![a-z0-9])';
-final _labelled = RegExp('קוד הבית[\\s:"*_]*$_codeShape', caseSensitive: false);
-final _bare = RegExp('^["*_(]*(?:ה?קוד[ :"*_]+)?$_codeShape["*_).]*\$', caseSensitive: false);
+final _labelled = RegExp('קוד הבית(?: שלנו)?[\\s:"*_]*$_codeShape', caseSensitive: false);
+final _bare = RegExp('^["*_(]*(?:(?:הנה )?ה?קוד(?: הבית)?(?: שלנו)?[ :"*_]+)?$_codeShape["*_).]*\$', caseSensitive: false);
 
 /// True when a text pasted as a shopping list is really an invite: it has the invite's "קוד הבית" with a code
 /// after it, or is nothing but a code. Stricter than [householdCodeIn], so a list with an odd word or a model

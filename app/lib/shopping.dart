@@ -227,6 +227,8 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
           row[k] = mergeNotes(b.note, l.note, r.note);
           continue;
         }
+        // the partner chose a product: its name goes with its code
+        if (k == 'name' && l.code == b.code && r.code != b.code) continue;
         if (_json(now[k]) == _json(had[k])) continue; // as text: an unknown field may hold a list or a map
         if (now.containsKey(k)) {
           final (a, m, t) = (had[k], now[k], row[k]);
@@ -745,11 +747,17 @@ class ShoppingList extends ChangeNotifier {
         }
       });
 
-  /// Fixes the text of a free-text row; everything else about the row stays. A product keeps its own name.
+  /// Fixes the text of a free-text row, and of its pin; everything else about the row stays. A product keeps its
+  /// own name.
   Future<void> rename(String id, String name) async {
     final text = _cleanName(name.trim());
     bool changes(ListItem x) => x.id == id && x.code == null && x.name != text;
     if (text.isEmpty || !items.any(changes)) return;
+    final pin = staples.indexWhere((s) => s.key == Staple.keyOf(items.firstWhere(changes).name, null));
+    if (pin >= 0) {
+      isStaple(text, null) ? staples.removeAt(pin) : staples[pin] = Staple(text, null);
+      await _saveStaples();
+    }
     await _apply((list) {
       for (final x in list.where(changes)) {
         x.name = text;
@@ -809,9 +817,12 @@ class ShoppingList extends ChangeNotifier {
     } else {
       staples.add(Staple(name, code));
     }
-    await _p?.setString('staples', jsonEncode(staples.map((e) => e.toJson()).toList()));
+    await _saveStaples();
     notifyListeners();
   }
+
+  Future<void> _saveStaples() async =>
+      _p?.setString('staples', jsonEncode(staples.map((e) => e.toJson()).toList()));
 
   /// True when the product is already on the list and not yet in the cart.
   bool isOpen(String name, String? code) {
