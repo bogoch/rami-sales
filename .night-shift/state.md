@@ -9,3 +9,4 @@
 ## Log
 - 19:02 setup; answers: focus design+feel and new features (creative, wow), until 22:00, main + notify on trouble (yes, same as last time)
 - 19:08 baseline green on 555fb3b: 707 app tests, analyze 0 errors/warnings
+- 19:11 discovery: ideas (sonnet) 10, 120k · design (sonnet) 10, ? · outside (sonnet) 6, 112k · skipped security/bugs/users: nothing changed since last night's review
