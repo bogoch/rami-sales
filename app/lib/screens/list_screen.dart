@@ -10,6 +10,7 @@ import '../data.dart';
 import '../logic.dart';
 import '../history.dart';
 import '../models.dart';
+import '../on_the_way.dart';
 import '../product_image.dart';
 import '../settings.dart';
 import '../shopping.dart';
@@ -372,6 +373,13 @@ class _ListScreenState extends State<ListScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  /// Opens WhatsApp with the question written; the person picks who gets it and sends.
+  void _askMissing(List<ListItem> open) {
+    Haptics.commit();
+    launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(onTheWayText(open))}'),
+        mode: LaunchMode.externalApplication);
+  }
+
   Future<void> _scan() async {
     final code = await scanBarcode(context);
     if (code == null || !mounted) return;
@@ -519,6 +527,7 @@ class _ListScreenState extends State<ListScreen> {
             onSelected: (v) => switch (v) {
               'store' => _storeMode(),
               'share' => _shareText(open),
+              'onTheWay' => _askMissing(open),
               'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
               'paste' => _pasteList(),
               'claude' => _claudePrompt(open),
@@ -530,6 +539,9 @@ class _ListScreenState extends State<ListScreen> {
                     value: 'store', child: ListTile(leading: Icon(Icons.shopping_cart_checkout_rounded), title: Text('אני בסופר'))),
                 PopupMenuItem(value: 'share', child: ListTile(leading: Icon(Icons.send_rounded), title: Text('שלח בוואטסאפ'))),
               ],
+              const PopupMenuItem(
+                  value: 'onTheWay',
+                  child: ListTile(leading: Icon(Icons.directions_walk_rounded), title: Text('אני בדרך, חסר משהו?'))),
               const PopupMenuItem(
                   value: 'paste', child: ListTile(leading: Icon(Icons.content_paste_rounded), title: Text('הדבקת רשימה'))),
               const PopupMenuItem(
