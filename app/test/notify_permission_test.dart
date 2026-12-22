@@ -198,6 +198,14 @@ void main() {
       expect(find.text(_offer), findsNothing);
     });
 
+    testWidgets('yes when the phone shows no dialog opens its settings', (t) async {
+      final phone = _Phone(dialogShows: false);
+      await openList(t, phone, usedList());
+      await t.tap(find.text('כן, להזכיר'));
+      await answer(t);
+      expect((phone.requests, phone.settingsOpened), (1, 1));
+    });
+
     testWidgets('no closes it without a system dialog', (t) async {
       final phone = _Phone();
       await openList(t, phone, usedList());

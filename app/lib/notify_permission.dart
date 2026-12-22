@@ -200,7 +200,7 @@ class NotifyOffer extends StatelessWidget {
               onPressed: () {
                 Haptics.commit();
                 onClose();
-                NotifyPermission.instance.ask();
+                NotifyPermission.instance.fix(); // the card won't return, so a yes must lead somewhere even with no dialog
               },
               child: const Text('כן, להזכיר'),
             ),
