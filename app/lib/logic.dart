@@ -113,7 +113,8 @@ class Filter {
 bool _hiddenByCats(Deal d, Set<String> hidden) =>
     hidden.isNotEmpty && d.cats.isNotEmpty && d.cats.every(hidden.contains);
 
-bool _hiddenByTags(Deal d, Set<String> hidden) =>
+/// The user hid one of the deal's types ("inflated" is worked out from the prices, not a tag in the file).
+bool hiddenByTags(Deal d, Set<String> hidden) =>
     d.tags.any(hidden.contains) || (hidden.contains('inflated') && d.inflated);
 
 bool _matches(Deal d, Filter f) {
@@ -130,7 +131,7 @@ bool _matches(Deal d, Filter f) {
 double suggestMinPct(List<Deal> all, Settings s, {int want = 25}) {
   final pcts = [
     for (final d in all)
-      if (!d.isComplex && !isExpired(d) && d.save >= s.minSave && !_hiddenByTags(d, s.hiddenTags) && !_hiddenByCats(d, s.hiddenCats))
+      if (!d.isComplex && !isExpired(d) && d.save >= s.minSave && !hiddenByTags(d, s.hiddenTags) && !_hiddenByCats(d, s.hiddenCats))
         d.pct,
   ];
   for (var x = 60.0; x > 15; x -= 5) {
@@ -147,7 +148,7 @@ List<Deal> goodDeals(List<Deal> all, Settings s, Filter f) {
           !s.hiddenDeals.contains(d.id) &&
           d.pct >= s.minPct &&
           d.save >= s.minSave &&
-          !_hiddenByTags(d, s.hiddenTags) &&
+          !hiddenByTags(d, s.hiddenTags) &&
           !_hiddenByCats(d, s.hiddenCats) &&
           _matches(d, f))
       .toList();
@@ -161,7 +162,7 @@ List<Deal> complexDeals(List<Deal> all, Settings s, Filter f) {
           !isExpired(d) &&
           d.isComplex &&
           !s.hiddenDeals.contains(d.id) &&
-          !_hiddenByTags(d, s.hiddenTags) &&
+          !hiddenByTags(d, s.hiddenTags) &&
           !_hiddenByCats(d, s.hiddenCats) &&
           _matches(d, f))
       .toList();

@@ -45,4 +45,13 @@ void main() {
     expect(sl.items.single.amount, 2);
     expect(sl.items.single.kg, isNull);
   });
+
+  test('merging into a pack row that still carries an old weight counts packs', () async {
+    await add('2', 0.5); // saved by a version that kept the weight on a pack
+    await sl.addItem('מוצר 1', code: '1');
+    final id = sl.items.firstWhere((i) => i.code == '1').id;
+    await sl.replaceItem(id, 'מוצר 2', '2', weighted: false);
+    expect(sl.items.single.kg, isNull);
+    expect(sl.items.single.amount, 2);
+  });
 }

@@ -706,6 +706,7 @@ class _ListScreenState extends State<ListScreen> {
     final d = ep?.deal;
     final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
     final overLimit = !i.done && cap != null && i.qty > cap;
+    final coupon = _couponText(i, ep);
     final byOther = sl.household != null && i.by.isNotEmpty && i.by != sl.me;
     return Dismissible(
       key: ValueKey(i.id),
@@ -797,20 +798,24 @@ class _ListScreenState extends State<ListScreen> {
                                   text: [
                                     if (ep != null) nis(_costOf(i)!.cost),
                                     if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
-                                    if (_couponText(i, ep) case final t?) t,
                                     if (textDeals.isNotEmpty)
                                       textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
                                   ].join(' · '),
                                 ),
                               ]),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
+                              // no maxLines: a cut price or deal would mislead, and the text is always short
                               style: tt.bodySmall?.copyWith(
                                   // brand red only for an exact deal price; "N מבצעים" on free text stays quiet
                                   color: ep?.item != null ? cs.primary : cs.onSurfaceVariant),
                             ),
                           if (byOther) _AddedBy(i.by),
                         ]),
+                      ),
+                    if (coupon != null)
+                      // its own line, never cut: without "עם קופון" it would read as the normal price
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(coupon, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                       ),
                     if (i.note.isNotEmpty)
                       Text(i.note,
@@ -887,7 +892,7 @@ class _ListScreenState extends State<ListScreen> {
       if (d == null || !d.tags.contains('coupon') || isExpired(d)) continue;
       // hidden deals and deal types stay hidden here too
       final s = widget.settings;
-      if (!s.hiddenDeals.contains(d.id) && !d.tags.any(s.hiddenTags.contains)) out.add((item: i, deal: d));
+      if (!s.hiddenDeals.contains(d.id) && !hiddenByTags(d, s.hiddenTags)) out.add((item: i, deal: d));
     }
     return out;
   }

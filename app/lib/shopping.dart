@@ -689,6 +689,7 @@ class ShoppingList extends ChangeNotifier {
         final same = list.where((o) => o.id != id && !o.done && o.code == code).firstOrNull;
         if (same != null && !x.done) {
           if (weighted && (x.kg != null || same.kg != null)) same.kg = same.amount + x.amount;
+          if (!weighted) same.kg = null; // left there by an older version: the row counts packs
           same.qty += x.qty;
           same.ts = DateTime.now().millisecondsSinceEpoch;
           list.removeWhere((o) => o.id == id);

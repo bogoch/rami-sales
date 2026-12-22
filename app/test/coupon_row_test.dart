@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart'; // ignore: depend_on_referenced_packages
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -19,6 +20,8 @@ final _catalog = {
   'rows': [
     ['1', 'חלב', '', 7.2, null, null, [], 'c1', 0],
     ['2', 'גבינה', '', 60, 'kg', null, [], 'c2', 1],
+    ['3', 'שמן', '', 8.9, null, null, [], 'c3', 0],
+    ['4', 'קפה', '', 30, null, null, [], 'c4', 0],
   ],
 };
 final _deals = {
@@ -35,6 +38,25 @@ final _deals = {
       'id': 'c2', 'desc': 'גבינה בקופון', 'pct': 50, 'save': 30, 'buyQty': 1, 'tags': ['coupon'],
       'items': [
         {'code': '2', 'name': 'גבינה', 'regular': 60, 'promo': 30, 'pct': 50, 'save': 30, 'unit': 'kg'}
+      ],
+    },
+    {
+      'id': 'c3', 'desc': 'שמן בקופון', 'pct': 44, 'save': 3.9, 'buyQty': 1, 'tags': ['coupon'],
+      'items': [
+        {'code': '3', 'name': 'שמן', 'regular': 8.9, 'promo': 5, 'pct': 44, 'save': 3.9}
+      ],
+    },
+    {
+      'id': 'p3', 'desc': 'שמן 2 ב-15', 'pct': 16, 'save': 1.4, 'buyQty': 2, 'tags': [],
+      'items': [
+        {'code': '3', 'name': 'שמן', 'regular': 8.9, 'promo': 7.5, 'pct': 16, 'save': 1.4}
+      ],
+    },
+    {
+      // the regular price was 20 this month: nothing is really saved
+      'id': 'c4', 'desc': 'קפה בקופון', 'pct': 33, 'save': 10, 'buyQty': 1, 'tags': ['coupon'],
+      'items': [
+        {'code': '4', 'name': 'קפה', 'regular': 30, 'promo': 20, 'pct': 33, 'save': 10, 'min30': 20}
       ],
     }
   ],
@@ -56,15 +78,18 @@ void main() {
     return body == null ? http.Response('', 404) : http.Response.bytes(utf8.encode(jsonEncode(body)), 200);
   }
 
-  Future<void> open(WidgetTester t, Map<String, Object> prefs, {String code = '1', int qty = 1}) async {
+  Future<void> open(WidgetTester t, Map<String, Object> prefs, {String code = '1', int qty = 1, double textScale = 1}) async {
+    final name = (_catalog['rows']! as List).firstWhere((r) => (r as List)[0] == code)[1] as String;
     SharedPreferences.setMockInitialValues(prefs);
     final settings = Settings();
     await settings.load();
     await ShoppingList.instance.load();
-    await ShoppingList.instance.addItem(code == '1' ? 'חלב' : 'גבינה', code: code);
+    await ShoppingList.instance.addItem(name, code: code);
     await ShoppingList.instance.setQty(ShoppingList.instance.items.single.id, qty);
     await t.runAsync(() => Api().catalog(settings.storeId));
     await t.pumpWidget(MaterialApp(
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)), child: child!),
         home: Directionality(
             textDirection: TextDirection.rtl,
             child: ListScreen(settings: settings, api: Api(), file: DealsFile.fromJson(_deals)))));
@@ -97,6 +122,36 @@ void main() {
           expect(text('₪1 עם קופון'), findsNWidgets(shown));
           expect(text('לגזור לפני'), findsNWidgets(shown)); // the banner follows the same choice
           expect(find.textContaining('הערכה: ₪7.20', findRichText: true), findsOneWidget);
+          await t.pumpWidget(const SizedBox());
+        }, () => MockClient(handle)));
+  }
+
+  for (final (hidden, shown) in [
+    (<String>[], 1),
+    (['inflated'], 0),
+  ]) {
+    testWidgets('an inflated coupon deal, hidden types $hidden: shown $shown', (t) => http.runWithClient(() async {
+          await open(t, {'hiddenTags': hidden}, code: '4');
+          expect(text('₪20 עם קופון'), findsNWidgets(shown));
+          expect(text('לגזור לפני'), findsNWidgets(shown));
+          await t.pumpWidget(const SizedBox());
+        }, () => MockClient(handle)));
+  }
+
+  for (final (width, scale) in [(390.0, 1.3), (320.0, 1.6)]) {
+    testWidgets('a deal and a coupon on one row at $width, text x$scale: nothing is cut', (t) => http.runWithClient(() async {
+          t.view
+            ..physicalSize = Size(width, 1600)
+            ..devicePixelRatio = 1;
+          addTearDown(t.view.reset);
+          await open(t, {}, code: '3', textScale: scale);
+          expect(find.text('₪5 עם קופון'), findsOneWidget); // a line of its own
+          final row = find.byKey(ValueKey(ShoppingList.instance.items.single.id));
+          final cut = t
+              .renderObjectList<RenderParagraph>(find.descendant(of: row, matching: find.byType(RichText)))
+              .where((p) => p.didExceedMaxLines)
+              .map((p) => p.text.toPlainText());
+          expect(cut, isEmpty);
           await t.pumpWidget(const SizedBox());
         }, () => MockClient(handle)));
   }
