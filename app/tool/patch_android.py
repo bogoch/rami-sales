@@ -106,3 +106,28 @@ if "DealsWidgetProvider" not in s:
     s = s.replace("</application>", widget + "    </application>", 1)
     m.write_text(s, encoding="utf-8")
 print("widget patched")
+
+# "Share" from WhatsApp to the shopping list: a screenless activity takes the text and hands it to MainActivity
+# (tool/android_share says why MainActivity doesn't take it itself)
+for f in (Path("tool/android_share") / "kotlin").glob("*.kt"):
+    shutil.copy(f, kotlin_dir / f.name)
+s = m.read_text(encoding="utf-8")
+share = """
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+"""
+if ".ShareActivity" not in s:
+    s = s.replace("</application>", share + "    </application>", 1)
+    m.write_text(s, encoding="utf-8")
+print("share patched")
