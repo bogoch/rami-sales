@@ -567,7 +567,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       );
 
     final watchCount = file == null ? 0 : Watchlist.instance.matches(liveDeals(file.deals), hiddenTags: s.hiddenTags).length;
-    final listCount = ShoppingList.instance.openCount;
+    int listCount() => ShoppingList.instance.openCount;
     Widget tab(int i, Widget Function() build) => _visited.contains(i) ? build() : const SizedBox.shrink();
 
     return PopScope(

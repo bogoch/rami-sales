@@ -4,7 +4,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../best_seen.dart';
 import '../category_style.dart';
-import '../fly_to_list.dart';
 import '../logic.dart';
 import '../models.dart';
 import '../product_image.dart';
@@ -294,11 +293,6 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
                       label: Text(on ? 'ברשימה · הוסף עוד' : qty > 1 ? 'הוסף $qty לרשימה' : 'הוסף לרשימה'),
                       onPressed: () {
                         Haptics.commit();
-                        FlyToList.add(ctx,
-                            already: on,
-                            from: FlyToList.rectOf(ctx),
-                            child: ProductImage(
-                                code: it.code, size: 72, large: true, fallback: CategoryTile.forDeal(deal, size: 72)));
                         ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
                       },
                     );
@@ -368,7 +362,7 @@ class _ItemRow extends StatelessWidget {
           subtitle: Text('${lines.join('\n')}\n${item.code}', style: tt.bodySmall),
           isThreeLine: true,
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            Builder(builder: (button) => IconButton(
+            IconButton(
               tooltip: inList ? 'ברשימה. לחיצה מוסיפה עוד' : 'הוסף לרשימת הקניות',
               visualDensity: VisualDensity.standard,
               style: _rowIconStyle,
@@ -379,13 +373,9 @@ class _ItemRow extends StatelessWidget {
               ),
               onPressed: () {
                 Haptics.commit();
-                FlyToList.add(button,
-                    already: inList,
-                    from: FlyToList.rectOf(button),
-                    child: ProductImage(code: item.code, size: 48, fallback: CategoryTile.forDeal(deal, size: 48)));
                 sl.addItem(item.name, code: item.code, qty: deal.buyQty > 1 ? deal.buyQty.round() : 1);
               },
-            )),
+            ),
             IconButton(
               tooltip: on ? 'הפסק לעקוב' : 'עקוב אחרי המוצר',
               visualDensity: VisualDensity.standard,

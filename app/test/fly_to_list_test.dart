@@ -1,7 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/fly_to_list.dart';
+import 'package:rami_sales/shopping.dart';
 import 'package:rami_sales/ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart'; // ignore: depend_on_referenced_packages
+
+/// A phone whose disk takes its time.
+class _SlowStore extends InMemorySharedPreferencesStore {
+  _SlowStore() : super.empty();
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) async {
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    return super.setValue(valueType, key, value);
+  }
+}
 
 /// The product that jumps to the list tab, and the badge that counts it in.
 void main() {
@@ -35,8 +49,8 @@ void main() {
               destinations: [
                 const NavigationDestination(icon: Icon(Icons.home), label: 'home'),
                 NavigationDestination(
-                  icon: ListBadge(key: FlyToList.target, count: count, icon: Icons.shopping_cart_outlined),
-                  selectedIcon: ListBadge(key: FlyToList.target, count: count, icon: Icons.shopping_cart_rounded),
+                  icon: ListBadge(key: FlyToList.target, count: () => count, icon: Icons.shopping_cart_outlined),
+                  selectedIcon: ListBadge(key: FlyToList.target, count: () => count, icon: Icons.shopping_cart_rounded),
                   label: 'list',
                 ),
               ],
@@ -134,5 +148,45 @@ void main() {
     await t.pumpWidget(const SizedBox());
     await t.pump();
     expect(FlyToList.inAir.value, 0);
+  });
+
+  testWidgets('a slow save: the badge never dips, it stays until the landing', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    SharedPreferencesStorePlatform.instance = _SlowStore();
+    final list = ShoppingList.instance;
+    await list.load();
+    list.items
+      ..clear()
+      ..add(ListItem(id: 'a', name: 'חלב', by: 'אמא'));
+    await t.pumpWidget(MaterialApp(
+      home: ListenableBuilder(
+        listenable: list,
+        builder: (context, _) => Scaffold(
+          body: TextButton(
+            onPressed: () {
+              FlyToList.add(context, already: false, from: const Rect.fromLTWH(20, 20, 40, 40), child: const SizedBox());
+              list.addItem('לחם');
+            },
+            child: const Text('add'),
+          ),
+          bottomNavigationBar: NavigationBar(destinations: [
+            const NavigationDestination(icon: Icon(Icons.home), label: 'home'),
+            NavigationDestination(
+              icon: ListBadge(key: FlyToList.target, count: () => list.openCount, icon: Icons.shopping_cart_outlined),
+              label: 'list',
+            ),
+          ]),
+        ),
+      ),
+    ));
+    await t.tap(find.text('add'));
+    // before the save is done, after it, and still in the air
+    for (var ms = 0; ms < 400; ms += 50) {
+      await t.pump(Duration(milliseconds: ms == 0 ? 0 : 50));
+      expect(find.text('1'), findsOneWidget, reason: '$ms ms');
+      expect(find.text('2'), findsNothing, reason: '$ms ms');
+    }
+    await t.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
   });
 }

@@ -316,24 +316,27 @@ class _PricesScreenState extends State<PricesScreen> {
                               ),
                               if (_q.length >= 2) ...[
                                 const SizedBox(height: 16),
-                                FilledButton.tonalIcon(
-                                  icon: const Icon(Icons.playlist_add_rounded, size: 20),
-                                  label: Text('הוסף "$_q" לרשימה', maxLines: 1, overflow: TextOverflow.ellipsis),
-                                  onPressed: () async {
-                                    Haptics.commit();
-                                    final q = _q, messenger = ScaffoldMessenger.of(context);
-                                    FlyToList.add(context,
-                                        already: ShoppingList.instance.isOpen(q, null),
-                                        from: FlyToList.rectOf(context),
-                                        child: CircleAvatar(
-                                            backgroundColor: cs.secondaryContainer,
-                                            child: Icon(Icons.playlist_add_rounded, color: cs.onSecondaryContainer)));
-                                    final grown = await ShoppingList.instance.addItem(q);
-                                    if (!messenger.mounted || sayAlreadyOnList(messenger, grown)) return;
-                                    messenger
-                                      ..hideCurrentSnackBar()
-                                      ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $q')));
-                                  },
+                                // its own context: the flight takes off from the button
+                                Builder(
+                                  builder: (context) => FilledButton.tonalIcon(
+                                    icon: const Icon(Icons.playlist_add_rounded, size: 20),
+                                    label: Text('הוסף "$_q" לרשימה', maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    onPressed: () async {
+                                      Haptics.commit();
+                                      final q = _q, messenger = ScaffoldMessenger.of(context);
+                                      FlyToList.add(context,
+                                          already: ShoppingList.instance.isOpen(q, null),
+                                          from: FlyToList.rectOf(context),
+                                          child: CircleAvatar(
+                                              backgroundColor: cs.secondaryContainer,
+                                              child: Icon(Icons.playlist_add_rounded, color: cs.onSecondaryContainer)));
+                                      final grown = await ShoppingList.instance.addItem(q);
+                                      if (!messenger.mounted || sayAlreadyOnList(messenger, grown)) return;
+                                      messenger
+                                        ..hideCurrentSnackBar()
+                                        ..showSnackBar(SnackBar(content: Text('נוסף לרשימה: $q')));
+                                    },
+                                  ),
                                 ),
                               ],
                             ]),

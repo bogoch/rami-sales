@@ -143,7 +143,9 @@ class _FlightState extends State<_Flight> with SingleTickerProviderStateMixin {
 
 /// The list tab's icon with its count. The count waits for tiles in the air, rolls up, and bumps on a landing.
 class ListBadge extends StatefulWidget {
-  final int count;
+  /// Read on every rebuild, not handed over once: the list changes at once, but says so only after it is saved, and
+  /// a number from before that, less the tile in the air, would dip by one.
+  final ValueGetter<int> count;
   final IconData icon;
   const ListBadge({super.key, required this.count, required this.icon});
 
@@ -178,7 +180,7 @@ class _ListBadgeState extends State<ListBadge> with SingleTickerProviderStateMix
     return ValueListenableBuilder<int>(
       valueListenable: FlyToList.inAir,
       builder: (context, inAir, _) {
-        final shown = max(0, widget.count - inAir);
+        final shown = max(0, widget.count() - inAir);
         return AnimatedBuilder(
           animation: _scale,
           builder: (_, child) => Transform.scale(scale: _scale.value, child: child),
