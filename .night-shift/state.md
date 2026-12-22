@@ -25,3 +25,4 @@
 - 19:57 19:58 · Yonatan asked: add in store mode, add several in a row → task 13 (opus), ahead of 07/09. #12 review 144k: logic fix (403 remembered as none, request storm), back to builder
 - 20:03 20:06 · Yonatan: app feels crowded → task 14 (calm deals, opus) + 06d (calm list rows), held for his OK; 09 dropped
 - 20:03 M1 · opus · built · build 279k · 729 tests pass; review running
+- 20:04 20:04 · Yonatan: calmer design in another session → 14 and 06d stopped
