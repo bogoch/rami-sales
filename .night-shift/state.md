@@ -1,7 +1,7 @@
-## עכשיו (02:01)
-רץ: 02 בסקירה · 07 סבב תיקון · 15 חיפוש · 08 עדכון חי במצב סופר
-נכנסו: 3 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 01 שני אנשים מסמנים ומסיימים יחד
+## עכשיו (02:03)
+רץ: 02, 15 בסקירה · 08 מצב סופר לשניים
+נכנסו: 4 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: 07 הזמנה והצטרפות לרשימה המשותפת
 בריאות: טסטים pass (216 app, 24 pipeline) · analyze 0 errors
 הבא בתור: 04 קליטה חלשה · 06 פריט שהולך לאיבוד · 08 עדכון חי במצב סופר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית stop
@@ -14,3 +14,4 @@
 - 01:50 discovery: design (sonnet) 9, user test (sonnet, one persona) 5/5 tasks done, no sync loss; blocker: search for חלב/ביצים shows no milk/eggs → 15
 - 01:58 14 · sonnet · calmer list rows, 'לא ידוע' hidden → main (review SHIP)
 - 02:01 01 · opus · two people ticking/finishing → main (review SHIP)
+- 02:03 07 · opus · WhatsApp invite, paste-to-join, Hebrew errors, confirms → main (review FIX once, then SHIP)
