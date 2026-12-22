@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../quick_add.dart';
 import '../scan_gate.dart';
 import '../ui.dart';
+import 'scan_list.dart';
 
 /// Where barcodes come from: the camera, or a stand-in where there is none (tests, screenshots).
 abstract class ScanSource {
@@ -86,9 +88,11 @@ Future<String?> scanBarcode(BuildContext context) =>
 /// time and in order, and returns its card. [countText] is the running count, e.g. "נוספו 3".
 /// Returns once the camera is really closed, so that opening it again never meets the old one.
 Future<void> scanMany(BuildContext context,
-    {required Future<QuickResult> Function(String code) onCode, required String Function(int) countText}) async {
+    {required Future<QuickResult> Function(String code) onCode,
+    required String Function(int) countText,
+    ScanCosts? costs}) async {
   final route = MaterialPageRoute<void>(
-      builder: (_) => ScanManyScreen(onCode: onCode, countText: countText), fullscreenDialog: true);
+      builder: (_) => ScanManyScreen(onCode: onCode, countText: countText, costs: costs), fullscreenDialog: true);
   Navigator.of(context).push(route);
   await route.completed; // it slid away
   await WidgetsBinding.instance.endOfFrame; // and was taken down
@@ -138,7 +142,8 @@ class _ScanScreenState extends State<_ScanScreen> {
       );
 }
 
-AppBar _scanBar(String title, ScanSource source) => AppBar(
+AppBar _scanBar(String title, ScanSource source, {Widget? leading}) => AppBar(
+      leading: leading,
       backgroundColor: Colors.black,
       foregroundColor: Colors.white,
       title: Text(title),
@@ -186,15 +191,18 @@ class ScanManyScreen extends StatefulWidget {
   final Future<QuickResult> Function(String code) onCode;
   final String Function(int) countText;
 
+  /// Prices the list of what was scanned.
+  final ScanCosts? costs;
+
   /// Time since the screen opened; tests bring their own clock.
   final Duration Function()? clock;
-  const ScanManyScreen({super.key, required this.onCode, required this.countText, this.clock});
+  const ScanManyScreen({super.key, required this.onCode, required this.countText, this.costs, this.clock});
 
   @override
   State<ScanManyScreen> createState() => _ScanManyScreenState();
 }
 
-class _ScanManyScreenState extends State<ScanManyScreen> {
+class _ScanManyScreenState extends State<ScanManyScreen> with SingleTickerProviderStateMixin {
   /// Above the middle: the cards come up from below.
   static const _frame = Alignment(0, -0.6);
   final _source = openScanSource();
@@ -202,6 +210,14 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
   final _log = QuickLog(brief: true);
   final _scroll = ScrollController();
   final _watch = Stopwatch()..start();
+
+  /// The list of what was scanned: 0 closed, 1 open.
+  late final _open = AnimationController(vsync: this);
+  final _listScroll = ScrollController();
+  final _listKey = GlobalKey();
+
+  /// Where it is or is going to.
+  bool _listOpen = false;
   late final StreamSubscription<String> _sub;
 
   /// Scans wait here for the one before them.
@@ -218,6 +234,8 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
     _sub.cancel();
     _source.dispose();
     _scroll.dispose();
+    _listScroll.dispose();
+    _open.dispose();
     _log.dispose();
     super.dispose();
   }
@@ -232,7 +250,7 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
     try {
       final r = await widget.onCode(code);
       if (!mounted) return;
-      _log.add(r);
+      _log.add(r, barcode: code);
       if (_scroll.hasClients) _scroll.jumpTo(0);
     } catch (e, s) {
       // one bad scan must not stop the ones after it
@@ -243,10 +261,15 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
   @override
   Widget build(BuildContext context) {
     // its own messages: what the screens below have to say would cover the cards
-    return ScaffoldMessenger(
+    return PopScope(
+      canPop: !_listOpen, // back closes the list first
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _slide(false);
+      },
+      child: ScaffoldMessenger(
       child: Scaffold(
         backgroundColor: Colors.black,
-        appBar: _scanBar('סריקת מוצרים', _source),
+        appBar: _scanBar('סריקת מוצרים', _source, leading: CloseButton(onPressed: () => Navigator.of(context).pop())),
         body: LayoutBuilder(
           builder: (context, box) => Stack(fit: StackFit.expand, children: [
             _source.view(context, _frame),
@@ -259,10 +282,7 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
                   if (_log.results.isEmpty)
                     const Padding(padding: EdgeInsets.fromLTRB(24, 0, 24, 24), child: _Hint())
                   else
-                    ConstrainedBox(
-                      constraints: BoxConstraints(maxHeight: box.maxHeight * 0.5),
-                      child: _cards(),
-                    ),
+                    Flexible(child: _panel(context, box.maxHeight)),
                   _bar(context),
                 ]),
               ),
@@ -270,7 +290,74 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
           ]),
         ),
       ),
+      ),
     );
+  }
+
+  /// The cards, or the list in their place, sliding up from behind the bar.
+  Widget _panel(BuildContext context, double height) => AnimatedBuilder(
+        animation: _open,
+        child: _sheet(context, height * 0.5),
+        builder: (context, sheet) => _open.value == 0 && !_listOpen
+            ? ConstrainedBox(constraints: BoxConstraints(maxHeight: height * 0.5), child: _cards())
+            : ClipRect(
+                child: Align(alignment: Alignment.topCenter, heightFactor: _open.value.clamp(0, 1), child: sheet)),
+      );
+
+  Widget _sheet(BuildContext context, double maxHeight) => GestureDetector(
+        onVerticalDragUpdate: (d) => _drag(d.delta.dy),
+        onVerticalDragEnd: (d) => _release(d.velocity.pixelsPerSecond.dy),
+        onVerticalDragCancel: () => _release(0),
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (n is OverscrollNotification && n.dragDetails != null && n.overscroll < 0) _drag(-n.overscroll);
+            if (n is ScrollEndNotification && _open.value < 1 && _listOpen && !_open.isAnimating) {
+              _release(n.dragDetails?.velocity.pixelsPerSecond.dy ?? 0);
+            }
+            return false;
+          },
+          child: Material(
+            key: _listKey,
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: maxHeight),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Container(
+                    width: 32,
+                    height: 4,
+                    decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.outline, borderRadius: BorderRadius.circular(2)),
+                  ),
+                ),
+                Flexible(child: ScanList(log: _log, costs: widget.costs, controller: _listScroll)),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  /// Opens or closes the list from where it is now.
+  void _slide(bool open, {double velocity = 0}) {
+    setState(() => _listOpen = open);
+    if (reduceMotion(context)) {
+      _open.value = open ? 1 : 0;
+    } else {
+      _open.animateWith(SpringSimulation(kSpring, _open.value, open ? 1 : 0, velocity, snapToEnd: true));
+    }
+  }
+
+  double get _listHeight => (_listKey.currentContext?.findRenderObject() as RenderBox?)?.size.height ?? 1;
+
+  void _drag(double dy) => _open.value -= dy / _listHeight;
+
+  void _release(double speed) {
+    if (!_listOpen || _open.value == 1) return;
+    final v = -speed / _listHeight;
+    _slide(speed.abs() > 300 ? speed < 0 : _open.value > 0.6, velocity: v);
   }
 
   /// Newest on top, so an offer that waits below it stays where the thumb is.
@@ -296,10 +383,39 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
   Widget _bar(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final count = _log.count <= 0
+    final waiting = _log.waiting;
+    final asks = waiting == 0 ? null : waiting == 1 ? 'אחד מחכה לתשובה' : '$waiting מחכים לתשובה';
+    final title = _log.count > 0 ? widget.countText(_log.count) : asks == null ? 'מה נסרק' : null;
+    final count = _log.products.isEmpty
         ? null
-        : Text(widget.countText(_log.count),
-            style: tt.titleMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]));
+        : Semantics(
+            expanded: _listOpen,
+            child: OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(48, 56),
+                padding: const EdgeInsetsDirectional.fromSTEB(16, 6, 10, 6),
+                foregroundColor: cs.onSurface,
+                side: BorderSide(color: cs.outlineVariant),
+              ),
+              onPressed: () {
+                Haptics.select();
+                _slide(!_listOpen);
+              },
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (title != null)
+                      Text(title,
+                          style: tt.titleMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
+                    if (asks != null)
+                      Text(asks, style: tt.bodySmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+                const SizedBox(width: 6),
+                Icon(_listOpen ? Icons.expand_more_rounded : Icons.expand_less_rounded, size: 24),
+              ]),
+            ),
+          );
     final done = FilledButton.tonalIcon(
       style: FilledButton.styleFrom(
           minimumSize: const Size(0, 56), textStyle: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
@@ -315,11 +431,11 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
           child: roomyRow(context, need: 300)
               ? Row(children: [
-                  if (count != null) ...[count, const SizedBox(width: 16)],
+                  if (count != null) ...[count, const SizedBox(width: 12)],
                   Expanded(child: done),
                 ])
               : Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  if (count != null) Center(child: count),
+                  if (count != null) ...[count, const SizedBox(height: 8)],
                   done,
                 ]),
         ),

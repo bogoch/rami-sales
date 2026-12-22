@@ -38,6 +38,12 @@ const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysi
 Color saveGreen(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? const Color(0xFF7BCB8A) : const Color(0xFF2E7D32);
 
+/// The two sides of a decision by swipe: put it on the list, or not now. White text reads on both, in light and dark.
+const kTakeGreen = Color(0xFF2E7D32), kPassGrey = Color(0xFF5B6270);
+
+/// A soft shadow for cards that lie on each other.
+const kCardShadow = [BoxShadow(color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 6))];
+
 /// A muted red for "dearer" (calmer than the brand red, which marks the strong deals).
 Color riseRed(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE8A097) : const Color(0xFFAD3F32);
