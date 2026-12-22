@@ -104,6 +104,14 @@ class SearchQuery {
       prev = at;
       if (l > level) level = l;
     }
+    // still typing "עגבנ": a name that is only that longer word ("עגבניה") counts as well as the full words
+    if (level == 4 && starts) {
+      var only = true;
+      for (var i = 0; i < name.length && only; i++) {
+        only = i == prev || used.contains(i) || _isSize(name[i]);
+      }
+      if (only) return (level: 1, inOrder: false);
+    }
     if ((level == 1 || level == 4) && !starts) level++;
     if (level == 1) {
       var just = true;
@@ -160,6 +168,7 @@ Iterable<String> _otherForms(String w, {required bool last}) {
   }
   // "תפוחי אדמה" → "תפוח אדמה"
   if (!last && w.length > 3 && w.endsWith('י')) return [closed(w.substring(0, w.length - 1)), '$wם'];
+  if (w.endsWith('י')) return const []; // תפוחי, עגבני: a construct or a word still being typed
   if (w.endsWith('ה')) {
     final s = w.substring(0, w.length - 1);
     return ['$sות', '$sים', '$sת'];

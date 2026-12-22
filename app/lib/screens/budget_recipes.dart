@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../alternatives.dart';
 import '../budget.dart';
 import '../catalog.dart';
 import '../history.dart';
@@ -415,11 +416,24 @@ Widget? _tripNote(Trip t) {
 
 // ------------------------------------------------------------------ recipes
 
+/// Departments where a kilo is a normal amount to buy, so a price per kg is a fair guess for an ingredient.
+const _byTheKilo = {'vegetables', 'fruit', 'chicken', 'beef', 'fish'};
+
+/// The product a free-text ingredient is priced by: the best match. Spices, nuts and the like sold by weight would
+/// price it as a whole kilo ("קינמון" ₪59), so a pack of the same kind is taken instead, or no price at all.
+Product? _ingredientMatch(String name, Catalog c) {
+  final hits = c.search(name, limit: 40);
+  final best = hits.firstOrNull;
+  if (best == null || !best.weighted || best.cats.any(_byTheKilo.contains)) return best;
+  final kind = kindWord(best.name);
+  return kind == null ? null : hits.where((p) => !p.weighted && kindWord(p.name) == kind).firstOrNull;
+}
+
 /// Estimated price of an ingredient: its product, or the best catalog match for its name.
 ({double price, bool onDeal})? priceIngredient(
     Ingredient i, Catalog? c, Map<String, Deal> dealsById, Set<String> skip) {
   if (c == null) return null;
-  final p = i.code != null ? c.byCode[i.code] : c.search(i.name, limit: 1).firstOrNull;
+  final p = i.code != null ? c.byCode[i.code] : _ingredientMatch(i.name, c);
   if (p == null) return null;
   final ep = effectivePrice(p, dealsById, skipTags: skip);
   return (price: ep.price * i.qty, onDeal: ep.item != null);

@@ -86,6 +86,9 @@ void main() {
   test('while typing: a name cut in the middle of a word is not that word', () {
     expect(names('חל').first, startsWith('חלב'));
     expect(names('ביצ').first, startsWith('ביצ'));
+    for (final q in ['עג', 'עגב', 'עגבנ', 'עגבני']) {
+      expect(names(q).first, 'עגבניה', reason: q);
+    }
   });
 
   test('quote marks, a size in front, maker and barcode', () {
