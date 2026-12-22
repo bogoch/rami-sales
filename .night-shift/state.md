@@ -27,3 +27,4 @@
 - 20:03 M1 · opus · built · build 279k · 729 tests pass; review running
 - 20:04 20:04 · Yonatan: calmer design in another session → 14 and 06d stopped
 - 20:07 M1 review 168k: logic fix → builder. #12 fixed (763 tests), re-review
+- 20:10 #12 landed cddc5e6 (763 tests) · build 238k then 279k, review 144k then ?
