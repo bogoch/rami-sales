@@ -105,22 +105,20 @@ class WeeklyDeckOffer extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final left = deck.length - deck.at, taken = deck.taken.length;
     final fan = deck.cards.skip(min(deck.at, max(0, deck.length - 3))).take(3).toList();
-    return Container(
+    return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
-      decoration: BoxDecoration(color: _cardColor(context), borderRadius: BorderRadius.circular(24)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ExcludeSemantics(
           child: SizedBox(
-            width: 200,
-            height: 104,
+            width: 240,
+            height: 128,
             child: Stack(alignment: Alignment.center, children: [
               // the first card in the middle, on top
-              for (final (k, dx, turn) in const [(1, 60.0, 0.16), (2, -60.0, -0.16), (0, 0.0, 0.0)])
+              for (final (k, dx, turn) in const [(1, 72.0, 0.16), (2, -72.0, -0.16), (0, 0.0, 0.0)])
                 if (k < fan.length)
                   Transform.translate(
                     offset: Offset(dx, k == 0 ? -4 : 6),
-                    child: Transform.rotate(angle: turn, child: _MiniCard(child: _photo(fan[k], k == 0 ? 72 : 60))),
+                    child: Transform.rotate(angle: turn, child: _MiniCard(child: _photo(fan[k], k == 0 ? 92 : 72))),
                   ),
             ]),
           ),
@@ -130,7 +128,7 @@ class WeeklyDeckOffer extends StatelessWidget {
         const SizedBox(height: 6),
         Text(
           deck.at == 0
-              ? '$left מוצרים שאתם קונים בדרך כלל, אחד אחרי השני. לוקחים או מדלגים, והרשימה מוכנה.'
+              ? '$left מוצרים שאתם קונים בדרך כלל. לוקחים או מדלגים, והרשימה מוכנה.'
               : left == 0
                   ? '${_products(taken)} מחכים בסל, נשאר רק להוסיף לרשימה.'
                   : 'עצרתם באמצע: ${taken == 0 ? 'הסל עוד ריק' : '${_products(taken)} בסל'}, '
@@ -140,7 +138,7 @@ class WeeklyDeckOffer extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(200, 48)),
+          style: FilledButton.styleFrom(minimumSize: const Size(220, 52)),
           onPressed: onOpen,
           child: Text(deck.at == 0 ? 'מתחילים' : 'ממשיכים'),
         ),
@@ -770,19 +768,17 @@ class _Card extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final c = deck.cards[index], amount = deck.amounts[index];
     final price = deck.priceOf(index);
-    final deal = price?.ep.deal, saving = realSaving(price);
-    final need = deck.missingForDeal(index, price);
+    final saving = realSaving(price), info = deck.termsOf(index, price), need = info.need;
     final many = c.byWeight ? amount != 1 : amount > 1;
+    // under the price: what it depends on, then the one more thing. More to add is a button of its own below.
+    final more = need > 0 ? null : info.more;
     final per = price == null
         ? null
-        : deal != null && deal.buyQty > 1
-            ? (need > 0 ? null : offerText(deal)) // the line below says it
-            : c.byWeight
-                ? '${nis(price.ep.price)} לק״ג'
-                : many
-                    ? '${nis(price.ep.price)} ליחידה'
-                    : null;
-    final off = saving == null ? null : '−${pctText(saving.pct)}';
+        : c.byWeight
+            ? '${nis(price.ep.price)} לק״ג'
+            : many && more == null
+                ? '${nis(price.cost / amount)} ליחידה'
+                : null;
 
     // the words and the card itself dissolve as it shrinks into the pile; the photo is what lands there
     Widget chrome(Widget child) => body == null
@@ -810,8 +806,7 @@ class _Card extends StatelessWidget {
                 child: Icon(
                     switch (c.why) {
                       DeckWhy.due => Icons.history_rounded,
-                      DeckWhy.deal => Icons.local_offer_outlined,
-                      DeckWhy.usual => Icons.repeat_rounded,
+                      DeckWhy.deal || DeckWhy.usual => Icons.repeat_rounded,
                     },
                     size: 18,
                     color: cs.onSurfaceVariant),
@@ -843,10 +838,10 @@ class _Card extends StatelessWidget {
                                   decoration: TextDecoration.lineThrough,
                                   decorationColor: cs.onSurfaceVariant)),
                       ]),
-                      if (per != null)
+                      if (per != null || more != null || info.terms.isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
-                          child: Text(per, style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                          child: _Terms(plain: [if (per != null) per, if (info.terms.isNotEmpty) info.terms], more: more, warn: info.warn),
                         ),
                     ]),
             ),
@@ -863,7 +858,7 @@ class _Card extends StatelessWidget {
             alignment: AlignmentDirectional.centerStart,
             child: TextButton(
               style: TextButton.styleFrom(
-                foregroundColor: saveGreen(context),
+                foregroundColor: cs.primary,
                 minimumSize: const Size(48, 48),
                 padding: EdgeInsets.zero,
               ),
@@ -871,7 +866,7 @@ class _Card extends StatelessWidget {
                 Haptics.commit();
                 onComplete(need);
               },
-              child: Text('הוסיפו $need וקבלו ${offerText(deal!)}\u00A0‹', // as on the list
+              child: Text('${info.more}\u00A0‹', // as on the list
                   style: const TextStyle(fontWeight: FontWeight.w600)),
             ),
           ),
@@ -884,7 +879,8 @@ class _Card extends StatelessWidget {
       c.reason,
       if (price == null) 'בלי מחיר' else '${many || c.byWeight ? '${_amount(c, amount)}, ' : ''}${nis(price.cost)}',
       if (saving != null) 'במבצע, הנחה ${saving.pct.round()} אחוז, במקום ${nis(price!.cost + saving.saved)}',
-      if (deal != null && deal.buyQty > 1) offerText(deal),
+      if (info.terms.isNotEmpty) info.terms,
+      if (info.more != null && info.more != 'במבצע') info.more!,
     ].join('. ');
 
     return Semantics(
@@ -919,25 +915,10 @@ class _Card extends StatelessWidget {
               child: ExcludeSemantics(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 16),
-                  child: Stack(children: [
-                    Center(
-                        child: c.code == null
-                            ? tile
-                            : ProductImage(code: c.code!, size: heroSize, large: true, fallback: tile)),
-                    if (off != null)
-                      PositionedDirectional(
-                        top: 0,
-                        start: 16,
-                        child: chrome(Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                          decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(14)),
-                          child: Text(off,
-                              textDirection: TextDirection.ltr,
-                              textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3), // large already
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: cs.onSecondaryContainer)),
-                        )),
-                      ),
-                  ]),
+                  child: Center(
+                      child: c.code == null
+                          ? tile
+                          : ProductImage(code: c.code!, size: heroSize, large: true, fallback: tile)),
                 ),
               ),
             ),
@@ -950,6 +931,29 @@ class _Card extends StatelessWidget {
           _Stamp(body: b, side: -takeSide, commit: commit, color: kPassGrey, icon: Icons.close_rounded, text: 'לא עכשיו'),
         ],
       ]),
+    );
+  }
+}
+
+/// "₪12.90 לק״ג · במבצע": what the price depends on, and the one more thing in the deals' colour, as on the list.
+class _Terms extends StatelessWidget {
+  final List<String> plain;
+  final String? more;
+  final bool warn;
+  const _Terms({required this.plain, required this.more, required this.warn});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: plain.join(' · ')),
+        if (more case final m?) ...[
+          if (plain.isNotEmpty) const TextSpan(text: ' · '),
+          TextSpan(text: m, style: TextStyle(color: warn ? cs.error : cs.primary)),
+        ],
+      ]),
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
     );
   }
 }
@@ -1225,8 +1229,12 @@ class _Summary extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final b = deck.basket, n = b.rows.length, left = deck.length - deck.at;
-    final onDeal = [for (final r in b.rows) if (realSaving(r.$2) != null) r];
-    final rest = [for (final r in b.rows) if (realSaving(r.$2) == null) r];
+    // what is on deal first
+    final rows = [
+      for (final deal in [true, false])
+        for (final r in b.rows)
+          if ((realSaving(r.$2) != null) == deal) r,
+    ];
     final quiet = tt.bodyLarge?.copyWith(color: cs.onSurfaceVariant);
     return Column(children: [
       Expanded(
@@ -1257,16 +1265,13 @@ class _Summary extends StatelessWidget {
                   '${_products(n)}, הערכה לפי מחירי היום'
                   '${b.unpriced == 0 ? '' : b.unpriced == 1 ? ' (אחד בלי מחיר)' : ' (${b.unpriced} בלי מחיר)'}',
                   style: quiet),
-              if (onDeal.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                _head(context, 'במבצע עכשיו', 'חוסכים ${nis(b.saved)}'),
-                _Tiles(deck: deck, rows: onDeal, from: 0),
+              if (b.saved > 0.004) ...[
+                const SizedBox(height: 4),
+                Text('חוסכים ${nis(b.saved)} במבצעים',
+                    style: quiet?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600)),
               ],
-              if (rest.isNotEmpty) ...[
-                const SizedBox(height: 24),
-                if (onDeal.isNotEmpty) _head(context, 'שאר הסל', null),
-                _Tiles(deck: deck, rows: rest, from: onDeal.length),
-              ],
+              const SizedBox(height: 16),
+              for (final (k, r) in rows.indexed) Appear(index: k, child: _row(context, r.$1, r.$2)),
             ],
           ],
         ),
@@ -1301,79 +1306,47 @@ class _Summary extends StatelessWidget {
     ]);
   }
 
-  Widget _head(BuildContext context, String title, String? green) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-          if (green != null)
-            Text(green,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w700)),
-        ]),
-      );
-}
-
-/// The basket as small cards, photo first, three to a row (fewer with large text).
-class _Tiles extends StatelessWidget {
-  final WeeklyDeck deck;
-  final List<(int, BasketPrice?)> rows;
-  final int from; // how many tiles come before these, for the entrance
-  const _Tiles({required this.deck, required this.rows, required this.from});
-
-  @override
-  Widget build(BuildContext context) {
-    const gap = 10.0;
-    return LayoutBuilder(builder: (context, box) {
-      final per = (box.maxWidth / (108 * MediaQuery.textScalerOf(context).scale(14) / 14)).floor().clamp(1, 5);
-      return Column(children: [
-        for (var r = 0; r < rows.length; r += per)
-          Padding(
-            padding: EdgeInsets.only(top: r == 0 ? 0 : gap),
-            child: IntrinsicHeight(
-              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (var k = r; k < r + per; k++) ...[
-                  if (k > r) const SizedBox(width: gap),
-                  Expanded(
-                    child: k >= rows.length
-                        ? const SizedBox.shrink()
-                        : Appear(index: from + k, child: _tile(context, rows[k].$1, rows[k].$2)),
-                  ),
-                ],
-              ]),
-            ),
-          ),
-      ]);
-    });
-  }
-
-  Widget _tile(BuildContext context, int i, BasketPrice? price) {
+  /// A row as on the list: the photo, the name, the price and one more thing, the amount from two up, a thin line.
+  Widget _row(BuildContext context, int i, BasketPrice? price) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final c = deck.cards[i], a = deck.amounts[i];
-    final saved = realSaving(price) != null;
+    final c = deck.cards[i], a = deck.amounts[i], info = deck.termsOf(i, price);
+    final amount = c.byWeight ? kgText(a) : a > 1 ? '×${a.round()}' : null;
+    // large text on a narrow phone: the amount joins the line under the name
+    final roomy = roomyRow(context);
     return MergeSemantics(
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: _cardColor(context), borderRadius: BorderRadius.circular(16)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Center(child: ExcludeSemantics(child: _photo(c, 72))),
-          const SizedBox(height: 8),
-          Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: tt.bodySmall?.copyWith(height: 1.25)),
-          const Spacer(),
-          const SizedBox(height: 4),
-          Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
-            if (price != null)
-              Text(nis(price.cost),
-                  style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w700, color: saved ? saveGreen(context) : null)),
-            if (c.byWeight || a > 1)
-              Text(c.byWeight ? kgText(a) : '×${a.round()}',
-                  textDirection: c.byWeight ? null : TextDirection.ltr,
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          ]),
-        ]),
-      ),
+      child: Row(children: [
+        ExcludeSemantics(child: _photo(c, 44)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant, width: 0.5))),
+            child: Row(children: [
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: tt.bodyLarge),
+                      _Terms(plain: [
+                        if (!roomy && amount != null) amount,
+                        price == null ? 'בלי מחיר' : nis(price.cost),
+                        if (info.terms.isNotEmpty) info.terms,
+                      ], more: info.more, warn: info.warn),
+                    ]),
+              ),
+              if (roomy && amount != null) ...[
+                const SizedBox(width: 12),
+                Text(amount,
+                    textDirection: c.byWeight ? null : TextDirection.ltr,
+                    style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ],
+            ]),
+          ),
+        ),
+      ]),
     );
   }
 }

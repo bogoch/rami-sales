@@ -885,6 +885,15 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               ),
             ],
             const SizedBox(height: 20),
+            // the deck is the one main action then, and the scanner is in the field above
+            if (_week() != null)
+              TextButton.icon(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.content_paste_rounded, size: 18),
+                label: const Text('הדבקה מוואטסאפ'),
+                onPressed: _pasteList,
+              )
+            else
             // the fastest ways to fill an empty list, right where the eye is; one width, so stacked on a
             // phone they read as a pair, side by side when there is room
             Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [

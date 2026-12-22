@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'budget.dart';
 import 'catalog.dart';
+import 'logic.dart';
 import 'models.dart';
 import 'shopping.dart';
 
@@ -126,8 +127,7 @@ List<DeckCard> weeklyCards({
         reason: switch (why) {
           DeckWhy.due => 'קונים בערך כל ${_days(s.gap!.round())}, '
               'עברו ${calendarDays(DateTime.fromMillisecondsSinceEpoch(s.last!), at)}',
-          DeckWhy.deal => 'מהקבועים שלכם, ועכשיו במבצע',
-          DeckWhy.usual => _habit(times, recent.length, s.count),
+          DeckWhy.deal || DeckWhy.usual => _habit(times, recent.length, s.count),
         },
         usual: _usual(lines[k] ?? const [], byWeight: p?.weighted ?? false),
       ),
@@ -259,6 +259,33 @@ class WeeklyDeck {
     final buy = d.buyQty.round(), group = price!.group ?? amounts[i].round();
     final need = (buy - group % buy) % buy;
     return need > 0 && dealUnits(d, group + need) > dealUnits(d, group) ? need : 0;
+  }
+
+  /// What the price of card [i] depends on, and the one more thing that matters most, in the words of the list's rows:
+  /// a condition, then how many more get the deal ([need]), then that it is on one.
+  ({String terms, String? more, bool warn, int need}) termsOf(int i, BasketPrice? price) {
+    final d = price?.ep.deal;
+    if (d == null) return (terms: '', more: null, warn: false, need: 0);
+    final onDeal = price!.saved > 0, need = missingForDeal(i, price);
+    final all = [
+      if (d.tags.contains('club')) 'לחברי מועדון',
+      if (d.tags.contains('credit')) 'באשראי',
+      if (d.minBasket != null) 'בקנייה מעל ${nis(d.minBasket!)}' else if (d.tags.contains('minBasket')) 'מותנה בסכום קנייה',
+    ].join(', ');
+    final terms = onDeal || need > 0 ? all : '';
+    final cap = d.limit == null || cards[i].byWeight ? null : dealUnits(d, 1 << 20);
+    if (cap != null && amounts[i] > cap) {
+      return (terms: terms, more: 'המבצע עד $cap יח׳, השאר במחיר מלא', warn: true, need: 0);
+    }
+    if (need > 0) return (terms: terms, more: 'עוד $need ומקבלים ${offerText(d)}', warn: false, need: need);
+    final more = !onDeal
+        ? null
+        : d.buyQty > 1
+            ? offerText(d)
+            : realSaving(price) == null // a raised price is not called a deal
+                ? null
+                : 'במבצע';
+    return (terms: terms, more: more, warn: false, need: 0);
   }
 
   /// The basket so far: each taken card with its price (null without one), and the sums.

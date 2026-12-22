@@ -229,7 +229,7 @@ const _sign = {
   'budget sheet': 'שנו תקציב',
   'recipes sheet': 'מתכון חדש',
   'weekly basket': 'לוקחים',
-  'weekly basket summary': 'שאר הסל',
+  'weekly basket summary': 'הסל מוכן',
   'trip sheet': 'לעדכן כמה שילמתם',
   'old receipt': 'שילמתם בקופה',
   'receipt': 'חסכתם',
