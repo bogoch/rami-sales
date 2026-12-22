@@ -90,6 +90,10 @@ final _files = <String, Object>{
     'cols': ['code', 'regular', 'deal'],
     'rows': [
       ['a0', [[0, 139.9], [10, 129.9]], [[12, 49.4]]],
+      // moved in the last week, for "מה זז השבוע"
+      ['b0', [[0, 29.9], [16, 24.9]], []],
+      ['w0', [[0, 9.9], [17, 12.9]], []],
+      ['z0', [[0, 4.9], [18, 5.9]], []],
     ],
   },
 };
@@ -190,6 +194,7 @@ const _sign = {
   'deal sheet': 'מוצרים במבצע (2)',
   'prices': '5 מוצרים בסניף',
   'product sheet': 'מחיר רגיל',
+  'price moves': 'התייקרו',
   'list': 'רשימת קניות',
   'store mode': 'סריקה',
   'household sheet': 'קוד הבית:',
@@ -216,6 +221,10 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await t.enterText(find.byType(TextField).last, 'גבינה');
     await _settle(t);
     await _tap(t, find.text(_long));
+  },
+  'price moves': (t) async {
+    await _tab(t, 'מחירים');
+    await _tap(t, find.text('מה זז השבוע'));
   },
   'list': (t) => _tab(t, 'רשימה'),
   'store mode': (t) async {

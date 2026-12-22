@@ -26,6 +26,10 @@ const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysi
 Color saveGreen(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? const Color(0xFF7BCB8A) : const Color(0xFF2E7D32);
 
+/// A muted red for "dearer" (calmer than the brand red, which marks the strong deals).
+Color riseRed(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE8A097) : const Color(0xFFAD3F32);
+
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
 /// Whether a row still has room for side columns beside its text. Large system text on a narrow phone leaves a

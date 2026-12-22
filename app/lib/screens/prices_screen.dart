@@ -9,6 +9,7 @@ import '../data.dart';
 import '../history.dart';
 import '../logic.dart';
 import '../price_chart.dart';
+import '../price_moves.dart';
 import '../models.dart';
 import '../product_image.dart';
 import '../search_rank.dart';
@@ -17,6 +18,7 @@ import '../shopping.dart';
 import '../ui.dart';
 import '../watch.dart';
 import 'deal_card.dart';
+import 'price_moves_view.dart';
 import 'scan_screen.dart';
 import '../voice.dart';
 
@@ -39,6 +41,11 @@ class _PricesScreenState extends State<PricesScreen> {
   String _q = '';
   bool _promoOnly = false;
   bool _newOnly = false;
+  bool _moved = false; // "מה זז השבוע"
+  PriceHistory? _history; // asked for only once the chip is tapped
+  bool _historyFailed = false;
+  ({PriceHistory h, Catalog c, PriceMoves moves})? _movesMemo;
+  final _drawn = <String>{}; // rows whose price line has already drawn itself
   late Map<String, Deal> _dealsById = liveDealsById(widget.file?.deals ?? const []);
   late String _store = widget.settings.storeId;
 
@@ -59,10 +66,33 @@ class _PricesScreenState extends State<PricesScreen> {
     // new data, or the network is back and these prices are an older saved copy (or none)
     final check = widget.loads != old.loads || (g0 != null && g1 != null && g0 != g1);
     if (_store != widget.settings.storeId || (check && (_catalog == null || _catalog!.generated != g1))) {
-      if (_store != widget.settings.storeId) _catalog = null; // don't show the old store's prices meanwhile
+      if (_store != widget.settings.storeId) {
+        _catalog = null; // don't show the old store's prices meanwhile
+        _history = null;
+      }
       _store = widget.settings.storeId;
       _load();
+      if (_moved) _loadHistory();
     }
+  }
+
+  Future<void> _loadHistory() async {
+    final store = widget.settings.storeId;
+    setState(() => _historyFailed = false);
+    try {
+      final h = await widget.api.history(store);
+      if (mounted && store == widget.settings.storeId) setState(() => _history = h);
+    } catch (_) {
+      if (mounted && store == widget.settings.storeId && _history == null) setState(() => _historyFailed = true);
+    }
+  }
+
+  PriceMoves _moves(PriceHistory h, Catalog c) {
+    final m = _movesMemo;
+    if (m != null && identical(m.h, h) && identical(m.c, c)) return m.moves;
+    final moves = priceMoves(h, c);
+    _movesMemo = (h: h, c: c, moves: moves);
+    return moves;
   }
 
   @override
@@ -143,7 +173,7 @@ class _PricesScreenState extends State<PricesScreen> {
     final tt = Theme.of(context).textTheme;
     final cat = _catalog;
     final newList = cat?.newProducts ?? const <Product>[];
-    final showNew = _newOnly && newList.isNotEmpty;
+    final showNew = _newOnly && newList.isNotEmpty && !_moved;
     final query = SearchQuery(_q);
     final hits = cat == null
         ? const <Product>[]
@@ -194,29 +224,50 @@ class _PricesScreenState extends State<PricesScreen> {
             child: Wrap(
               spacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
-              alignment: newList.isEmpty ? WrapAlignment.spaceBetween : WrapAlignment.start,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-            FilterChip(
-              label: const Text('רק במבצע'),
-              selected: _promoOnly,
-              onSelected: (v) {
-                Haptics.select();
-                setState(() => _promoOnly = v);
-              },
+                Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  FilterChip(
+                    label: const Text('רק במבצע'),
+                    selected: _promoOnly,
+                    onSelected: (v) {
+                      Haptics.select();
+                      setState(() => _promoOnly = v);
+                    },
+                  ),
+                  // "new" and "moved" are two different lists: choosing one leaves the other
+                  if (newList.isNotEmpty)
+                    FilterChip(
+                      label: Text('חדש על המדף · ${newList.length}'),
+                      selected: showNew,
+                      onSelected: (v) {
+                        Haptics.select();
+                        setState(() {
+                          _newOnly = v;
+                          if (v) _moved = false;
+                        });
+                      },
+                    ),
+                  if (cat != null)
+                    FilterChip(
+                      label: const Text('מה זז השבוע'),
+                      selected: _moved,
+                      onSelected: (v) {
+                        Haptics.select();
+                        FocusManager.instance.primaryFocus?.unfocus(); // the keyboard would hide the news
+                        setState(() {
+                          _moved = v;
+                          if (v) _newOnly = false;
+                        });
+                        if (v) _loadHistory();
+                      },
+                    ),
+                ]),
+                if (cat != null && newList.isEmpty && !_moved)
+                  Text('${grouped(cat.products.length)} מוצרים בסניף',
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
             ),
-            if (newList.isNotEmpty) ...[
-              FilterChip(
-                label: Text('חדש על המדף · ${newList.length}'),
-                selected: _newOnly,
-                onSelected: (v) {
-                  Haptics.select();
-                  setState(() => _newOnly = v);
-                },
-              ),
-            ],
-            if (cat != null && newList.isEmpty)
-              Text('${grouped(cat.products.length)} מוצרים בסניף', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-          ]),
           ),
         ),
         Expanded(
@@ -234,6 +285,8 @@ class _PricesScreenState extends State<PricesScreen> {
                           FilledButton.tonal(onPressed: _load, child: const Text('נסה שוב')),
                         ]),
                 )
+              : _moved
+                  ? _movedBody(cat, query)
               : _q.length < 2 && !showNew
                   ? _ourProducts(cat).isNotEmpty
                       ? ListView(
@@ -287,6 +340,41 @@ class _PricesScreenState extends State<PricesScreen> {
                         ),
         ),
       ]),
+    );
+  }
+
+  Widget _movedBody(Catalog cat, SearchQuery query) {
+    final h = _history;
+    if (h == null) {
+      return Center(
+        child: _historyFailed
+            ? Column(mainAxisSize: MainAxisSize.min, children: [
+                const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('לא הצלחתי לטעון את שינויי המחירים. בדקו את החיבור ונסו שוב.',
+                        textAlign: TextAlign.center)),
+                FilledButton.tonal(onPressed: _loadHistory, child: const Text('נסו שוב')),
+              ])
+            : const CircularProgressIndicator(semanticsLabel: 'טוען את שינויי המחירים'),
+      );
+    }
+    final all = _moves(h, cat);
+    final filtered = _promoOnly || _q.length >= 2;
+    return PriceMovesView(
+      moves: [
+        for (final m in all.moves)
+          if ((!_promoOnly ||
+                  effectivePrice(m.product, _dealsById, skipTags: widget.settings.hiddenTags).deal != null) &&
+              (_q.length < 2 || query.matches(m.product)))
+            m,
+      ],
+      asOf: all.asOf,
+      suspicious: all.suspicious,
+      filtered: filtered,
+      dealsById: _dealsById,
+      skipTags: widget.settings.hiddenTags,
+      drawn: _drawn,
+      onTap: _sheet,
     );
   }
 
