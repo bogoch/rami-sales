@@ -278,6 +278,8 @@ class Fingers {
     if (e is PointerUpEvent || e is PointerCancelEvent) _down.remove(e.pointer);
   }
 
+  static bool get touching => _down.isNotEmpty;
+
   static void watch() => GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
 
   static void unwatch() {

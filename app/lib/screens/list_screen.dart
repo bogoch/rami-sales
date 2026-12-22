@@ -25,6 +25,7 @@ import 'compare_sheet.dart';
 import 'deal_card.dart';
 import 'household_sheet.dart';
 import 'prices_screen.dart';
+import 'row_motion.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
 import '../voice.dart';
@@ -65,6 +66,8 @@ class _ListScreenState extends State<ListScreen> {
   String get _skipKey => (_skip.toList()..sort()).join(',');
 
   ShoppingList get sl => ShoppingList.instance;
+
+  late final _motion = RowMotion(_changed);
 
   // per-catalog caches, reset in _resetCaches()
   final _altOf = <String, Alternative?>{};
@@ -231,6 +234,7 @@ class _ListScreenState extends State<ListScreen> {
     _dealsNow.dispose();
     _pricesNow.dispose();
     sl.removeListener(_changed);
+    _motion.dispose();
     AisleOrder.instance.removeListener(_changed);
     _ctl.dispose();
     _focus.dispose();
@@ -519,8 +523,21 @@ class _ListScreenState extends State<ListScreen> {
         return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
       });
     }
-    final onDeal = open.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
+    // what the rows show can lag the data while one is on its way to the cart or back; sums use the data
+    _motion.sync(sl.items, animate: !reduceMotion(context));
+    final shown = sl.items.where((i) => !_motion.shownDone(i)).toList()
+      ..sort((a, b) => _motion.shownTs(a).compareTo(_motion.shownTs(b)));
+    if (byDept) {
+      final order = {for (var k = 0; k < shown.length; k++) shown[k].id: k};
+      shown.sort((a, b) {
+        final r = departmentRank(_dept(a)).compareTo(departmentRank(_dept(b)));
+        return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
+      });
+    }
+    final onDeal = shown.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
+    final shownCart = sl.items.where(_motion.shownDone).toList()
+      ..sort((a, b) => _motion.shownTs(b).compareTo(_motion.shownTs(a)));
     final suggestions = _q.length < 2
         ? const <Product>[]
         : _catalog?.search(_q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const <Product>[];
@@ -529,7 +546,7 @@ class _ListScreenState extends State<ListScreen> {
     for (final i in done) {
       inCart += _costOf(i)?.cost ?? 0;
     }
-    final coupons = _couponItems(open);
+    final coupons = _couponItems(shown);
     var total = 0.0, saved = 0.0;
     var unpriced = 0;
     for (final i in open) {
@@ -543,7 +560,7 @@ class _ListScreenState extends State<ListScreen> {
     }
     // deals that only count above a basket total ("מעל 75"): how far the list is from unlocking them
     final basketGoals = <({String name, double min})>[];
-    for (final i in open) {
+    for (final i in shown) {
       final mb = _priceOf(i)?.deal?.minBasket;
       if (mb != null && mb > total + inCart && !basketGoals.any((g) => g.min == mb && g.name == i.name)) {
         basketGoals.add((name: i.name, min: mb));
@@ -652,14 +669,14 @@ class _ListScreenState extends State<ListScreen> {
                         if (_offerNotify) NotifyOffer(onClose: () => setState(() => _offerNotify = false)),
                         if (coupons.isNotEmpty) _couponBanner(coupons),
                         // when every row already shows its pill, the count banner repeats them; it also waits for the offer above
-                        if (onDeal > 0 && onDeal < open.length && !_offerNotify) _dealBanner(onDeal),
+                        if (onDeal > 0 && onDeal < shown.length && !_offerNotify) _dealBanner(onDeal),
                         if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify) _basketBanner(basketGoals, total + inCart),
-                        for (var k = 0; k < open.length; k++) ...[
-                          if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
-                            _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length), top: k == 0),
-                          _row(open[k]),
+                        for (var k = 0; k < shown.length; k++) ...[
+                          if (byDept && (k == 0 || _dept(shown[k]) != _dept(shown[k - 1])))
+                            _deptHeader(_dept(shown[k]), first: k == 0 && (onDeal == 0 || onDeal == shown.length), top: k == 0),
+                          _movingRow(shown[k]),
                         ],
-                        if (done.isNotEmpty)
+                        if (done.isNotEmpty || shownCart.isNotEmpty)
                           Padding(
                             padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 0, 4),
                             // large text on a narrow phone: the button goes under the sum
@@ -669,18 +686,18 @@ class _ListScreenState extends State<ListScreen> {
                               spacing: 8,
                               children: [
                                 Text(
-                                    ['בעגלה · ${done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
+                                    ['בעגלה · ${done.isEmpty ? shownCart.length : done.length}', if (inCart > 0) '${nis(inCart)} עד עכשיו'].join(' · '),
                                     style: tt.titleSmall),
                                 // as in store mode: saves the trip and clears what is in the cart
                                 FilledButton.tonalIcon(
                                   icon: const Icon(Icons.check_rounded, size: 18),
                                   label: const Text('סיימתי'),
-                                  onPressed: () => _finishTrip(done),
+                                  onPressed: done.isEmpty ? null : () => _finishTrip(done),
                                 ),
                               ],
                             ),
                           ),
-                        for (final i in done) _row(i),
+                        for (final i in shownCart) _movingRow(i),
                       ],
                     ),
         ),
@@ -789,7 +806,22 @@ class _ListScreenState extends State<ListScreen> {
     );
   }
 
-  Widget _row(ListItem i) {
+  /// A row in its place on the screen. While it holds before moving it keeps the layout it had, so nothing
+  /// under the finger changes height; only the check (and the line through the name) show the new state.
+  Widget _movingRow(ListItem i) {
+    final held = _motion.holding(i.id);
+    return FoldRow(
+      key: ValueKey(i.id),
+      folding: _motion.folding(i.id),
+      entering: _motion.entering(i.id),
+      highlight: _motion.highlight(i.id),
+      child: held ? _row(ListItem.fromJson(i.toJson())..done = _motion.shownDone(i), ticked: i.done) : _row(i),
+    );
+  }
+
+  /// [ticked]: the check to show, when it isn't the side of the list the row is laid out for.
+  Widget _row(ListItem i, {bool? ticked}) {
+    final checked = ticked ?? i.done;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final p = i.code == null ? null : _catalog?.byCode[i.code];
@@ -836,10 +868,13 @@ class _ListScreenState extends State<ListScreen> {
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Pressable(
           pressedScale: 0.98,
-          checked: i.done,
+          checked: checked,
           onTap: () {
             Haptics.select();
-            sl.setDone(i.id, !i.done);
+            final now = sl.items.where((x) => x.id == i.id).firstOrNull;
+            if (now == null) return;
+            if (!reduceMotion(context)) _motion.tick(now);
+            sl.setDone(i.id, !checked);
           },
           onLongPress: () => _openItem(i),
           child: AnimatedOpacity(
@@ -857,8 +892,8 @@ class _ListScreenState extends State<ListScreen> {
                   switchInCurve: Curves.easeOutCubic,
                   transitionBuilder: (c, a) => ScaleTransition(
                       scale: Tween(begin: 0.6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
-                  child: Icon(i.done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      key: ValueKey(i.done), color: i.done ? cs.primary : cs.outline),
+                  child: Icon(checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                      key: ValueKey(checked), color: checked ? cs.primary : cs.outline),
                 ),
                 const SizedBox(width: 8),
                 // free-text items get a category tile too, so every name starts in the same column
@@ -877,7 +912,7 @@ class _ListScreenState extends State<ListScreen> {
                     Text(i.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: tt.bodyLarge?.copyWith(decoration: i.done ? TextDecoration.lineThrough : null)),
+                        style: tt.bodyLarge?.copyWith(decoration: checked ? TextDecoration.lineThrough : null)),
                     if (ep != null || byOther || textDeals.isNotEmpty)
                       // the deal pill sits inside the price line, so the name gets the row's width;
                       // who added it moves down as one piece when there is no room beside the price
@@ -1213,8 +1248,10 @@ class _ListScreenState extends State<ListScreen> {
 
   /// One-tap chips for regular products (pinned, then often bought) that aren't on the list now.
   Widget _staplesRow() {
-    final due = sl.due();
-    final dueKeys = due.map((s) => s.key).toSet();
+    // a row on its way to the cart still counts as on the list, or this strip would push it down mid-way
+    final leaving = {for (final i in sl.items) if (_motion.holding(i.id)) Staple.keyOf(i.name, i.code)};
+    final due = sl.due().where((s) => !leaving.contains(s.key)).toList();
+    final dueKeys = {...due.map((s) => s.key), ...leaving};
     final pinned = sl.staples.where((s) => !sl.isOpen(s.name, s.code) && !dueKeys.contains(s.key)).toList();
     final freq = sl.frequent().where((s) => !sl.isOpen(s.name, s.code) && !dueKeys.contains(s.key)).toList();
     if (sl.staples.isEmpty && freq.isEmpty && due.isEmpty) return const SizedBox.shrink();
