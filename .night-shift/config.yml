@@ -1,7 +1,7 @@
-# Night shift settings (2026-12-19), all five answered by Yonatan.
-mode: main             # Yonatan chose: each verified change goes to main (each app/** push builds an APK release)
-focus: [all]
-end_time: until-stopped
+# Night shift settings (2026-12-22 evening, second shift). Focus and end time answered tonight; mode and notify confirmed "same as last time".
+mode: main             # each verified change goes to main (each app/** push builds an APK release)
+focus: [design-and-feel, new-features]
+end_time: "22:00"
 timezone: Asia/Jerusalem
 notify: on-trouble
 verify:
@@ -11,14 +11,15 @@ verify:
   - "web build of app/ (copy + flutter create --platforms web) for screenshots"
 cannot_verify:
   - "Android APK build/signing (no Android SDK here); home-screen widget, notifications, background work, barcode camera, speech"
-  - "Firestore sync (not configured)"
+  - "Two real phones on the shared list (Firestore); only fake-server tests"
 main_triggers:
   - "push to main touching app/** → builds signed APK and publishes a GitHub release (app.yml)"
   - "pipeline/** on main → used by the next scheduled data run (daily.yml, every 3h) that publishes GitHub Pages JSON"
 never_touch:
   - ".github/workflows/*, signing, keystore, secrets, app id"
+  - "Firebase rules, stored-data formats and migrations, deleting user data (always ask first)"
   - "JSON contract read by yonatan-mcp: additive changes only (no renames/removals of files or catalog cols)"
   - "categories.json (needs real-catalog testing per category)"
   - "multi-branch features (family shops only at 023)"
-wishes: ""
+wishes: "עיצוב ותחושה ופיצ'רים חדשים. תהיה יצירתי, אני רוצה דברים עם אפקט הוואו"
 max_tasks: 40

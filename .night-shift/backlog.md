@@ -1,44 +1,25 @@
-# Backlog · night 2026-12-19 (mode: main)
-Order: bugs+security → design → features → polish. v=value 1-5, effort, risk.
+# Backlog · evening 2026-12-22 (mode: main, until 22:00). Focus: design and feel, new features, wow.
+Discovery: ideas 10, design 10, outside 6. Skipped: security and bugs (no code changed since last night's whole-night review), user test (5/5 last night).
+01 [v5 M med] The receipt: end of trip prints a paper receipt, savings count up, share, reopen from history. (ideas 1, design 1, outside 2)
+02 [v4 S-M] Store mode route: a segment per department, "הבא:", drawn ticks. (ideas 4, outside 6)
+03 [v4 S] Product photos in store mode. (outside 1)
+04 [v4 M] "מה זז השבוע": shelf prices that moved. (ideas 2)
+05 [v4 M] Added product flies to the list tab; calm tab change; dark snackbar. (ideas 5, design 5,8,9)
+06 [v4 M] List feel: total never cut and rolls, ticked/added rows move instead of jumping. (design 3,4)
+07 [v4 S] Multi-buy slots on the list + real price bars on the deal sheet. (ideas 3, design 7)
+08 [v3 M] Budget made visual: months, trips, forecast. (ideas 8, design 6)
+09 [v4 M med] "שווה עכשיו?": one-glance verdict on the product sheet. (ideas 6, outside 4)
+10 [v3 S-M] Empty list offers today's best deals. (design 10)
+11 [v3 S-M] Store mode: ticked row folds away. (design 2)
+12 [v5 M med] FROM YONATAN 19:17: photos for ~90% of products (today ~57%), incl. fruit and veg, and one plate so photo and icon look alike; every design judged with photos.
+M1 Moonshot: "הסל של השבוע בדקה", swipe through what you usually buy with a running total. Draft PR. (ideas 9)
+Later: ₪/kg strip against similar products (ideas 7, wrong matches risk); month recap cards (outside 3); usuals as photo grid (outside 5).
 
-## Bugs & security
-01 [v5 S low] One true price: `effectivePrice` picks the best eligible deal for the product (all deals, respects hidden tags), used by list, store mode, prices, Thursday summary. (bugs#1, ideas#1)
-02 [v4 S low] Backup: restore reloads Budget/Recipes (trips lost today); app survives a corrupt stored value (try/catch around load); household code not exported in backup. (bugs#2, sec#2, sec#3)
-03 [v3 S low] Household code: reject codes not matching the generated format before building the Firestore URL. (sec#1 app part)
-04 [v4 S low-med] Pipeline: "buy N get a gift" promos priced as N-for-price → mark complex, no fake 75%. (bugs#3)
-05 [v4 S low] Expired deals (end < now) ignored for prices in list / store mode / prices tab. (bugs#4)
-06 [v3 S low] Text watches match whole words (יין ≠ סנסודיין). (bugs#6)
-07 [v3 S low] Undo / re-tick doesn't count a product as bought twice. (bugs#7)
-08 [v3 S low] Notification taps open the right tab (list alerts → list). (ideas#2)
-09 [v3 S low] Pipeline: cap decompressed size (gzip/zip bomb). (sec#5)
-10 [v2 S low] Updater: accept only this repo's GitHub release asset URLs. (sec#7)
-11 [v2 S low] Pipeline carry_over: skip non-digit store ids. (sec#8)
+## Leftovers from last night (still small)
+- undoLines doesn't follow a row a sync joined or split (undoAdd does). - Renaming a free-text row to an existing name leaves two rows. - "נסו שוב" vs "נסה שוב": one wording pass. - Partner's changes are shown only in store mode, not on the list screen. - ☆ doesn't ask for notification permission. - Similar product matches on first words (toothbrush → toothpaste). - shared_text.dart is unused until PR 51 lands; remove if it is dropped.
 
-## Design (taste calls get before/after screenshots)
-12 [v4 S low] List: "הערכה ₪0" → honest total (item count + "N without price"). (design#4)
-13 [v3 S low] List rows: one pill with best %, deal count in grey, less red. (design#3)
-14 [v4 S med] Hero cards: one warm surface, % in brand red, category colour only in icon tile; calmer in dark. (design#1)
-15 [v3 S low] 1280px: centered max-width column. (design#2)
-16 [v3 S low] First-run snackbars: one at a time, only on the deals tab. (design#5)
-17 [v2 S low] Deals header shorter, first deal higher. (design#6)
-18 [v2 S low] WhatsApp share icon not a mirrored chevron; touch targets ≥48. (design#7,#8)
-19 [v2 S low] Prices idle empty state + thousands separator; list empty buttons equal width. (design#9,#10)
-
-## Features (≤ ~1/3)
-20 [v4 S-M low] Finish trip: optional "paid at the till" amount, priced vs unpriced shown. (ideas#4, bugs#5)
-21 [v3 S low] "Always on" badge for deals running >90 days; new-member coupons (מצטרפים) hidden by default. (ideas#3)
-22 [v3 S-M low] Store mode: scan barcode to tick an item. (ideas#5)
-23 [v3 S-M low] Save items of each finished trip + "add last trip back to the list". (ideas#8, outside#4)
-24 [v3 S low] Price chart: "deal prices collected since 19.12" honesty line. (ideas#10a)
-25 [v2 S-M low] Conditional download (ETag/If-None-Match) instead of forcing full 3.7MB. (ideas#6) — web can't verify 304; careful.
-26 [v2 S-M low] Club card number big in store mode. (outside#2)
-
-27 [v4 S-M low] Free-text list items match deals by whole word (reuse watch.dart textWatchMatches): "חלב" shouldn't match אמיצלי chocolate, "ביצים" not egg noodles. (review of 12)
-
-28 [v3 S low] 'cheaper/dearer since you added it' (priceOn in history.dart) must not compare against days before dealSince for deal prices. (from 24)
-
-## Moonshot
-M1 "מתחיל מחר": pipeline keeps promos starting in the next 1-3 days under new top-level key `upcoming` (additive), app shows "goes on deal tomorrow" on list items + deals section. Own draft PR. (ideas#7)
-
-## Report only (off-limits / needs Yonatan)
-- Firestore rules when Firebase is set up (sec#1); FTPS cert not verified (sec#4, can't test portal from here); workflow actions pinned by tag in the signing job (sec#6); FINE→COARSE location.
+## Status at the end of 2026-12-22 evening
+Done: 01, 02, 03, 04, 05, 06, 08, 12, 13 (from Yonatan: open scanner, add in store mode, keyboard stays), 15 (night review fixes). Dropped: 07 slots (clutter, false "קיבלתם" with a min basket). M1 = draft PR 53.
+Not started: 09 (dropped for now: Yonatan finds the app crowded), 10, 11. Deal-sheet price bars from 07.
+Leftovers: two full-size photo views (photo_view.dart, screens/store_photo.dart); budget bar and receipt bar redden differently over budget; ProductPhotos.known/knownNone used only by tests; receipt feed can take 1.68s; the list's −% uses the regular price and the weekly deck uses the 30-day low.
+The calmer design (list rows, bottom bar, deals) belongs to the design thread, PR 54.
