@@ -10,6 +10,7 @@ import '../data.dart';
 import '../logic.dart';
 import '../history.dart';
 import '../models.dart';
+import '../notify_permission.dart';
 import '../on_the_way.dart';
 import '../product_image.dart';
 import '../settings.dart';
@@ -113,6 +114,7 @@ class _ListScreenState extends State<ListScreen> {
     AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
     _loadCatalog();
+    _maybeOfferNotify();
     listScanRequested.addListener(_onScanRequest);
     sharedListText.addListener(_onSharedText);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -125,6 +127,14 @@ class _ListScreenState extends State<ListScreen> {
     if (!listScanRequested.value || !mounted) return;
     listScanRequested.value = false;
     _scan();
+  }
+
+  bool _offerNotify = false;
+
+  /// Decided once, as the list opens, so the offer never pops in under a finger later on.
+  Future<void> _maybeOfferNotify() async {
+    final offer = await NotifyPermission.instance.takeOffer(hasList: sl.items.any((i) => !i.done));
+    if (offer && mounted) setState(() => _offerNotify = true);
   }
 
   bool _loadingCatalog = false;
@@ -603,9 +613,10 @@ class _ListScreenState extends State<ListScreen> {
                       physics: kScrollPhysics,
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
                       children: [
+                        if (_offerNotify) NotifyOffer(onClose: () => setState(() => _offerNotify = false)),
                         if (coupons.isNotEmpty) _couponBanner(coupons),
-                        // when every row already shows its pill, the count banner repeats them
-                        if (onDeal > 0 && onDeal < open.length) _dealBanner(onDeal),
+                        // when every row already shows its pill, the count banner repeats them; it also waits for the offer above
+                        if (onDeal > 0 && onDeal < open.length && !_offerNotify) _dealBanner(onDeal),
                         if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total + inCart),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))

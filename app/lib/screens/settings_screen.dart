@@ -8,6 +8,7 @@ import '../club_card.dart';
 
 import '../data.dart';
 import '../models.dart';
+import '../notify_permission.dart';
 import '../settings.dart';
 import '../ui.dart';
 import '../updater.dart';
@@ -136,7 +137,7 @@ class SettingsScreen extends StatelessWidget {
                 ),
               const Divider(),
               _Section('התראות'),
-              const _PrefSwitch(
+              const _ReminderSwitch(
                 prefKey: 'weeklySummary',
                 title: 'סיכום ביום חמישי',
                 subtitle: 'לפני הקנייה של סוף השבוע: מה מהרשימה במבצע, ומה חדש השבוע',
@@ -382,18 +383,19 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   }
 }
 
-/// On/off switch stored straight in preferences (read by the background check). Default on.
-class _PrefSwitch extends StatefulWidget {
+/// On/off switch for a reminder, stored straight in preferences (read by the background check). Default on.
+/// Turning it on asks for the notification permission; while the phone blocks notifications it says so.
+class _ReminderSwitch extends StatefulWidget {
   final String prefKey;
   final String title;
   final String subtitle;
-  const _PrefSwitch({required this.prefKey, required this.title, required this.subtitle});
+  const _ReminderSwitch({required this.prefKey, required this.title, required this.subtitle});
 
   @override
-  State<_PrefSwitch> createState() => _PrefSwitchState();
+  State<_ReminderSwitch> createState() => _ReminderSwitchState();
 }
 
-class _PrefSwitchState extends State<_PrefSwitch> {
+class _ReminderSwitchState extends State<_ReminderSwitch> {
   bool _on = true;
 
   @override
@@ -405,16 +407,20 @@ class _PrefSwitchState extends State<_PrefSwitch> {
   }
 
   @override
-  Widget build(BuildContext context) => SwitchListTile(
-        title: Text(widget.title),
-        subtitle: Text(widget.subtitle),
-        value: _on,
-        onChanged: (v) async {
-          Haptics.select();
-          setState(() => _on = v);
-          await (await SharedPreferences.getInstance()).setBool(widget.prefKey, v);
-        },
-      );
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        SwitchListTile(
+          title: Text(widget.title),
+          subtitle: Text(widget.subtitle),
+          value: _on,
+          onChanged: (v) async {
+            Haptics.select();
+            setState(() => _on = v);
+            await (await SharedPreferences.getInstance()).setBool(widget.prefKey, v);
+            if (v) await NotifyPermission.instance.ask();
+          },
+        ),
+        if (_on) const NotifyBlockedLine('אין אישור להתראות בטלפון, אז הסיכום לא יגיע.'),
+      ]);
 }
 
 /// How store mode orders the rows: by where each product was picked up on earlier trips (with the department
