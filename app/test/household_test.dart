@@ -88,6 +88,38 @@ void main() {
     none.forEach((name, text) => test('none: $name', () => expect(householdCodeIn(text), isNull)));
   });
 
+  group('an invite pasted as a shopping list', () {
+    for (final (name, text) in [
+      ('the whole message', householdInvite(_code)),
+      ('as copied from a chat', '[21:30, 22.12.2026] אבא: ${householdInvite(_code)}\n[21:31] אמא: תודה!'),
+      ('only its end', 'קוד הבית:\n$_code'),
+      ('with an old code of letters only', householdInvite(_words)),
+      ('two invites', '${householdInvite(_code)}\n${householdInvite('zyxwvuts9876')}'),
+      ('the code alone', ' $_code\n'),
+      ('the code in groups', 'ABCD efgh 2345'),
+      ('the code in bold', '*$_code*'),
+      ('the code with a word', 'הקוד: $_code'),
+      ('direction marks', '\u2068$_code\u2069'),
+    ]) {
+      test(name, () => expect(isHouseholdInvite(text), isTrue));
+    }
+    for (final (name, text) in [
+      ('a list', 'חלב\n2 לחם\nביצים'),
+      ('a list with a word of 12 letters', 'חלב\n$_words\nלחם'),
+      ('a list with a model number', 'חלב\n$_code\nלחם'),
+      ('one line with a model number', 'מסנן $_code'),
+      ('one word of 12 letters', _words),
+      ('a barcode', '729000123456'),
+      ('a short English list that adds up to 12', 'pasta\n2 eggs\nx'),
+      ('the same on one line', '3 eggs 2 bread'),
+      ('talk about the code', 'לבקש מאבא את קוד הבית\nחלב'),
+      ('a door code', 'קוד הבית 2345, להביא חלב'),
+      ('nothing', ''),
+    ]) {
+      test('not: $name', () => expect(isHouseholdInvite(text), isFalse));
+    }
+  });
+
   test('the invite holds the code on its own line and the download link', () {
     final lines = householdInvite(_code).split('\n');
     expect(lines, contains(_code));
@@ -137,7 +169,7 @@ void main() {
         {'id': name, 'name': name, 'qty': 1, 'done': false, 'by': '', 'ts': 1, 'added': 1});
 
     void onSheet(String name, Future<void> Function(WidgetTester t) body,
-            {String me = 'אמא', List<String> mine = const [], String? household}) =>
+            {String me = 'אמא', List<String> mine = const [], String? household, String? invite}) =>
         testWidgets(name, (t) => http.runWithClient(() async {
               rows = [item('חלב').toJson()];
               offline = false;
@@ -152,7 +184,7 @@ void main() {
                 builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
                 home: Scaffold(
                   body: Builder(
-                    builder: (c) => TextButton(onPressed: () => showHouseholdSheet(c), child: const Text('פתח')),
+                    builder: (c) => TextButton(onPressed: () => showHouseholdSheet(c, invite: invite), child: const Text('פתח')),
                   ),
                 ),
               ));
@@ -284,6 +316,17 @@ void main() {
       expect(isHouseholdCode(sl.household!), isTrue);
       expect(find.ancestor(of: find.text('שליחה בוואטסאפ'), matching: find.bySubtype<FilledButton>()), findsOneWidget);
       expect(find.text(sl.household!), findsOneWidget);
+    });
+
+    onSheet('an invite to another list: stops sharing first, then the code is ready to join with',
+        household: 'zyxwvuts9876', invite: householdInvite(_code), (t) async {
+      expect(find.textContaining('לרשימה אחרת'), findsOneWidget);
+      await tap(t, 'הפסק לשתף בטלפון הזה');
+      await tap(t, 'להפסיק לשתף');
+      expect(sl.household, isNull);
+      expect(t.widget<TextField>(find.byType(TextField)).controller!.text, _code);
+      await tap(t, 'הצטרפות');
+      expect(sl.household, _code);
     });
 
     onSheet('a name changed while sharing is saved', household: _code, (t) async {

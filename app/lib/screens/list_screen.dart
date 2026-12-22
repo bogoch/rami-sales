@@ -9,6 +9,7 @@ import '../category_style.dart';
 import '../data.dart';
 import '../logic.dart';
 import '../history.dart';
+import '../household_invite.dart';
 import '../models.dart';
 import '../notify_permission.dart';
 import '../on_the_way.dart';
@@ -1053,8 +1054,14 @@ class _ListScreenState extends State<ListScreen> {
 
   /// Shows what was found in a message; whatever is approved there is added, with undo.
   Future<void> _addFromText(String text) async {
+    if (sl.canShare && isHouseholdInvite(text)) return _openInvite(text);
     final added = await showPasteSheet(context,
-        text: text, settings: widget.settings, api: widget.api, deals: _dealsNow, skip: _skip);
+        text: text,
+        settings: widget.settings,
+        api: widget.api,
+        deals: _dealsNow,
+        skip: _skip,
+        onInvite: sl.canShare ? _openInvite : null);
     if (added == null || added.isEmpty || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -1063,6 +1070,19 @@ class _ListScreenState extends State<ListScreen> {
         content: Text(added.length == 1 ? 'נוסף פריט אחד' : 'נוספו ${added.length} פריטים'),
         action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoLines(added)),
       ));
+  }
+
+  /// An invite to the shared list, pasted or shared here: its code must not become rows, which go on to others.
+  void _openInvite(String text) {
+    if (!mounted) return;
+    final code = householdCodeIn(text);
+    if (code != null && code == sl.household) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('אתם כבר ברשימה המשותפת הזאת')));
+      return;
+    }
+    showHouseholdSheet(context, invite: text);
   }
 
   Widget _basketBanner(List<({String name, double min})> goals, double total) {
