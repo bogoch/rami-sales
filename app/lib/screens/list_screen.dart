@@ -1509,7 +1509,9 @@ class _TextItemSheet extends StatelessWidget {
                   onPressed: () {
                     Haptics.commit();
                     sl.replaceItem(item.id, d.best.name, d.best.code,
-                        weighted: catalog?.byCode[d.best.code]?.weighted ?? false);
+                        // not in the catalog (or none loaded): a weight already on that product's row says it is weighed
+                        weighted: catalog?.byCode[d.best.code]?.weighted ??
+                            sl.items.any((o) => !o.done && o.code == d.best.code && o.kg != null));
                     Navigator.of(context).pop();
                   },
                   child: const Text('בחר'),
