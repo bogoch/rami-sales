@@ -1463,14 +1463,20 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
             : RollingNis(lines.sum!, prefix: 'הערכה: ', style: display(context, 20, weight: FontWeight.w700)),
       ),
       const SizedBox(height: 2),
-      // never cut: the lines wrap when they must
-      Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-      if (lines.savings != null || lines.missing != null)
-        Wrap(spacing: 8, children: [
-          if (lines.savings case final s?)
-            Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
-          if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-        ]),
+      // large text on a narrow phone: one line, or the bar leaves no list (the cart's sum is in its header)
+      if (!roomyRow(context) && lines.sum != null)
+        Text([lines.items, if (lines.missing != null) lines.missing!].join(' · '),
+            style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant))
+      else ...[
+        // never cut: the lines wrap when they must
+        Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        if (lines.savings != null || lines.missing != null)
+          Wrap(spacing: 8, children: [
+            if (lines.savings case final s?)
+              Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
+            if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+          ]),
+      ],
     ]);
     final buttons = [
       if (_catalog == null)
@@ -1552,7 +1558,7 @@ class _Pill extends StatelessWidget {
 /// [sum] is the headline's amount. With no price for any open item a bold "₪0" would read as a real estimate,
 /// so the headline is the item count and the line under it says prices are missing.
 @visibleForTesting
-({String head, double? sum, String sub, String? savings, String? missing}) totalBarLines({
+({String head, double? sum, String items, String sub, String? savings, String? missing}) totalBarLines({
   required double total,
   required double saved,
   required int unpriced,
@@ -1566,6 +1572,7 @@ class _Pill extends StatelessWidget {
     return (
       head: items,
       sum: null,
+      items: items,
       sub: [
         if (loading) 'טוען מחירים…' else count == 1 ? 'עוד אין לו מחיר' : 'עוד אין מחיר לפריטים',
         if (cart != null) cart,
@@ -1577,6 +1584,7 @@ class _Pill extends StatelessWidget {
   return (
     head: 'הערכה: ${nis(total)}',
     sum: total,
+    items: items,
     sub: [items, if (cart != null) cart].join(' · '),
     savings: saved > 0.5 ? 'חוסכים ${nis(saved)}' : null,
     missing: unpriced == 0 ? null : (unpriced == 1 ? 'אחד בלי מחיר' : '$unpriced בלי מחיר'),
