@@ -1,21 +1,16 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../alternatives.dart';
 import '../budget.dart';
+import '../budget_chart.dart';
 import '../catalog.dart';
-import '../category_style.dart';
 import '../history.dart';
 import '../logic.dart';
 import '../models.dart';
-import '../product_image.dart';
 import '../recipes.dart';
 import '../shopping.dart';
 import '../ui.dart';
 import 'receipt_screen.dart';
-
-const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
 // ------------------------------------------------------------------ budget
 
@@ -100,30 +95,52 @@ class _PaidDialogState extends State<_PaidDialog> {
 }
 
 /// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it; [catalog] the
-/// departments' icons for products without a photo.
-void showBudgetSheet(BuildContext context, {Future<PriceHistory>? history, Catalog? catalog}) {
+/// departments' icons for products without a photo, and [onProduct] opens a product bought a lot.
+void showBudgetSheet(BuildContext context,
+    {Future<PriceHistory>? history, Catalog? catalog, ValueChanged<Product>? onProduct}) {
   Haptics.select();
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _BudgetSheet(history: history, catalog: catalog),
+    builder: (_) => _BudgetSheet(history: history, catalog: catalog, onProduct: onProduct),
   );
 }
 
 class _BudgetSheet extends StatefulWidget {
   final Future<PriceHistory>? history;
   final Catalog? catalog;
-  const _BudgetSheet({this.history, this.catalog});
+  final ValueChanged<Product>? onProduct;
+  const _BudgetSheet({this.history, this.catalog, this.onProduct});
 
   @override
   State<_BudgetSheet> createState() => _BudgetSheetState();
 }
 
-class _BudgetSheetState extends State<_BudgetSheet> {
+class _BudgetSheetState extends State<_BudgetSheet> with SingleTickerProviderStateMixin {
+  /// The bars grow from nothing, once, when the sheet opens.
+  late final _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+  late final _grow = CurvedAnimation(parent: _open, curve: Curves.easeOutCubic);
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   Budget get b => Budget.instance;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (reduceMotion(context)) {
+      _open.value = 1;
+    } else if (_open.value == 0 && !_open.isAnimating) {
+      _open.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _grow.dispose();
+    _open.dispose();
+    super.dispose();
+  }
 
   Future<void> _editBudget() async {
     final ctl = TextEditingController(text: b.monthly == null ? '' : money(b.monthly!));
@@ -160,6 +177,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
         final now = DateTime.now();
         final isThisMonth = _month.year == now.year && _month.month == now.month;
         final f = isThisMonth && trips.isNotEmpty ? b.forecast(now) : null;
+        final top = topBought(trips);
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -175,7 +193,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
                 ),
                 Expanded(
-                  child: Text('${_months[_month.month - 1]} ${_month.year}',
+                  child: Text('${monthNames[_month.month - 1]} ${_month.year}',
                       textAlign: TextAlign.center, style: display(context, 22, weight: FontWeight.w700)),
                 ),
                 IconButton(
@@ -200,21 +218,20 @@ class _BudgetSheetState extends State<_BudgetSheet> {
               ),
               if (budget != null) ...[
                 const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: min(1, spent / budget),
-                    minHeight: 10,
-                    color: spent > budget ? cs.error : cs.primary,
-                    backgroundColor: cs.surfaceContainerHigh,
-                  ),
+                BudgetBar(
+                  spent: spent,
+                  budget: budget,
+                  forecast: f,
+                  today: isThisMonth ? now.day / DateTime(now.year, now.month + 1, 0).day : null,
+                  grow: _grow,
                 ),
               ],
               if (f != null && f > spent + 1)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    budget != null && f > budget
+                    // already over: the line above said so, so only where it is heading
+                    budget != null && f > budget && spent <= budget
                         ? 'בקצב הזה החודש ייגמר בערך ב־${nis(f.roundToDouble())}, ${nis((f - budget).roundToDouble())} מעל התקציב'
                         : 'בקצב הזה החודש ייגמר בערך ב־${nis(f.roundToDouble())}',
                     style: tt.bodyMedium?.copyWith(
@@ -237,6 +254,20 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   style: TextButton.styleFrom(padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8)),
                 ),
               ),
+              if (hasTwoMonths(b.trips)) ...[
+                const SizedBox(height: 8),
+                MonthBars(
+                  months: monthSeries(b.trips, selected: _month, now: now),
+                  selected: _month,
+                  budget: budget,
+                  grow: _grow,
+                  onPick: (m) => setState(() => _month = m),
+                ),
+              ],
+              if (top.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                TopBought(items: top, catalog: widget.catalog, onProduct: widget.onProduct),
+              ],
               if (widget.history != null) _BasketChange(history: widget.history!),
               const Divider(height: 24),
               if (trips.isEmpty)
@@ -318,14 +349,6 @@ class _TripSheet extends StatefulWidget {
 class _TripSheetState extends State<_TripSheet> {
   int? _added; // how many lines the last tap added
 
-  /// As on the list: the photo, or the department's tile (also for free text), so every name starts in one column.
-  Widget _picture(TripLine l) {
-    const size = 40.0;
-    final cat = widget.catalog?.byCode[l.code]?.cats.firstOrNull;
-    final tile = CategoryTile(icon: CategoryStyles.iconOfCat(cat), color: CategoryStyles.colorOfCat(cat), size: size);
-    return l.code == null ? tile : ProductImage(code: l.code!, size: size, fallback: tile);
-  }
-
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -371,7 +394,7 @@ class _TripSheetState extends State<_TripSheet> {
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(children: [
-                        if (roomyRow(context)) ...[_picture(l), const SizedBox(width: 12)],
+                        if (roomyRow(context)) ...[productPicture(widget.catalog, l.code, 40), const SizedBox(width: 12)],
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text.rich(
