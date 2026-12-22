@@ -386,6 +386,8 @@ class _ListScreenState extends State<ListScreen> {
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
         productPrice: (p) => nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        search: _search,
+        suggestion: _suggestion,
         meaning: (p, open) => _catalog == null ? null : rowMeaning(p, open, _catalog!),
         cost: (i) {
           // the cart total counts deal groups among what is in the cart, and the row asked about (just ticked)

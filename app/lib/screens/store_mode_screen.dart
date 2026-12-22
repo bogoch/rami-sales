@@ -17,6 +17,7 @@ import '../shopping.dart';
 import '../sync_strip.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
+import 'store_add_sheet.dart';
 import 'store_photo.dart';
 import 'store_route.dart';
 
@@ -86,6 +87,9 @@ class StoreModeScreen extends StatefulWidget {
   final Product? Function(String code)? lookup;
   /// Today's price of one, for a product that isn't on the list.
   final String? Function(Product)? productPrice;
+  /// The list's own search and the row of a result, for adding here.
+  final List<Product> Function(String q)? search;
+  final Widget Function(Product p, VoidCallback onTap)? suggestion;
   /// The one row of [open] that a product missing from the list probably is ("חלב" for a carton of milk), or null.
   final ListItem? Function(Product, List<ListItem> open)? meaning;
   /// A similar product to take when this one isn't on the shelf, with the line's price; not one of the [skip] barcodes.
@@ -100,6 +104,8 @@ class StoreModeScreen extends StatefulWidget {
       this.cost,
       this.lookup,
       this.productPrice,
+      this.search,
+      this.suggestion,
       this.meaning,
       this.instead});
 
@@ -175,7 +181,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   ListChanges _news = ListChanges.none;
   /// This phone's own message, while it is on screen.
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _own;
-  /// A scan is under way: a second tap doesn't open a second camera.
+  /// The camera or the add sheet is open: a second tap doesn't open another, and news waits.
   bool _scanning = false;
   /// The rows ticked this trip, in tick order, to learn the family's walk by department and by product
   /// (aisle_order.dart).
@@ -427,8 +433,14 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         _ => null,
       };
 
-  QuickResult _inCartCard(ListItem i) => QuickResult(
-      name: i.name, code: i.code, price: widget.priceText(i), cat: _catOf(i), status: 'כבר בעגלה', tone: QuickTone.same);
+  QuickResult _inCartCard(ListItem i, {List<QuickAction> actions = const []}) => QuickResult(
+      name: i.name,
+      code: i.code,
+      price: widget.priceText(i),
+      cat: _catOf(i),
+      status: 'כבר בעגלה',
+      tone: QuickTone.same,
+      actions: actions);
 
   String? _catOf(ListItem i) => i.code == null ? null : widget.lookup?.call(i.code!)?.cats.firstOrNull;
 
@@ -484,8 +496,44 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     );
   }
 
-  /// A new row, straight into the cart.
-  Future<QuickResult> _addToCart(String name, {Product? product}) async {
+  /// Something that isn't on the list, without a scan.
+  Future<void> _add() async {
+    if (_scanning) return;
+    _scanning = true;
+    Haptics.select();
+    try {
+      await showStoreAddSheet(
+        context,
+        prices: widget.prices,
+        search: widget.search ?? (_) => const [],
+        tile: widget.suggestion ?? (p, onTap) => ListTile(title: Text(p.name), onTap: onTap),
+        onProduct: (p) async {
+          final open = [for (final i in sl.items) if (!i.done && !_leaving.containsKey(i.id)) i];
+          return _onListAlready((i) => i.code != null && sameBarcode(i.code!, p.code), p.name, p) ??
+              // the row it may mean is asked about, as after a scan; otherwise the tap was the answer
+              (widget.meaning?.call(p, open) != null ? _ask(p) : await _addToCart(p.name, product: p, typed: true));
+        },
+        onText: (t) async =>
+            _onListAlready((i) => i.code == null && i.name.trim() == t, t, null) ?? await _addToCart(t, typed: true),
+      );
+    } finally {
+      _scanning = false;
+    }
+    if (mounted && _own == null) _tellNews();
+  }
+
+  /// The card for a row that is there: an open one is ticked, one in the cart can be taken once more.
+  QuickResult? _onListAlready(bool Function(ListItem) same, String name, Product? p) {
+    final rows = sl.items.where(same).toList();
+    if (rows.isEmpty) return null;
+    final open = rows.where((i) => !i.done && !_leaving.containsKey(i.id)).firstOrNull;
+    if (open != null) return _tickCard(open);
+    return _inCartCard(rows.first,
+        actions: [QuickAction('עוד אחד', () => _addToCart(name, product: p, typed: true))]);
+  }
+
+  /// A new row, straight into the cart. [typed]: it may also have been meant only for the list.
+  Future<QuickResult> _addToCart(String name, {Product? product, bool typed = false}) async {
     _flushLeaving(); // a row on its way to the cart would grow instead
     final added = await addOne(name, code: product?.code);
     final row = added.row;
@@ -500,6 +548,26 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       tone: QuickTone.added,
       count: 1,
       actions: [
+        if (typed)
+          QuickAction('רק לרשימה', () async {
+            await untick?.call();
+            if (mounted && row != null) _outline([row.id], const Duration(seconds: 3));
+            late final QuickResult onList;
+            return onList = QuickResult(
+              name: name,
+              code: r.code,
+              cat: r.cat,
+              price: r.price,
+              status: 'ברשימה, עוד לא בעגלה',
+              tone: QuickTone.added,
+              actions: [
+                QuickAction('בטל', () async {
+                  await added.undo();
+                  return onList.undone();
+                })
+              ],
+            );
+          }),
         QuickAction('בטל', () async {
           await untick?.call();
           await added.undo();
@@ -673,21 +741,26 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   }
 
   /// Under the thumb, and below the list so no row hides behind it. [all]: nothing is left to pick, so finishing
-  /// is the main thing to do; until then it is scanning.
+  /// is the main thing to do; until then it is scanning. Without room for three the icons go, not the words.
   Widget _bar({required bool all}) {
     final cs = Theme.of(context).colorScheme;
     final canFinish = widget.onFinish != null && (_leaving.isNotEmpty || sl.items.any((i) => i.done));
-    Widget button(String label, IconData icon, VoidCallback onPressed, Color back, Color front) => FilledButton.icon(
+    final icons = roomyRow(context, need: 240);
+    // the icon above the word: three of them fit side by side
+    Widget button(String label, IconData icon, VoidCallback onPressed, Color back, Color front) => FilledButton(
           onPressed: onPressed,
           style: FilledButton.styleFrom(
             backgroundColor: back,
             foregroundColor: front,
-            minimumSize: const Size(0, 56),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            minimumSize: const Size(0, 60),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+            textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
           ),
-          icon: Icon(icon, size: 24),
-          label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (icons) Icon(icon, size: 22),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+          ]),
         );
     // an extra item can still be scanned and added when all is ticked, if the catalog can be searched
     final scan = all && widget.lookup == null
@@ -710,10 +783,15 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           top: false,
           child: Padding(
             padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
-            child: Row(children: [
-              if (scan != null) Expanded(flex: 3, child: scan),
-              if (scan != null && finish != null) const SizedBox(width: 12),
-              if (finish != null) Expanded(flex: all ? 3 : 2, child: finish),
+            child: Row(spacing: 8, children: [
+              if (scan != null) Expanded(child: scan),
+              Expanded(
+                child: Tooltip(
+                  message: 'הוספת מוצר שלא ברשימה',
+                  child: button('הוספה', Icons.add_rounded, _add, cs.secondaryContainer, cs.onSecondaryContainer),
+                ),
+              ),
+              if (finish != null) Expanded(child: finish),
             ]),
           ),
         ),

@@ -12,6 +12,7 @@ import 'package:rami_sales/app_state.dart';
 import 'package:rami_sales/data.dart';
 import 'package:rami_sales/main.dart';
 import 'package:rami_sales/product_image.dart';
+import 'package:rami_sales/screens/scan_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:rami_sales/updater.dart';
@@ -83,6 +84,8 @@ final _files = <String, Object>{
       ['c0', 'שמפו ומרכך לשיער יבש ופגום', '', 24.9, 'l', 33.2, ['cleaning'], 'c', 0, null],
       ['w0', 'עגבניות שרי', '', 12.9, 'kg', 12.9, ['dairy'], null, 1, null],
       ['z0', 'גבינה לבנה 5% פשוטה', 'טרה', 5.9, 'kg', 23.6, ['dairy'], null, 0, null],
+      ['7290000000024', '$_long וגם שמנת', 'טרה', 9.9, 'kg', 23.6, ['dairy'], null, 0, null],
+      ['7290000000017', 'מגבת מטבח', '', 5.9, null, null, ['cleaning'], null, 0, null],
     ],
   },
   'history/23.json': {
@@ -145,6 +148,20 @@ final _prefs = <String, Object>{
   ]),
 };
 
+/// A camera that sees what the test shows it.
+final _camera = StreamController<String>.broadcast();
+
+class _TestCamera implements ScanSource {
+  @override
+  Stream<String> get codes => _camera.stream;
+  @override
+  Widget view(BuildContext context) => const ColoredBox(color: Colors.black);
+  @override
+  void toggleTorch() {}
+  @override
+  void dispose() {}
+}
+
 Future<http.Response> _server(http.Request req) async {
   final path = req.url.path.replaceFirst('/rami-sales/', '');
   if (_files[path] case final f?) return http.Response.bytes(utf8.encode(jsonEncode(f)), 200);
@@ -192,11 +209,14 @@ Future<void> _menu(WidgetTester t, String item) async {
 const _sign = {
   'deals': 'הכי שווים היום',
   'deal sheet': 'מוצרים במבצע (2)',
-  'prices': '5 מוצרים בסניף',
+  'prices': '7 מוצרים בסניף',
   'product sheet': 'מחיר רגיל',
   'price moves': 'התייקרו',
   'list': 'רשימת קניות',
   'store mode': 'סריקה',
+  'store add sheet': 'בטל',
+  'scanner': 'בטל',
+  'store scanner': 'כן, לסמן',
   'household sheet': 'קוד הבית:',
   'join a household': 'קיבלתם הודעה עם קוד?',
   'watch': 'אני עוקב אחרי',
@@ -230,6 +250,33 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
   'store mode': (t) async {
     await _tab(t, 'רשימה');
     await _menu(t, 'אני בסופר');
+  },
+  'store add sheet': (t) async {
+    await _tab(t, 'רשימה');
+    await _menu(t, 'אני בסופר');
+    await _tap(t, find.text('הוספה'));
+    await t.enterText(find.byType(TextField).last, 'קפה');
+    await _settle(t);
+    await _tap(t, find.text('הוסף "קפה"'));
+  },
+  'scanner': (t) async {
+    await _tab(t, 'רשימה');
+    await _tap(t, find.byTooltip('סריקת ברקוד'));
+    for (final code in ['7290000000017', '7290000000024']) {
+      _camera.add(code);
+      await _settle(t);
+    }
+    _camera.add('7290000000017');
+    await _settle(t);
+  },
+  'store scanner': (t) async {
+    await _tab(t, 'רשימה');
+    await _menu(t, 'אני בסופר');
+    await _tap(t, find.text('סריקה'));
+    _camera.add('7290000000024');
+    await _settle(t);
+    _camera.add('7290000000017');
+    await _settle(t);
   },
   'household sheet': (t) async {
     await _tab(t, 'רשימה');
@@ -307,6 +354,7 @@ Future<void> _scrollThrough(WidgetTester t, void Function() check) async {
 
 void main() {
   setUpAll(() async {
+    openScanSource = _TestCamera.new;
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/quick_actions'), (_) async => null);
     // no cache folder for the data files; product photos never arrive, so their tiles stay

@@ -277,7 +277,7 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
         ? null
         : Text(widget.countText(_log.count),
             style: tt.titleMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]));
-    final done = FilledButton.icon(
+    final done = FilledButton.tonalIcon(
       style: FilledButton.styleFrom(
           minimumSize: const Size(0, 56), textStyle: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
       onPressed: () => Navigator.of(context).pop(),
