@@ -1,5 +1,5 @@
-## עכשיו (02:24)
-רץ: 04+06 קליטה חלשה · 05 מחירים כנים · M1 שיתוף הודעה לרשימה
+## עכשיו (02:35)
+רץ: 04, 05, M1 בסקירה · 13 נגישות
 נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
 אחרון שנכנס: 08 מצב סופר לשניים
 בריאות: טסטים pass (370 app, 24 pipeline) · analyze 0 errors
@@ -20,3 +20,5 @@
 - 02:13 02 landed after a one-line merge with 07 (joinHousehold)
 - 02:16 10 · opus · Thursday/ending reminders read the shared list fresh, read-only → main 0599038 (review FIX once)
 - 02:24 08+09+16 · opus · store mode: partner's changes, no-reception strip, bottom bar → main (review FIX once, then SHIP)
+- 02:35 CI: 0599038 build failed (Maven 429, network); 0b88e71 passed → release v0.1.95 with 8 changes
+- 02:35 02:35 Yonatan asked which models: 5.6 for all calls so far
