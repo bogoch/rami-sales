@@ -523,14 +523,15 @@ class ShoppingList extends ChangeNotifier {
     return out;
   }
 
-  /// Takes back [addLines]: new rows go, rows that grew get their amount back. Changes made since are kept.
+  /// Takes back [addLines]: new rows go, rows that grew get their amount back. Changes made since are kept, and so
+  /// is a row ticked since: it says what was bought.
   Future<void> undoLines(List<LineAdded> added) => _apply((list) {
         for (final a in added) {
           if (a.fresh) {
-            list.removeWhere((x) => x.id == a.id);
+            list.removeWhere((x) => x.id == a.id && !x.done);
             continue;
           }
-          for (final x in list.where((x) => x.id == a.id)) {
+          for (final x in list.where((x) => x.id == a.id && !x.done)) {
             if (x.kg case final kg?) {
               if (kg > a.amount) x.kg = kg - a.amount;
             } else {

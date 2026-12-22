@@ -113,6 +113,24 @@ void main() {
       expect([for (final i in sl().items) (i.name, i.amount, i.note)], before);
     });
 
+    test('undo leaves what was ticked since: the cart says what was bought', () async {
+      await sl().addItem('לחם');
+      await sl().addItem('עגבניה', code: 't1');
+      await sl().setKg(sl().items.last.id, 1);
+      final added = sl().addLines([
+        line('לחם', qty: 2, note: 'פרוס'),
+        line('עגבניה', code: 't1', kg: 1.5),
+        line('חלב', qty: 2),
+        line('ביצים'),
+      ]);
+      for (final i in sl().items.take(3).toList()) {
+        await sl().setDone(i.id, true);
+      }
+      await sl().undoLines(added);
+      expect([for (final i in sl().items) (i.name, i.amount, i.note, i.done)],
+          [('לחם', 3.0, 'פרוס', true), ('עגבניה', 2.5, '', true), ('חלב', 2.0, '', true)]);
+    });
+
     test('a row that is already in the cart is left alone', () async {
       await sl().addItem('לחם');
       await sl().setDone(sl().items.single.id, true);
