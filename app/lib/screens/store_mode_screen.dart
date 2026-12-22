@@ -16,6 +16,7 @@ import '../shopping.dart';
 import '../sync_strip.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
+import 'store_route.dart';
 
 /// What a barcode scanned in the shop means for the list.
 sealed class ScanAction {
@@ -440,11 +441,17 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final aisle = AisleOrder.instance;
     final now = DateTime.now();
     final missing = sl.items.where((i) => !i.done && isNotOnShelf(i.note, now)).toList();
-    final open = storeOrder(sl.items.where((i) => !i.done && !isNotOnShelf(i.note, now)).toList(),
+    // the whole trip in route order, ticked and missing rows too: the segments keep their places
+    final trip = storeOrder(sl.items,
         dept: widget.department,
         key: (i) => productKey(i.code, i.name),
         byProduct: aisle.byProduct,
         route: _route ??= aisle.route);
+    final open = [for (final i in trip) if (!i.done && !isNotOnShelf(i.note, now)) i];
+    final stops = routeStops(trip, dept: widget.department, done: (i) => i.done || _leaving.containsKey(i.id));
+    final stopOf = {for (final s in stops) s.dept: s};
+    // the row to pick next, past the ones just ticked
+    final toPick = [for (final i in open) if (!_leaving.containsKey(i.id)) widget.department(i)];
     _shown = [for (final i in open) i.id];
     final inCart = sl.items.where((i) => i.done).toList();
     final done = inCart.length;
@@ -483,26 +490,21 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             ),
           const SizedBox(width: 4),
         ],
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(6),
-          child: TweenAnimationBuilder<double>(
-            tween: Tween(end: total == 0 ? 0 : done / total),
-            duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 300),
-            curve: Curves.easeOutCubic,
-            builder: (_, v, __) => LinearProgressIndicator(value: v, minHeight: 6, backgroundColor: cs.surfaceContainerHigh),
-          ),
+        bottom: StoreRouteBar(
+          context,
+          stops: stops,
+          next: toPick.isEmpty ? null : (dept: toPick.first, left: toPick.where((d) => d == toPick.first).length),
+          rest: missing.isNotEmpty
+              ? 'נשאר רק מה שלא היה על המדף'
+              : total > 0
+                  ? 'עברתם את כל המסלול'
+                  : '',
         ),
       ),
       body: open.isEmpty && missing.isEmpty
           ? Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                TweenAnimationBuilder<double>(
-                  tween: Tween(begin: reduceMotion(context) ? 1 : 0.85, end: 1),
-                  duration: const Duration(milliseconds: 420),
-                  curve: Curves.easeOutBack,
-                  builder: (_, v, child) => Transform.scale(scale: v, child: child),
-                  child: Icon(Icons.check_circle_rounded, size: 64, color: cs.primary),
-                ),
+                const DrawnCheck(),
                 const SizedBox(height: 12),
                 // the partner finished and cleared the cart: nothing is in it
                 Text(done > 0 ? 'הכל בעגלה' : 'הרשימה ריקה', style: display(context, 26)),
@@ -530,6 +532,11 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(child: Text(widget.department(open[k]), style: tt.titleMedium)),
+                        Text(
+                            '${stopOf[widget.department(open[k])]!.done} מתוך '
+                            '${stopOf[widget.department(open[k])]!.total}',
+                            style: tt.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant, fontFeatures: const [FontFeature.tabularFigures()])),
                       ]),
                     ),
                   _row(open[k]),
