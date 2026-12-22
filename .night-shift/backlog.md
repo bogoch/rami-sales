@@ -40,3 +40,6 @@ Portal TLS certificate not verified (needs a check against the portal first); wo
 24 [v3 S-M med] A tick made during a slow sync isn't lost. (bugs 2)
 25 [v3 S-M low] List screen: invite pasted into the paste sheet opens the join sheet; "כבר ברשימה" with undo; rename a free-text row; partner's changes marked on the list. (security 2, ideas 3,5,6)
 Report only: open the app on the list if that was last used (ideas 4, his taste call).
+
+## Left after 2026-12-22 (all small)
+- undoLines doesn't follow a row a sync joined or split (undoAdd does). - Renaming a free-text row to an existing name leaves two rows. - "נסו שוב" vs "נסה שוב": one wording pass. - Partner's changes are shown only in store mode, not on the list screen. - ☆ doesn't ask for notification permission. - Similar product matches on first words (toothbrush → toothpaste). - shared_text.dart is unused until PR 51 lands; remove if it is dropped.
