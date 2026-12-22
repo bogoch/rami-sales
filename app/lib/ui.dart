@@ -40,6 +40,10 @@ Color saveGreen(BuildContext context) =>
 Color riseRed(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE8A097) : const Color(0xFFAD3F32);
 
+/// The receipt's paper: warmer than the surface it lies on, and dim enough for the dark theme.
+Color receiptPaper(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF2B2925) : const Color(0xFFFFFDF7);
+
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
 /// Whether a row still has room for side columns beside its text. Large system text on a narrow phone leaves a

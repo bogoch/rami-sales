@@ -9,9 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rami_sales/app_state.dart';
+import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/data.dart';
 import 'package:rami_sales/main.dart';
 import 'package:rami_sales/product_image.dart';
+import 'package:rami_sales/screens/receipt_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:rami_sales/updater.dart';
@@ -127,9 +129,9 @@ final _prefs = <String, Object>{
   ]),
   'trips': jsonEncode([
     {
-      'at': DateTime(2026, 12, 18).millisecondsSinceEpoch, 'total': 1234.5, 'saved': 210.3, 'items': 34, 'paid': 1301.2,
-      'lines': [
-        {'name': _long, 'code': 'a0', 'qty': 3, 'cost': 148.2}
+      'at': DateTime(2026, 12, 18).millisecondsSinceEpoch, 'total': 1234.5, 'saved': 210.3, 'n': 1, 'paid': 1301.2,
+      'items': [
+        {'n': _long, 'c': 'a0', 'q': 3, 'p': 148.2}
       ]
     }
   ]),
@@ -203,6 +205,9 @@ const _sign = {
   'settings': 'הסניפים שלי',
   'budget sheet': 'שנו תקציב',
   'recipes sheet': 'מתכון חדש',
+  'trip sheet': 'לעדכן כמה שילמתם',
+  'old receipt': 'שילמתם בקופה',
+  'receipt': 'חסכתם',
 };
 
 /// Screen name → how to get there from the first screen.
@@ -250,7 +255,32 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await _tab(t, 'רשימה');
     await _menu(t, 'מתכונים');
   },
+  'trip sheet': _openTrip,
+  'old receipt': (t) async {
+    await _openTrip(t);
+    await _tap(t, find.text('הקבלה שלנו'));
+  },
+  // every part of it at once: a long name, a line without a price, both sums, the stamp and the budget
+  'receipt': (t) async {
+    final trip = Trip(DateTime.now(), 1234.5, 310.4, 3, paid: 1301.2, lines: const [
+      TripLine(_long, code: 'a0', qty: 12, cost: 1148.2),
+      TripLine('עגבניות שרי', code: 'w0', kg: 1.5, cost: 86.3),
+      TripLine('נרות יום הולדת'),
+    ]);
+    await Budget.instance.addTrip(trip);
+    unawaited(
+        showNewReceipt(t.element(find.byType(NavigationBar)), trip: trip, storeName: 'גוש עציון', onUndo: () {}));
+  },
 };
+
+Future<void> _openTrip(WidgetTester t) async {
+  await _tab(t, 'רשימה');
+  await _menu(t, 'תקציב והוצאות');
+  final trip = find.textContaining('· פריט אחד');
+  await t.scrollUntilVisible(trip, 200, scrollable: find.byType(Scrollable).last);
+  await _settle(t);
+  await _tap(t, trip);
+}
 
 /// Android 14+ enlarges big letters less than small ones: its table for the largest setting (×2.0).
 class _AndroidLargest extends TextScaler {

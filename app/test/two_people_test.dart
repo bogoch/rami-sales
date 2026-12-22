@@ -11,6 +11,7 @@ import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/data.dart';
 import 'package:rami_sales/not_on_shelf.dart';
 import 'package:rami_sales/screens/list_screen.dart';
+import 'package:rami_sales/screens/receipt_screen.dart';
 import 'package:rami_sales/screens/store_mode_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
@@ -99,7 +100,7 @@ void main() {
 
   Widget store() => StoreModeScreen(department: (_) => 'שונות', priceText: (_) => null, onDeal: (_) => false);
   Widget list() => ListScreen(settings: Settings(), api: Api(), file: null);
-  void undo(WidgetTester t) => t.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
+  void undoOnList(WidgetTester t) => t.widget<SnackBarAction>(find.byType(SnackBarAction)).onPressed();
 
   group('store mode', () {
     onServer('both tick the same row within the delay: it stays in the cart', (t) async {
@@ -150,7 +151,7 @@ void main() {
         expect(done('1'), isFalse);
         expect(remote('p')['done'], isTrue);
         if (leave) return;
-        undo(t);
+        undoOnList(t);
         await t.pump();
         expect(done('p'), isFalse);
         await t.pumpAndSettle(const Duration(seconds: 4));
@@ -164,7 +165,7 @@ void main() {
       await t.pump();
       expect(remote('1')['done'], isTrue);
       await partner(() => remote('1')['done'] = false);
-      undo(t);
+      undoOnList(t);
       await t.pump();
       expect(done('1'), isFalse);
       expect(remote('1')['done'], isFalse);
@@ -423,6 +424,15 @@ void main() {
       expect(find.text('סיימתם קנייה'), findsOneWidget);
     }
 
+    /// The undo on the receipt.
+    Future<void> undo(WidgetTester t) async {
+      expect(find.byType(ReceiptScreen), findsOneWidget);
+      await t.tap(find.text('עוד לא סיימנו, להחזיר לעגלה'));
+      await settle(t);
+      expect(find.byType(ReceiptScreen), findsNothing);
+      expect(find.byType(SnackBar), findsNothing); // nothing left to undo
+    }
+
     Future<void> pay(WidgetTester t) async {
       await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '50');
       await t.tap(find.text('שמור'));
@@ -483,8 +493,7 @@ void main() {
       expect(rows.map((r) => r['id']), unorderedEquals(['2', '3']));
       expect(done('2'), isTrue);
       expect(Budget.instance.trips.single.lines.map((l) => l.name), ['מוצר 1']);
-      undo(t);
-      await settle(t);
+      await undo(t);
       expect(ids(), unorderedEquals(['1', '2', '3']));
       expect(Budget.instance.trips, isEmpty);
     });
@@ -514,12 +523,11 @@ void main() {
         await t.tap(find.text('סיימתי'));
         await settle(t);
         await pay(t);
-        expect(find.byType(StoreModeScreen), findsNothing);
-        expect(find.byType(ListScreen), findsOneWidget);
         expect(Budget.instance.trips.single.lines.map((l) => l.name), ['מוצר 1', 'מוצר 2']);
         expect(ids(), isEmpty);
-        undo(t);
-        await settle(t);
+        expect(find.byType(StoreModeScreen, skipOffstage: false), findsNothing); // closed under the receipt
+        await undo(t);
+        expect(find.byType(ListScreen), findsOneWidget);
         expect(ids(), unorderedEquals(['1', '2']));
       });
 
@@ -538,13 +546,48 @@ void main() {
         await partner(() => rows.add(_row('8')));
         await t.pump(const Duration(milliseconds: 100));
         await partner(() => rows.add(_row('9')));
-        await pay(t);
-        expect(find.textContaining('נשמרה קנייה'), findsOneWidget);
-        undo(t);
-        await settle(t);
+        await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '50');
+        await t.tap(find.text('שמור'));
+        for (var k = 0; k < 5; k++) {
+          await t.pump(const Duration(milliseconds: 100)); // the receipt is still printing
+        }
+        await undo(t);
         expect(ids(), unorderedEquals(['1', '2', '8', '9']));
         await t.pump(const Duration(seconds: 3)); // the outline of the new rows
       });
+    });
+
+    onServer('closing the receipt keeps the trip, and the undo stays a moment longer', (t) async {
+      await start(t, [_row('1', done: true), _row('2')], list());
+      await finish(t);
+      await pay(t);
+      expect(find.byType(ReceiptScreen), findsOneWidget);
+      await t.binding.handlePopRoute(); // Android back
+      await settle(t);
+      expect(find.byType(ReceiptScreen), findsNothing);
+      expect(find.text('נשמרה קנייה של ₪50'), findsOneWidget);
+      expect(Budget.instance.trips, hasLength(1));
+      expect(ids(), ['2']);
+      undoOnList(t);
+      await settle(t);
+      expect(ids(), unorderedEquals(['1', '2']));
+      expect(done('1'), isTrue);
+      expect(rows.map((r) => r['id']), unorderedEquals(['1', '2']));
+      expect(Budget.instance.trips, isEmpty);
+    });
+
+    onServer('no prices and no sum: the cart is cleared, nothing is saved, and it can be undone', (t) async {
+      await start(t, [_row('1', done: true)], list());
+      await finish(t);
+      await t.tap(find.text('בלי סכום'));
+      await settle(t);
+      await settle(t);
+      expect(find.text('לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'), findsOneWidget);
+      expect(Budget.instance.trips, isEmpty);
+      expect(ids(), isEmpty);
+      await undo(t);
+      expect(ids(), ['1']);
+      expect(Budget.instance.trips, isEmpty);
     });
 
     onServer('what the partner took back out of the cart stays on the list', (t) async {
@@ -563,8 +606,7 @@ void main() {
       await pay(t);
       expect(ids(), ['3']);
       expect(Budget.instance.trips, hasLength(1)); // the budget is kept per phone, so nothing is counted twice
-      undo(t);
-      await settle(t);
+      await undo(t);
       expect(ids(), ['3']);
       expect(rows.map((r) => r['id']), ['3']);
       expect(Budget.instance.trips, isEmpty);

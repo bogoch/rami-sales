@@ -5,12 +5,15 @@ import 'package:flutter/material.dart';
 import '../alternatives.dart';
 import '../budget.dart';
 import '../catalog.dart';
+import '../category_style.dart';
 import '../history.dart';
 import '../logic.dart';
 import '../models.dart';
+import '../product_image.dart';
 import '../recipes.dart';
 import '../shopping.dart';
 import '../ui.dart';
+import 'receipt_screen.dart';
 
 const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
 
@@ -96,20 +99,22 @@ class _PaidDialogState extends State<_PaidDialog> {
   }
 }
 
-/// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it.
-void showBudgetSheet(BuildContext context, {Future<PriceHistory>? history}) {
+/// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it; [catalog] the
+/// departments' icons for products without a photo.
+void showBudgetSheet(BuildContext context, {Future<PriceHistory>? history, Catalog? catalog}) {
   Haptics.select();
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _BudgetSheet(history: history),
+    builder: (_) => _BudgetSheet(history: history, catalog: catalog),
   );
 }
 
 class _BudgetSheet extends StatefulWidget {
   final Future<PriceHistory>? history;
-  const _BudgetSheet({this.history});
+  final Catalog? catalog;
+  const _BudgetSheet({this.history, this.catalog});
 
   @override
   State<_BudgetSheet> createState() => _BudgetSheetState();
@@ -261,7 +266,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                     onTap: () async {
                       // trips that kept their lines open a detail sheet first; older ones go straight to "how much"
                       if (t.lines.isNotEmpty) {
-                        final edit = await showTripSheet(context, t);
+                        final edit = await showTripSheet(context, t, catalog: widget.catalog);
                         if (edit != true || !context.mounted) return;
                       }
                       final r = await askPaid(context,
@@ -279,13 +284,13 @@ class _BudgetSheetState extends State<_BudgetSheet> {
 }
 
 /// What a past trip bought, with "add it all to the list". Returns true when "how much was paid" was tapped.
-Future<bool?> showTripSheet(BuildContext context, Trip t) {
+Future<bool?> showTripSheet(BuildContext context, Trip t, {Catalog? catalog}) {
   Haptics.select();
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _TripSheet(trip: t),
+    builder: (_) => _TripSheet(trip: t, catalog: catalog),
   );
 }
 
@@ -303,7 +308,8 @@ String tripAddedText(int n) => n == 0
 
 class _TripSheet extends StatefulWidget {
   final Trip trip;
-  const _TripSheet({required this.trip});
+  final Catalog? catalog;
+  const _TripSheet({required this.trip, this.catalog});
 
   @override
   State<_TripSheet> createState() => _TripSheetState();
@@ -311,6 +317,14 @@ class _TripSheet extends StatefulWidget {
 
 class _TripSheetState extends State<_TripSheet> {
   int? _added; // how many lines the last tap added
+
+  /// As on the list: the photo, or the department's tile (also for free text), so every name starts in one column.
+  Widget _picture(TripLine l) {
+    const size = 40.0;
+    final cat = widget.catalog?.byCode[l.code]?.cats.firstOrNull;
+    final tile = CategoryTile(icon: CategoryStyles.iconOfCat(cat), color: CategoryStyles.colorOfCat(cat), size: size);
+    return l.code == null ? tile : ProductImage(code: l.code!, size: size, fallback: tile);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -344,35 +358,46 @@ class _TripSheetState extends State<_TripSheet> {
                     ].join(' · '),
                     style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.receipt_long_rounded, size: 20),
+                      label: const Text('הקבלה שלנו'),
+                      onPressed: () => showOldReceipt(context, t),
+                      style: TextButton.styleFrom(padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8)),
+                    ),
+                  ),
                   for (final l in t.lines)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(children: [
+                        if (roomyRow(context)) ...[_picture(l), const SizedBox(width: 12)],
                         Expanded(
-                          child: Text.rich(
-                            TextSpan(children: [
-                              TextSpan(text: l.name),
-                              if (l.kg != null || l.qty > 1)
-                                TextSpan(
-                                    text: '  ${l.kg != null ? kgText(l.kg!) : '×${l.qty}'}',
-                                    style: TextStyle(color: cs.onSurfaceVariant)),
-                            ]),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: tt.bodyLarge,
-                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text.rich(
+                              TextSpan(children: [
+                                TextSpan(text: l.name),
+                                if (l.kg != null || l.qty > 1)
+                                  TextSpan(
+                                      text: '  ${l.kg != null ? kgText(l.kg!) : '×${l.qty}'}',
+                                      style: TextStyle(color: cs.onSurfaceVariant)),
+                              ]),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: tt.bodyLarge,
+                            ),
+                            if (!missing.contains(l))
+                              Text(inCart.contains(l) ? 'בעגלה' : 'ברשימה',
+                                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                          ]),
                         ),
-                        if (!missing.contains(l))
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 8),
-                            child: Text(inCart.contains(l) ? 'בעגלה' : 'ברשימה', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                          ),
                         if (l.cost != null)
-                          SizedBox(
-                            width: 64,
+                          Container(
+                            constraints: const BoxConstraints(minWidth: 64),
+                            padding: const EdgeInsetsDirectional.only(start: 8),
                             child: Text(nis(l.cost!),
                                 textAlign: TextAlign.end,
+                                softWrap: false,
                                 style: tt.bodyMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                           ),
                       ]),
