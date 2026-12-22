@@ -10,6 +10,7 @@ import '../logic.dart';
 import '../price_chart.dart';
 import '../models.dart';
 import '../product_image.dart';
+import '../search_rank.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../ui.dart';
@@ -136,18 +137,20 @@ class _PricesScreenState extends State<PricesScreen> {
     final cat = _catalog;
     final newList = cat?.newProducts ?? const <Product>[];
     final showNew = _newOnly && newList.isNotEmpty;
+    final query = SearchQuery(_q);
     final hits = cat == null
         ? const <Product>[]
         : showNew
             ? newList
                 .where((p) =>
                     (!_promoOnly || effectivePrice(p, _dealsById, skipTags: widget.settings.hiddenTags).deal != null) &&
-                    (_q.length < 2 || p.matches(_q.toLowerCase().split(RegExp(r'\s+')))))
+                    (_q.length < 2 || query.matches(p)))
                 .toList()
             : _q.length < 2
                 ? const <Product>[]
                 : cat.search(_q,
-                    limit: 80, onPromoOnly: _promoOnly, dealsById: _dealsById, skipTags: widget.settings.hiddenTags);
+                    limit: 80, onPromoOnly: _promoOnly, dealsById: _dealsById, skipTags: widget.settings.hiddenTags,
+                    bought: ShoppingList.instance.boughtCodes);
     return Scaffold(
       appBar: AppBar(title: Text('מחירים · ${widget.settings.storeName}')),
       body: Column(children: [

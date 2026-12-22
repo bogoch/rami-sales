@@ -418,6 +418,9 @@ class ShoppingList extends ChangeNotifier {
     return out.take(limit).toList();
   }
 
+  /// Barcodes of products this family has bought, for the search to put first.
+  Set<String> get boughtCodes => {for (final b in bought.values) if (b.code case final c?) c};
+
   /// Products that are probably running out: bought regularly, and the usual gap since the last time has passed.
   List<Staple> due({DateTime? now, int limit = 5}) {
     now ??= DateTime.now();

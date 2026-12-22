@@ -1,4 +1,5 @@
 import 'models.dart';
+import 'search_rank.dart';
 
 /// One product in the store catalog (compact rows from catalog/<store>.json).
 class Product {
@@ -18,12 +19,12 @@ class Product {
   final bool weighted; // sold by weight: price is per kg
   /// Pack got smaller in the last 30 days at about the same price: (before, now, % dearer per unit, date).
   final ({double from, double to, double pct, String at})? shrink;
-  late final String _search = '$name $manuf $code'.toLowerCase(); // code: search by barcode too
+  late final String searchText = plainText('$name $manuf $code'); // code: search by barcode too
+  late final List<String> nameWords = wordsOf(name);
+  late final List<String> makerWords = wordsOf(manuf);
 
   Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId,
       [this.min30, this.newSince, this.weighted = false, this.shrink]);
-
-  bool matches(List<String> words) => words.every(_search.contains);
 }
 
 class Catalog {
@@ -72,7 +73,6 @@ class Catalog {
     return Catalog(out);
   }
 
-  /// Search by words; products on promotion first, then shortest names (most generic).
   static ({double from, double to, double pct, String at})? _shrink(List s) {
     if (s.length < 4 || s[0] is! num || s[1] is! num || s[2] is! num) return null;
     return (from: (s[0] as num).toDouble(), to: (s[1] as num).toDouble(), pct: (s[2] as num).toDouble(), at: '${s[3]}');
@@ -86,34 +86,32 @@ class Catalog {
   /// another field). Recent results are kept; the catalog itself never changes after loading.
   final _searchCache = <String, List<Product>>{};
 
+  /// Products matching every word of [q], the likeliest meaning first (see [SearchQuery]).
+  /// [bought]: barcodes this family has bought, put first among equally good matches.
   /// With [dealsById] (live deals), "on promotion" means a deal [effectivePrice] would use, skipping
   /// [skipTags]; without it, the catalog row's promoId, which can point to a deal that ended or is hidden.
   List<Product> search(String q,
-      {int limit = 8, bool onPromoOnly = false, Map<String, Deal>? dealsById, Set<String> skipTags = const {}}) {
+      {int limit = 8, bool onPromoOnly = false, Map<String, Deal>? dealsById, Set<String> skipTags = const {}, Set<String> bought = const {}}) {
     // a refreshed deals file is a new map, so old results don't come back for it
     final dealsKey = dealsById == null ? '' : '${identityHashCode(dealsById)}:${(skipTags.toList()..sort()).join(',')}';
-    final key = '$limit|$onPromoOnly|$dealsKey|$q';
+    final key = '$limit|$onPromoOnly|$dealsKey|${Object.hashAllUnordered(bought)}|$q';
     final cached = _searchCache.remove(key);
     if (cached != null) return _searchCache[key] = cached; // re-insert: most recent last
     final bool Function(Product) onPromo = dealsById == null
         ? (p) => p.promoId != null
         : (p) => effectivePrice(p, dealsById, skipTags: skipTags).deal != null;
-    final r = _search(q, limit, onPromoOnly, onPromo);
+    final r = _search(q, limit, onPromoOnly, onPromo, bought);
     if (_searchCache.length >= 40) _searchCache.remove(_searchCache.keys.first);
     return _searchCache[key] = r;
   }
 
-  List<Product> _search(String q, int limit, bool onPromoOnly, bool Function(Product) onPromo) {
-    final words = q.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    if (words.isEmpty) return const [];
-    final promo = <Product, bool>{};
-    bool isPromo(Product p) => promo[p] ??= onPromo(p);
-    final hits = products.where((p) => p.matches(words) && (!onPromoOnly || isPromo(p))).toList()
-      ..sort((a, b) {
-        if (isPromo(a) != isPromo(b)) return isPromo(a) ? -1 : 1;
-        return a.name.length.compareTo(b.name.length);
-      });
-    return hits.take(limit).toList();
+  List<Product> _search(
+      String q, int limit, bool onPromoOnly, bool Function(Product) onPromo, Set<String> bought) {
+    final query = SearchQuery(q);
+    if (query.isEmpty) return const [];
+    // ranked before the promo filter: what the words mean doesn't depend on what is on sale
+    final ranked = query.rank(products.where(query.matches).toList(), onPromo: onPromo, bought: bought);
+    return (onPromoOnly ? ranked.where(onPromo) : ranked).take(limit).toList();
   }
 }
 

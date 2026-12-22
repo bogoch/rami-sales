@@ -438,7 +438,9 @@ class _ListScreenState extends State<ListScreen> {
     }
     final onDeal = open.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
-    final suggestions = _q.length >= 2 ? (_catalog?.search(_q, dealsById: _dealsById, skipTags: _skip) ?? const <Product>[]) : const <Product>[];
+    final suggestions = _q.length < 2
+        ? const <Product>[]
+        : _catalog?.search(_q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const <Product>[];
 
     var inCart = 0.0;
     for (final i in done) {

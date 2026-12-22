@@ -14,9 +14,9 @@ Deal _deal(String id, String code, {List<String> tags = const []}) => Deal.fromJ
     });
 
 void main() {
-  // "חלב" (shortest name) points at a deal that ended; "חלב טרי" is on a live deal the row doesn't mention;
+  // "חלב דל" (shortest name) points at a deal that ended; "חלב טרי" is on a live deal the row doesn't mention;
   // "חלב עמיד" points at a live coupon the user hides.
-  final ended = Product('1', 'חלב', 'm', 6, null, null, const [], 'gone');
+  final ended = Product('1', 'חלב דל', 'm', 6, null, null, const [], 'gone');
   final liveNoRow = Product('2', 'חלב טרי', 'm', 7, null, null, const [], null);
   final hiddenCoupon = Product('3', 'חלב עמיד', 'm', 8, null, null, const [], 'cpn');
   final catalog = Catalog([ended, liveNoRow, hiddenCoupon]);
