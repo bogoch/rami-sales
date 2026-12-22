@@ -13,6 +13,7 @@ import '../models.dart';
 import '../product_image.dart';
 import '../settings.dart';
 import '../shopping.dart';
+import '../sync_strip.dart';
 import '../ui.dart';
 import '../budget.dart';
 import 'budget_recipes.dart';
@@ -527,13 +528,7 @@ class _ListScreenState extends State<ListScreen> {
         ],
       ),
       body: Column(children: [
-        if (sl.household != null && sl.syncError != null)
-          Container(
-            width: double.infinity,
-            color: cs.secondaryContainer,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            child: Text(sl.syncError!, style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12.5)),
-          ),
+        const SyncStrip(what: 'השינויים'),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: TextField(

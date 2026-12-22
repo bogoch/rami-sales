@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'budget.dart';
+import 'list_changes.dart';
 import 'safe_load.dart';
 
 /// Firebase project used for the shared household list. Empty = local-only list.
@@ -237,8 +238,25 @@ class ShoppingList extends ChangeNotifier {
   /// A write that got no answer: what this phone had ([sent]) and what was written ([merged]). It may have landed.
   ({List<ListItem> sent, List<ListItem> merged})? _unanswered;
 
+  /// What each sync brought from the other phones, one event per sync. Never this phone's own changes, and not
+  /// the first sync after the app opens (that is just the list loading).
+  Stream<ListChanges> get fromOthers => _fromOthers.stream;
+  final _fromOthers = StreamController<ListChanges>.broadcast(sync: true);
+  bool _opened = false; // the first sync since loading is over
+
+  /// [syncError] won't pass by waiting (a list this version can't open): it says itself what to do.
+  bool syncBlocked = false;
+
+  int _failures = 0; // polls in a row that got no answer
+
+  /// The household can't be reached, by more than one poll in a row: a single slow or dropped one is normal in a
+  /// shop and says nothing.
+  bool get outOfReach => household != null && syncError != null && _failures >= 2;
+
   void _newEpoch() {
     _epoch++;
+    _opened = false;
+    _failures = 0;
     _unanswered = null;
     _remoteUpdateTime = null;
   }
@@ -647,20 +665,33 @@ class ShoppingList extends ChangeNotifier {
 
   /// Brings this phone and the household to the same list. One at a time: a change made while a sync runs
   /// is picked up by that sync.
-  Future<void> _sync() => _running ??= _syncLoop();
+  Future<void> _sync({bool poll = false}) => _running ??= _syncLoop(poll);
 
-  Future<void> _syncLoop() async {
+  Future<void> _syncLoop(bool poll) async {
     var conflicts = 0;
+    var started = _epoch, quiet = !_opened;
+    var news = ListChanges.none;
+    void take(List<ListItem> next) {
+      news = joinChanges(news, listChanges(items, next));
+      items = next;
+    }
+
     try {
       while (household != null) {
         final code = household!, epoch = _epoch;
+        if (epoch != started) {
+          // another household (or a reload) since this sync began: nothing to tell about it yet
+          started = epoch;
+          quiet = true;
+          news = ListChanges.none;
+        }
         final remote = await _fetch(code);
         if (epoch != _epoch) continue;
         final lost = _unanswered;
         _unanswered = null;
         if (lost != null && remote != null && _encode(remote.items) == _encode(lost.merged)) {
           // it did land. Without this, an undo made since then would look like "nothing changed here".
-          items = mergeLists(lost.sent, items, lost.merged);
+          take(mergeLists(lost.sent, items, lost.merged));
           _base = lost.merged;
         }
         if (_unsent) {
@@ -680,16 +711,16 @@ class ShoppingList extends ChangeNotifier {
           if (updateTime == null) {
             // someone else wrote in between: merge again with what they wrote
             if (++conflicts < 5) continue;
-            syncError = 'לא הצלחתי לסנכרן';
+            _failed(_unavailable, poll);
             return;
           }
           // items may have changed while the write was on its way: keep that on top of what was sent
-          items = mergeLists(sent, items, merged);
+          take(mergeLists(sent, items, merged));
           _base = merged;
           _remoteUpdateTime = updateTime;
           await _saveSynced();
         } else if (remote != null && remote.updateTime != _remoteUpdateTime) {
-          items = remote.items;
+          take(remote.items);
           _base = _copy(remote.items);
           _remoteUpdateTime = remote.updateTime;
           _ended.clear(); // a remote list is not an undo: never reuse an ended trip entry for it
@@ -697,23 +728,36 @@ class ShoppingList extends ChangeNotifier {
         }
         if (epoch != _epoch) continue;
         syncError = null;
+        _failures = 0;
         lastSync = DateTime.now();
         if (remote == null || !_unsent) return;
       }
     } on _UnreadableList catch (e) {
-      syncError = _unsent ? '$e. השינוי נשמר בטלפון' : '$e';
-    } catch (_) {
-      syncError = _unsent ? 'אין חיבור — השינוי נשמר בטלפון' : 'אין חיבור — מוצגת הרשימה ששמורה בטלפון';
+      _failed('$e', poll, blocked: true);
+    } catch (e) {
+      // an answer that isn't the list (quota, server trouble) is not the phone's reception
+      _failed(e is String || e is FormatException || e is Error ? _unavailable : 'אין קליטה', poll);
     } finally {
       _running = null;
       syncing = false;
+      if (started == _epoch) _opened = true;
       notifyListeners();
+      if (!quiet && started == _epoch && !news.isEmpty) _fromOthers.add(news);
     }
+  }
+
+  static const _unavailable = 'הרשימה המשותפת לא זמינה כרגע';
+
+  /// Several ticks in one dead spot are one failure; only the next poll can confirm it.
+  void _failed(String why, bool poll, {bool blocked = false}) {
+    syncError = why;
+    syncBlocked = blocked;
+    _failures = poll ? _failures + 1 : max(_failures, 1);
   }
 
   /// Sends what wasn't sent yet and fetches the household list (no-op when not shared).
   Future<void> pull() async {
-    if (household != null) await _sync();
+    if (household != null) await _sync(poll: true);
   }
 
   /// Poll while the list screen is open, so changes by others appear within seconds.

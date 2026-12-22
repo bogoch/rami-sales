@@ -10,6 +10,7 @@ import 'package:rami_sales/screens/list_screen.dart';
 import 'package:rami_sales/screens/store_mode_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
+import 'package:rami_sales/sync_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Two people on one list: what the partner does arrives through a poll in the middle of something here.
@@ -30,21 +31,26 @@ void main() {
   ShoppingList sl() => ShoppingList.instance;
   late List<Map<String, dynamic>> rows; // the household document
   late int version;
+  var offline = false;
+  String? broken; // the document holds this instead of a list
 
   setUp(() {
     rows = [];
     version = 1;
+    offline = false;
+    broken = null;
     SharedPreferences.setMockInitialValues({'household': 'abcdefgh2345'});
   });
 
   Future<http.Response> handle(http.Request req) async {
     if (req.url.path.contains('/catalog/')) return http.Response.bytes(utf8.encode(jsonEncode(_catalog)), 200);
     if (!req.url.path.contains('/households/')) return http.Response('', 404);
+    if (offline) throw http.ClientException('no reception');
     if (req.method == 'GET') {
       return http.Response.bytes(
           utf8.encode(jsonEncode({
             'fields': {
-              'data': {'stringValue': jsonEncode(rows)}
+              'data': {'stringValue': broken ?? jsonEncode(rows)}
             },
             'updateTime': 'v$version',
           })),
@@ -122,6 +128,193 @@ void main() {
       expect(done('1'), isFalse);
       expect(remote('1')['done'], isFalse);
       await t.pumpAndSettle(const Duration(seconds: 4));
+    });
+  });
+
+  group('store mode tells what the partner did', () {
+    Map<String, dynamic> by(String n) => _row(n)..['by'] = 'אמא';
+    Finder snack(String text) => find.descendant(of: find.byType(SnackBar), matching: find.text(text));
+    bool outlined(WidgetTester t, String name) {
+      final box = t.widget<AnimatedContainer>(
+          find.ancestor(of: find.text(name), matching: find.byType(AnimatedContainer)).first);
+      return ((box.foregroundDecoration! as BoxDecoration).border! as Border).top.color != Colors.transparent;
+    }
+
+    Future<void> quiet(WidgetTester t) => t.pumpAndSettle(const Duration(seconds: 4));
+
+    onServer('an added row is named and outlined for a moment', (t) async {
+      await start(t, [_row('1')], store());
+      expect(find.byType(SnackBar), findsNothing); // opening the list is not news
+      await partner(() => rows.add(by('2')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(snack('נוסף לרשימה: מוצר 2 · אמא'), findsOneWidget);
+      expect(outlined(t, 'מוצר 2'), isTrue);
+      expect(outlined(t, 'מוצר 1'), isFalse);
+      await t.pump(const Duration(seconds: 4));
+      expect(outlined(t, 'מוצר 2'), isFalse);
+      await quiet(t);
+      await sl().pull(); // nothing new: nothing said
+      await t.pump();
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    onServer('my own changes are never announced', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      await sl().addItem('מוצר 3');
+      await sl().setQty('2', 4);
+      await sl().pull();
+      await t.pump();
+      expect(find.byType(SnackBar), findsNothing);
+      expect(outlined(t, 'מוצר 3'), isFalse);
+    });
+
+    onServer('my undo stays on screen; the partner\'s news waits for it and is told once', (t) async {
+      await start(t, [_row('1'), _row('2'), _row('3')], store());
+      await t.tap(find.text('מוצר 1'));
+      await t.pump(const Duration(milliseconds: 600));
+      await partner(() => remote('2')['done'] = true);
+      await partner(() => remote('3')['done'] = true);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(snack('מוצר 1 בעגלה'), findsOneWidget);
+      expect(find.byType(SnackBarAction), findsOneWidget);
+      await t.pump(const Duration(seconds: 3));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(snack('2 פריטים סומנו בטלפון אחר'), findsOneWidget);
+      await quiet(t);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    onServer('both ticked the same row: no second message about it', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      await t.tap(find.text('מוצר 1'));
+      await t.pump(const Duration(milliseconds: 200));
+      await partner(() => remote('1')['done'] = true);
+      for (var k = 0; k < 12; k++) {
+        await t.pump(const Duration(milliseconds: 500));
+        expect(find.textContaining('טלפון אחר'), findsNothing);
+      }
+    });
+
+    onServer('the partner finishing the trip is one sentence', (t) async {
+      await start(t, [for (var k = 1; k < 9; k++) _row('$k', done: k > 2)], store());
+      await partner(() => rows.removeWhere((r) => r['id'] != '1'));
+      await t.pump();
+      expect(snack('הקנייה הסתיימה בטלפון אחר'), findsOneWidget);
+      await partner(() => rows.clear());
+      await t.pump();
+      expect(find.text('הרשימה ריקה'), findsOneWidget);
+      await quiet(t);
+    });
+  });
+
+  group('no reception', () {
+    onServer('one failed poll says nothing; the next one shows the strip, and a sync takes it away', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      final strip = find.textContaining('הסימונים נשמרים ויישלחו כשתחזור');
+      offline = true;
+      await sl().setDone('1', true); // several ticks in one dead spot
+      await sl().setDone('1', false);
+      await sl().setDone('1', true);
+      await t.pumpAndSettle();
+      expect(strip, findsNothing);
+      await sl().pull();
+      await t.pumpAndSettle();
+      expect(find.text('אין קליטה. הסימונים נשמרים ויישלחו כשתחזור'), findsOneWidget);
+      offline = false;
+      await sl().pull();
+      await t.pumpAndSettle();
+      expect(strip, findsNothing);
+      expect(remote('1')['done'], isTrue);
+      offline = true;
+      await sl().pull(); // the count starts over
+      await t.pumpAndSettle();
+      expect(strip, findsNothing);
+    });
+
+    onServer('the list screen has the same strip', (t) async {
+      await start(t, [_row('1')], list());
+      offline = true;
+      await sl().pull();
+      await sl().pull();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.byType(SyncStrip), findsOneWidget);
+      expect(find.text('אין קליטה. השינויים נשמרים ויישלחו כשתחזור'), findsOneWidget);
+    });
+
+    onServer('a shared list that cannot be opened says what to do, not that it will come back', (t) async {
+      await start(t, [_row('1')], store());
+      broken = '{"new": "format"}';
+      version++;
+      await sl().pull();
+      await sl().pull();
+      await t.pumpAndSettle();
+      expect(find.text('הרשימה המשותפת לא נפתחת, כדאי לבדוק אם יש עדכון לאפליקציה'), findsOneWidget);
+      expect(find.textContaining('כשתחזור'), findsNothing);
+      broken = null;
+      offline = true; // the usual sentence is back for lost reception
+      await sl().pull();
+      await t.pumpAndSettle();
+      expect(find.text('אין קליטה. הסימונים נשמרים ויישלחו כשתחזור'), findsOneWidget);
+    });
+
+    onServer('no strip when the list is not shared', (t) async {
+      await start(t, [_row('1')], store());
+      offline = true;
+      await sl().pull();
+      await sl().pull();
+      await sl().leaveHousehold();
+      await t.pumpAndSettle();
+      expect(find.textContaining('אין קליטה'), findsNothing);
+    });
+  });
+
+  group('the bar under the list', () {
+    Widget shop({VoidCallback? onFinish}) => StoreModeScreen(
+        department: (_) => 'שונות', priceText: (_) => null, onDeal: (_) => false, onFinish: onFinish ?? () {}, lookup: (_) => null);
+    Finder button(String text) => find.ancestor(of: find.text(text), matching: find.bySubtype<FilledButton>());
+
+    for (final (width, scale) in [(390.0, 1.0), (320.0, 1.6)]) {
+      onServer('hides no row, and "סיימתי" is there from the first tick ($width, text $scale)', (t) async {
+        t.view.devicePixelRatio = 1;
+        t.view.physicalSize = Size(width, 700);
+        t.view.padding = const FakeViewPadding(bottom: 24);
+        t.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(t.view.reset);
+        addTearDown(t.platformDispatcher.clearAllTestValues);
+        await start(t, [for (var k = 10; k < 30; k++) _row('$k')..['qty'] = 3], shop());
+        expect(find.text('סיימתי'), findsNothing);
+        await t.tap(find.text('מוצר 10'));
+        await t.pump(const Duration(milliseconds: 100)); // still in its "leaving" moment
+        for (final b in ['סריקה', 'סיימתי']) {
+          final r = t.getRect(button(b));
+          expect(r.height, greaterThanOrEqualTo(56));
+          expect(r.bottom, lessThanOrEqualTo(700 - 24));
+          expect(r.left, greaterThanOrEqualTo(0));
+          expect(r.right, lessThanOrEqualTo(width));
+        }
+        await t.pumpAndSettle(const Duration(seconds: 4));
+        await t.drag(find.byType(ListView), const Offset(0, -9000));
+        await t.pumpAndSettle();
+        final last = t.getRect(find.ancestor(of: find.text('מוצר 29'), matching: find.byType(AnimatedContainer)).first);
+        expect(last.bottom, lessThanOrEqualTo(t.getRect(button('סריקה')).top));
+        expect(t.takeException(), isNull);
+      });
+    }
+
+    onServer('everything ticked: finishing is the only "סיימתי" on screen, and works', (t) async {
+      var finished = 0;
+      await start(t, [_row('1')], shop(onFinish: () => finished++));
+      await t.tap(find.text('מוצר 1'));
+      await t.pumpAndSettle(const Duration(seconds: 4));
+      expect(find.text('הכל בעגלה'), findsOneWidget);
+      expect(button('סיימתי'), findsOneWidget);
+      await t.tap(button('סיימתי'));
+      expect(finished, 1);
+      await t.pump(const Duration(seconds: 1));
     });
   });
 

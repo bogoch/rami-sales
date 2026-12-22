@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -6,8 +8,10 @@ import '../aisle_order.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../club_card.dart';
+import '../list_changes.dart';
 import '../logic.dart';
 import '../shopping.dart';
+import '../sync_strip.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
 
@@ -93,6 +97,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     super.initState();
     WakelockPlus.enable().catchError((_) {});
     sl.addListener(_changed);
+    _others = sl.fromOthers.listen(_fromOthers);
     // set in settings; read straight from storage so this screen needs nothing new from the list
     SharedPreferences.getInstance().then((p) {
       final n = p.getString('clubNumber') ?? '';
@@ -107,6 +112,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
     sl.removeListener(_changed);
+    _others.cancel();
     _scroll.dispose();
     _flushLeaving();
     // after the frame: recordTrip notifies listeners, which can't rebuild while the tree is being torn down
@@ -121,8 +127,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   final Set<String> _leaving = {};
   /// Row keys, to scroll to the row a scan just ticked.
   final Map<String, GlobalKey> _rowKeys = {};
-  /// The row a scan just found: outlined for a moment so the eye lands on it.
-  String? _flash;
+  /// Rows a scan just found, or the partner just changed: outlined for a moment so the eye lands on them.
+  final Set<String> _flash = {};
+  late final StreamSubscription<ListChanges> _others;
+  /// Changes from other phones not told yet: they wait for this phone's own message, which may hold an undo.
+  ListChanges _news = ListChanges.none;
+  /// This phone's own message, while it is on screen.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _own;
   final _scroll = ScrollController();
   /// Open rows in the order last drawn, to estimate where a row that isn't built yet sits.
   List<String> _shown = const [];
@@ -176,9 +187,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       _ticked(i);
       sl.setDone(i.id, true); // the partner may have ticked it during the hold
     });
-    final m = ScaffoldMessenger.of(context);
-    m.hideCurrentSnackBar();
-    m.showSnackBar(SnackBar(persist: false, 
+    _showOwn(SnackBar(persist: false, 
       content: Text('${i.name} בעגלה'),
       duration: const Duration(seconds: 3),
       action: SnackBarAction(
@@ -195,10 +204,63 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     ));
   }
 
-  void _say(String text) {
+  void _say(String text) =>
+      _showOwn(SnackBar(persist: false, content: Text(text), duration: const Duration(seconds: 3)));
+
+  void _showOwn(SnackBar bar) {
     final m = ScaffoldMessenger.of(context);
     m.hideCurrentSnackBar();
-    m.showSnackBar(SnackBar(persist: false, content: Text(text), duration: const Duration(seconds: 3)));
+    final c = _own = m.showSnackBar(bar);
+    c.closed.then((_) {
+      if (!mounted || !identical(_own, c)) return;
+      _own = null;
+      _tellNews();
+    });
+  }
+
+  /// A sync brought changes from another phone: outline what is new or different, and say so once.
+  void _fromOthers(ListChanges c) {
+    if (!mounted) return;
+    final rows = [for (final i in c.toNotice) i.id];
+    if (rows.isNotEmpty) {
+      Haptics.commit();
+      _outline(rows, const Duration(seconds: 3));
+    }
+    _news = joinChanges(_news, c);
+    if (_own == null) _tellNews();
+  }
+
+  void _tellNews() {
+    final c = _news;
+    _news = ListChanges.none;
+    // as things are now: it may have waited, and some of it may be done here meanwhile
+    final open = {for (final i in sl.items) if (!i.done && !_leaving.contains(i.id)) i.id};
+    List<ListItem> still(List<ListItem> l) => [for (final i in l) if (open.contains(i.id)) i];
+    final text = changesText(
+        ListChanges(
+          added: still(c.added),
+          updated: still(c.updated),
+          returned: still(c.returned),
+          // ticked on both phones within the same moment: this one already said it
+          ticked: [for (final i in c.ticked) if (!open.contains(i.id) && !_mine(i.id)) i],
+          removed: [for (final i in c.removed) if (!sl.items.any((x) => x.id == i.id)) i],
+          finished: c.finished,
+        ),
+        me: sl.me);
+    if (text == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(persist: false, content: Text(text), duration: const Duration(seconds: 4)));
+  }
+
+  /// Ticked on this phone during this visit.
+  bool _mine(String id) => _leaving.contains(id) || _walk.any((w) => w.$1 == id);
+
+  void _outline(List<String> ids, Duration time) {
+    setState(() => _flash.addAll(ids));
+    Future.delayed(time, () {
+      if (mounted) setState(() => _flash.removeAll(ids));
+    });
   }
 
   /// Scan what just went into the cart: tick its row, or offer to add it.
@@ -245,7 +307,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   /// A scanned row: scroll it into view, outline it, and tick it the same way a tap does.
   void _found(ListItem i) {
-    setState(() => _flash = i.id);
+    _outline([i.id], const Duration(milliseconds: 1100));
     void reveal({required bool retry}) {
       if (!mounted) return;
       final c = _rowKeys[i.id]?.currentContext;
@@ -264,9 +326,6 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) => reveal(retry: true));
     _tick(i, hold: const Duration(milliseconds: 1100));
-    Future.delayed(const Duration(milliseconds: 1100), () {
-      if (mounted && _flash == i.id) setState(() => _flash = null);
-    });
   }
 
   @override
@@ -296,19 +355,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       }
     }
     return Scaffold(
-      // the thumb's corner: scan what just went into the cart instead of hunting for its row
-      // stays when all is ticked if the catalog can be searched: an extra item can still be scanned and added
-      floatingActionButton: open.isEmpty && widget.lookup == null
-          ? null
-          : FloatingActionButton.extended(
-              onPressed: _scan,
-              backgroundColor: cs.inverseSurface,
-              foregroundColor: cs.onInverseSurface,
-              elevation: 2,
-              icon: const Icon(Icons.qr_code_scanner_rounded, size: 26),
-              label: const Text('סריקה', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
-              tooltip: 'סרוק מוצר כדי לסמן אותו',
-            ),
+      bottomNavigationBar: _bar(all: open.isEmpty),
       appBar: AppBar(
         title: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           const Text('אני בסופר'),
@@ -327,8 +374,6 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                 showClubCardSheet(context, _club!);
               },
             ),
-          if (done > 0 && widget.onFinish != null)
-            TextButton(onPressed: _finish, child: const Text('סיימתי')),
           const SizedBox(width: 4),
         ],
         bottom: PreferredSize(
@@ -352,22 +397,18 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                   child: Icon(Icons.check_circle_rounded, size: 64, color: cs.primary),
                 ),
                 const SizedBox(height: 12),
-                Text('הכל בעגלה', style: display(context, 26)),
+                // the partner finished and cleared the cart: nothing is in it
+                Text(done > 0 ? 'הכל בעגלה' : 'הרשימה ריקה', style: display(context, 26)),
                 if (widget.onFinish != null && done > 0) ...[
                   const SizedBox(height: 6),
                   Text('נשמור את הסכום בתקציב ונפנה את הרשימה', style: TextStyle(color: cs.onSurfaceVariant)),
                 ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: widget.onFinish != null && done > 0 ? _finish : () => Navigator.of(context).pop(),
-                  child: const Text('סיימתי'),
-                ),
               ]),
             )
           : ListView(
               controller: _scroll,
               physics: kScrollPhysics,
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 104), // room under the scan button
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
               children: [
                 for (var k = 0; k < open.length; k++) ...[
                   if (k == 0 || widget.department(open[k]) != widget.department(open[k - 1]))
@@ -381,7 +422,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                               color: CategoryStyles.group(widget.department(open[k])).color, shape: BoxShape.circle),
                         ),
                         const SizedBox(width: 8),
-                        Text(widget.department(open[k]), style: tt.titleMedium),
+                        Expanded(child: Text(widget.department(open[k]), style: tt.titleMedium)),
                       ]),
                     ),
                   _row(open[k]),
@@ -399,8 +440,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                         child: Row(children: [
                           Icon(Icons.shopping_cart_rounded, size: 20, color: cs.onSurfaceVariant),
                           const SizedBox(width: 8),
-                          Text('בעגלה · $done', style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant)),
-                          const Spacer(),
+                          Expanded(
+                              child: Text('בעגלה · $done', style: tt.titleMedium?.copyWith(color: cs.onSurfaceVariant))),
                           Icon(_showCart ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: cs.onSurfaceVariant),
                         ]),
                       ),
@@ -426,12 +467,61 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     );
   }
 
+  /// Under the thumb, and below the list so no row hides behind it. [all]: nothing is left to pick, so finishing
+  /// is the main thing to do; until then it is scanning.
+  Widget _bar({required bool all}) {
+    final cs = Theme.of(context).colorScheme;
+    final canFinish = widget.onFinish != null && (_leaving.isNotEmpty || sl.items.any((i) => i.done));
+    Widget button(String label, IconData icon, VoidCallback onPressed, Color back, Color front) => FilledButton.icon(
+          onPressed: onPressed,
+          style: FilledButton.styleFrom(
+            backgroundColor: back,
+            foregroundColor: front,
+            minimumSize: const Size(0, 56),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+          icon: Icon(icon, size: 24),
+          label: FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1)),
+        );
+    // an extra item can still be scanned and added when all is ticked, if the catalog can be searched
+    final scan = all && widget.lookup == null
+        ? null
+        : Tooltip(
+            message: 'סרוק מוצר כדי לסמן אותו',
+            child: button('סריקה', Icons.qr_code_scanner_rounded, _scan, all ? cs.secondaryContainer : cs.inverseSurface,
+                all ? cs.onSecondaryContainer : cs.onInverseSurface),
+          );
+    final finish = !all && !canFinish
+        ? null
+        : button('סיימתי', Icons.check_rounded, canFinish ? _finish : () => Navigator.of(context).pop(),
+            all ? cs.primary : cs.secondaryContainer, all ? cs.onPrimary : cs.onSecondaryContainer);
+    return Material(
+      color: cs.surface,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // here and not above the list: rows must not move under the thumb when reception comes and goes
+        const SyncStrip(what: 'הסימונים'),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 8),
+            child: Row(children: [
+              if (scan != null) Expanded(flex: 3, child: scan),
+              if (scan != null && finish != null) const SizedBox(width: 12),
+              if (finish != null) Expanded(flex: all ? 3 : 2, child: finish),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+
   Widget _row(ListItem i) {
     final cs = Theme.of(context).colorScheme;
     final price = widget.priceText(i);
     final deal = widget.onDeal(i);
     final leaving = _leaving.contains(i.id);
-    final flash = _flash == i.id;
+    final flash = _flash.contains(i.id);
     final fast = reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180);
     return Padding(
       key: _rowKeys.putIfAbsent(i.id, GlobalKey.new),
@@ -452,7 +542,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
             borderRadius: BorderRadius.circular(18),
           ),
-          // a scan found this row: outline it so the eye lands on it
+          // a scan or the partner just touched this row: outline it so the eye lands on it
           foregroundDecoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: flash ? cs.primary : Colors.transparent, width: 2.5),
