@@ -110,10 +110,14 @@ class _HouseholdSheetState extends State<HouseholdSheet> {
       if (v == null || !mounted) return;
       keep = v;
     }
-    if (!await _run(() => sl.joinHousehold(code, keepMine: keep)) || !mounted) return;
-    Haptics.commit();
+    if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
-    Navigator.of(context).pop();
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (!await _run(() => sl.joinHousehold(code, keepMine: keep)) || !messenger.mounted) return;
+    Haptics.commit();
+    // the sheet may have been closed while waiting: a pop would then remove the screen under it
+    if (route?.isCurrent ?? false) navigator.pop();
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(persist: false, content: Text('הצטרפתם לרשימה המשפחתית')));

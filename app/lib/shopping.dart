@@ -194,7 +194,9 @@ class ShoppingList extends ChangeNotifier {
   /// Group the open items by store department instead of the order they were added.
   bool byDepartment = false;
 
-  bool get canShare => kFirebaseProject.isNotEmpty;
+  @visibleForTesting
+  static bool? debugCanShare;
+  bool get canShare => debugCanShare ?? kFirebaseProject.isNotEmpty;
   int get openCount => items.where((i) => !i.done).length;
 
   Future<void> load() async {
@@ -626,7 +628,10 @@ class ShoppingList extends ChangeNotifier {
 
   /// Creates a new household from the current list; returns its code.
   Future<String> createHousehold() async {
-    final code = _rid(_householdCodeLength);
+    var code = _rid(_householdCodeLength);
+    while (!code.contains(RegExp('[0-9]'))) {
+      code = _rid(_householdCodeLength); // with a digit it can't be mistaken for a word when pasted inside text
+    }
     final sent = _copy(items);
     final updateTime = await _write(code, sent, null);
     if (updateTime == null) throw 'קוד תפוס, נסו שוב';
@@ -641,18 +646,20 @@ class ShoppingList extends ChangeNotifier {
     return code;
   }
 
-  /// Joins an existing household. Local items are merged into it, or dropped when [keepMine] is false.
+  /// Joins an existing household. Local items are merged into it, or dropped when [keepMine] is false
+  /// (only those here now: something added while this runs was never agreed on, so it stays).
   Future<void> joinHousehold(String code, {bool keepMine = true}) async {
     final valid = normalizeHouseholdCode(code);
     if (valid == null) throw 'הקוד לא נראה נכון: 12 אותיות ומספרים באנגלית';
     code = valid;
+    final dropped = {if (!keepMine) for (final i in items) i.id};
     final remote = await _fetch(code);
     if (remote == null) throw 'לא מצאתי רשימה עם הקוד הזה';
     household = code;
     _newEpoch();
     // rows already there (joining again after leaving) are newer there
     final there = {for (final r in remote.items) r.id};
-    final mine = [if (keepMine) for (final i in items) if (!there.contains(i.id)) i];
+    final mine = [for (final i in items) if (!there.contains(i.id) && !dropped.contains(i.id)) i];
     items = mergeLists(const [], mine, remote.items);
     _base = _copy(remote.items);
     _ended.clear();

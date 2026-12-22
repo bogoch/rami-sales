@@ -1,13 +1,14 @@
 import 'shopping.dart';
 
-const kReleaseUrl = 'https://github.com/bogoch/rami-sales/releases/latest';
+/// Downloads the newest version directly (every release has the app under this name).
+const kReleaseUrl = 'https://github.com/bogoch/rami-sales/releases/latest/download/rami-sales.apk';
 
 /// The WhatsApp invite to the shared list. The code stands on its own line, so it is easy to copy, and
 /// [householdCodeIn] finds it when the whole message is pasted.
 String householdInvite(String code) => '''
 בואו לרשימת הקניות המשותפת שלנו, באפליקציה "מבצעים רמי לוי":
 
-1. מתקינים או מעדכנים את האפליקציה:
+1. לוחצים על הקישור, האפליקציה יורדת לטלפון, ופותחים את הקובץ כדי להתקין:
 $kReleaseUrl
 2. נכנסים ל"רשימה" ולוחצים על סמל האנשים למעלה
 3. מדביקים שם את כל ההודעה הזאת ולוחצים "הצטרפות"
@@ -20,13 +21,18 @@ final _invisible = RegExp('[\u00AD\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\
 final _notWord = RegExp(r'[^A-Za-z0-9]+');
 final _urlish = RegExp(r'[/\\@=&%#]|[A-Za-z0-9][.?:][A-Za-z0-9]|www\.', caseSensitive: false);
 final _grouped = RegExp(r'^(\w{4}([ -]+\w{4}){2}|\w{6}[ -]+\w{6}|\w{3}([ -]+\w{3}){3})$');
+final _label = RegExp(r'(^|\s)([("*_]*code):', caseSensitive: false, multiLine: true);
+// "הקוד: abcdefgh 2345": only right after the word "code", since a product and a number can look the same
+final _split = RegExp(
+    r'(?:(?<!ר)קוד|\bcode)(?:\s+(?:הבית|שלנו|הוא|is))*[\s:"*־]*([a-z0-9]+)[ \u00A0]([a-z0-9]+)(?![\w-]|[./@:][a-z0-9])',
+    caseSensitive: false);
 final _letter = RegExp('[a-z]'), _digit = RegExp('[0-9]');
 
 /// The household code in any pasted text (the whole invite, a chat with several messages, or the code alone),
 /// or null when there is none or more than one. Pieces of links never count. Inside other text a code has
 /// letters and digits; one with letters only (rare) must stand alone on its line, so a word isn't taken for it.
 String? householdCodeIn(String text) {
-  final clean = text.replaceAll(_invisible, '');
+  final clean = text.replaceAll(_invisible, '').replaceAllMapped(_label, (m) => '${m[1]}${m[2]} ');
   final whole = normalizeHouseholdCode(clean);
   if (whole != null) return whole;
   final sure = <String>{}, maybe = <String>{};
@@ -52,6 +58,11 @@ String? householdCodeIn(String text) {
         final s = w.replaceAll(RegExp(r'^[_-]+|[_-]+$'), '');
         if (!s.contains(_notWord)) check(s, alone: tokens.length == 1 && latin == s);
       }
+    }
+  }
+  if (sure.isEmpty) {
+    for (final m in _split.allMatches(clean)) {
+      check('${m[1]}${m[2]}', alone: false);
     }
   }
   final found = sure.isNotEmpty ? sure : maybe;

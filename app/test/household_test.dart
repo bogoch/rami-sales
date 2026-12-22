@@ -6,8 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:rami_sales/data.dart';
 import 'package:rami_sales/household_invite.dart';
 import 'package:rami_sales/screens/household_sheet.dart';
+import 'package:rami_sales/screens/list_screen.dart';
+import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -43,6 +46,10 @@ void main() {
       'non-breaking spaces': 'הקוד:\u00a0$_code\u00a0תודה',
       'groups on their line': 'הקוד:\nabcd efgh 2345\nתודה',
       'groups after a label': 'הקוד: ABCD-EFGH-2345',
+      'one space inside a sentence': 'היי, הקוד: abcdefgh 2345 תצטרפו',
+      'one space on the next line': 'קוד הבית:\nabcde fgh2345\nתודה',
+      'English label': 'Code:$_code',
+      'English label, one space': 'the code is ABCDEFGH 2345, join us',
       'beside a link': 'https://example.com/$_words $_code',
       'beside a phone number': '+972525552345\n$_code',
     };
@@ -68,6 +75,12 @@ void main() {
       'www': 'www.$_code',
       'email': 'היי $_code@example.com',
       'part of an id': 'id 550e8400-e29b-$_code',
+      'a product and a number': 'קניתי samsung 23456 היום',
+      'a product and a number on a line': 'רשימה\nsamsung 23456',
+      'barcode': 'ברקוד: samsung 23456',
+      'code in a link': 'https://example.com/code:$_code',
+      'code parameter': 'https://example.com/?code=$_code',
+      'a longer code in groups': 'קוד: abcdefgh 2345-678',
       'phone number': 'התקשרו 972525552345 עכשיו',
       'a path': 'x/../$_code',
       'the invite without its code': householdInvite(''),
@@ -78,7 +91,7 @@ void main() {
   test('the invite holds the code on its own line and the download link', () {
     final lines = householdInvite(_code).split('\n');
     expect(lines, contains(_code));
-    expect(lines, contains('https://github.com/bogoch/rami-sales/releases/latest'));
+    expect(lines, contains('https://github.com/bogoch/rami-sales/releases/latest/download/rami-sales.apk'));
   });
 
   test('errors are shown in Hebrew only', () {
@@ -97,9 +110,11 @@ void main() {
     late List<Map<String, dynamic>>? rows; // the family's document, null = none
     late bool offline;
     late int calls;
+    Completer<void>? hold; // the answer waits for this
 
     Future<http.Response> server(http.Request req) async {
       calls++;
+      await hold?.future;
       if (offline) throw http.ClientException('no reception', req.url);
       if (req.method == 'GET') {
         if (rows == null) return http.Response('{}', 404);
@@ -127,6 +142,7 @@ void main() {
               rows = [item('חלב').toJson()];
               offline = false;
               calls = 0;
+              hold = null;
               SharedPreferences.setMockInitialValues({'memberName': me});
               await sl.load();
               sl.items = [for (final m in mine) item(m)];
@@ -204,6 +220,33 @@ void main() {
       expect(calls, 0);
     });
 
+    onSheet('closing the sheet while joining keeps the screen under it', (t) async {
+      hold = Completer();
+      await t.enterText(find.byType(TextField), _code);
+      await t.tap(find.text('הצטרפות'));
+      await t.pump();
+      Navigator.of(t.element(find.byType(HouseholdSheet))).pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 50)); // still sliding down
+      hold!.complete();
+      await t.pumpAndSettle();
+      expect(find.text('פתח'), findsOneWidget);
+      expect(find.text('הצטרפתם לרשימה המשפחתית'), findsOneWidget);
+      expect(sl.household, _code);
+    });
+
+    onSheet('something added while joining is not dropped with the rest', mine: ['לחם'], (t) async {
+      hold = Completer();
+      await join(t);
+      await t.tap(find.text('לא, למחוק'));
+      await t.pump();
+      await sl.addItem('קפה');
+      hold!.complete();
+      await t.pumpAndSettle();
+      expect(names(), ['חלב', 'קפה']);
+      expect(rows!.map((r) => r['name']), ['חלב', 'קפה']);
+    });
+
     onSheet('a failed join keeps the list, and says so in Hebrew', mine: ['לחם'], (t) async {
       offline = true;
       await join(t);
@@ -267,4 +310,49 @@ void main() {
       expect(find.text('הצטרפות'), findsOneWidget);
     });
   });
+
+  test('a new code always has a digit', () async {
+    SharedPreferences.setMockInitialValues({});
+    await http.runWithClient(() async {
+      for (var i = 0; i < 300; i++) {
+        final sl = ShoppingList();
+        expect(await sl.createHousehold(), matches(RegExp('[0-9]')));
+        sl.stopPolling();
+      }
+    }, () => MockClient((_) async => http.Response('{"updateTime":"a"}', 200)));
+  });
+
+  for (final (name, size, scale, keyboard) in [
+    ('small phone', const Size(320, 480), 1.0, 0.0),
+    ('large text', const Size(360, 640), 2.0, 0.0),
+    ('open keyboard', const Size(360, 640), 1.0, 300.0),
+  ]) {
+    testWidgets('empty list fits and offers to join: $name', (t) => http.runWithClient(() async {
+          SharedPreferences.setMockInitialValues({});
+          ShoppingList.debugCanShare = true;
+          addTearDown(() => ShoppingList.debugCanShare = null);
+          await ShoppingList.instance.load();
+          final settings = Settings();
+          await settings.load();
+          t.view
+            ..physicalSize = size
+            ..devicePixelRatio = 1
+            ..viewInsets = FakeViewPadding(bottom: keyboard);
+          t.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(t.view.reset);
+          addTearDown(t.platformDispatcher.clearAllTestValues);
+          await t.pumpWidget(MaterialApp(
+            builder: (_, child) => Directionality(textDirection: TextDirection.rtl, child: child!),
+            home: ListScreen(settings: settings, api: Api(), file: null),
+          ));
+          await t.pumpAndSettle();
+          final button = find.text('להצטרף לרשימה של המשפחה');
+          await t.ensureVisible(button);
+          await t.pumpAndSettle();
+          await t.tap(button);
+          await t.pumpAndSettle();
+          expect(find.byType(HouseholdSheet), findsOneWidget);
+          expect(t.takeException(), isNull);
+        }, () => MockClient((_) async => http.Response('{}', 404))));
+  }
 }

@@ -595,8 +595,9 @@ class _ListScreenState extends State<ListScreen> {
 
   static const _emptyActionSize = Size(200, 44);
 
+  // scrolls when it doesn't fit: small phone, large text, open keyboard
   Widget _empty(TextTheme tt, ColorScheme cs) => Center(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.shopping_basket_outlined, size: 52, color: cs.outline),
