@@ -797,6 +797,7 @@ class _ListScreenState extends State<ListScreen> {
                                   text: [
                                     if (ep != null) nis(_costOf(i)!.cost),
                                     if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
+                                    if (_couponText(i, ep) case final t?) t,
                                     if (textDeals.isNotEmpty)
                                       textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
                                   ].join(' · '),
@@ -886,6 +887,21 @@ class _ListScreenState extends State<ListScreen> {
       if (d != null && d.tags.contains('coupon') && !isExpired(d)) out.add((item: i, deal: d));
     }
     return out;
+  }
+
+  /// "₪1 עם קופון" on the row: why the deals show a lower price than the row does. The estimate stays without it.
+  /// Null when the coupon was hidden, or is no cheaper than the price the row already counts.
+  String? _couponText(ListItem i, ({double price, Deal? deal, DealItem? item})? ep) {
+    if (i.done) return null;
+    final d = _couponItems([i]).firstOrNull?.deal;
+    final s = widget.settings;
+    if (d == null || s.hiddenDeals.contains(d.id) || d.tags.any(s.hiddenTags.contains)) return null;
+    final it = d.items.where((x) => x.code == i.code).firstOrNull;
+    if (it == null || (ep != null && it.promo > ep.price - 0.005)) return null;
+    final offer = d.buyQty > 1
+        ? offerText(d)
+        : '${nis(it.promo)}${it.unit == 'kg' && it.regPU == it.regular ? ' לק״ג' : ''}';
+    return '$offer עם קופון';
   }
 
   Widget _couponBanner(List<({ListItem item, Deal deal})> list) {
