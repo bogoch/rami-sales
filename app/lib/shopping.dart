@@ -116,6 +116,12 @@ String kgText(double kg) {
   return '$t ק״ג';
 }
 
+/// One line of a message for [ShoppingList.addLines]; [kg] only for products sold by weight.
+typedef NewLine = ({String name, String? code, int qty, double? kg, String note});
+
+/// What [ShoppingList.addLines] did for one line: a new row, or an open one that grew by [amount].
+typedef LineAdded = ({String id, bool fresh, double amount, String noteWas, String note});
+
 typedef ListOp = void Function(List<ListItem> items);
 
 const _ridAlphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
@@ -473,6 +479,54 @@ class ShoppingList extends ChangeNotifier {
     });
     return [for (final f in fresh) f.id];
   }
+
+  /// Adds the lines of a pasted or shared message in one change. What is already open on the list grows by the new
+  /// amount. Returns at once with what was done, for [undoLines]; saving and sending go on by themselves.
+  List<LineAdded> addLines(List<NewLine> lines) {
+    final out = <LineAdded>[];
+    unawaited(_apply((list) {
+      for (final l in lines) {
+        final name = _cleanName(l.name);
+        final x = list
+            .where((i) => !i.done && (l.code != null ? i.code == l.code : i.code == null && i.name == name))
+            .firstOrNull;
+        if (x == null) {
+          final row = ListItem(id: _rid(10), name: name, code: l.code, qty: l.qty, kg: l.kg, note: l.note, by: me);
+          list.add(row);
+          out.add((id: row.id, fresh: true, amount: 0, noteWas: '', note: row.note));
+          continue;
+        }
+        final noteWas = x.note;
+        if (l.kg != null || x.kg != null) {
+          x.kg = min(x.amount + (l.kg ?? l.qty), _maxKg);
+        } else {
+          x.qty = min(x.qty + l.qty, _maxQty);
+        }
+        if (l.note.isNotEmpty && !x.note.contains(l.note)) x.note = x.note.isEmpty ? l.note : '${x.note}, ${l.note}';
+        x.ts = DateTime.now().millisecondsSinceEpoch;
+        out.add((id: x.id, fresh: false, amount: l.kg ?? l.qty.toDouble(), noteWas: noteWas, note: x.note));
+      }
+    }));
+    return out;
+  }
+
+  /// Takes back [addLines]: new rows go, rows that grew get their amount back. Changes made since are kept.
+  Future<void> undoLines(List<LineAdded> added) => _apply((list) {
+        for (final a in added) {
+          if (a.fresh) {
+            list.removeWhere((x) => x.id == a.id);
+            continue;
+          }
+          for (final x in list.where((x) => x.id == a.id)) {
+            if (x.kg case final kg?) {
+              if (kg > a.amount) x.kg = kg - a.amount;
+            } else {
+              x.qty = max(1, x.qty - a.amount.round());
+            }
+            if (x.note == a.note) x.note = a.noteWas;
+          }
+        }
+      });
 
   /// Removes several rows in one change (undo of [addTripLines]).
   Future<void> removeAll(List<String> ids) {

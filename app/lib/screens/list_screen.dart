@@ -24,7 +24,8 @@ import 'prices_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
 import '../voice.dart';
-import '../list_paste.dart';
+import '../shared_text.dart';
+import 'paste_sheet.dart';
 
 /// Set by the "סריקה לרשימה" app shortcut; the list screen opens the scanner and clears it.
 final listScanRequested = ValueNotifier<bool>(false);
@@ -47,6 +48,9 @@ class _ListScreenState extends State<ListScreen> {
   bool _finishing = false;
   String _q = '';
   late Map<String, Deal> _dealsById = liveDealsById(widget.file?.deals ?? const []);
+
+  /// The same deals for the paste sheet, which can be open while they load (a list shared to a closed app).
+  late final _dealsNow = ValueNotifier(_dealsById);
   late String _store = widget.settings.storeId;
   late String _hiddenKey = _skipKey;
 
@@ -109,7 +113,11 @@ class _ListScreenState extends State<ListScreen> {
     sl.pull(); // polling for household changes is started and stopped by the tab bar
     _loadCatalog();
     listScanRequested.addListener(_onScanRequest);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onScanRequest());
+    sharedListText.addListener(_onSharedText);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _onScanRequest();
+      _onSharedText();
+    });
   }
 
   void _onScanRequest() {
@@ -157,7 +165,11 @@ class _ListScreenState extends State<ListScreen> {
   void didUpdateWidget(covariant ListScreen old) {
     super.didUpdateWidget(old);
     if (!identical(old.file, widget.file)) {
-      _dealsById = liveDealsById(widget.file?.deals ?? const []);
+      final deals = _dealsById = liveDealsById(widget.file?.deals ?? const []);
+      // after the frame: an open sheet can't be rebuilt from here
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _dealsNow.value = deals;
+      });
       _resetCaches();
     }
     if (_catalog == null && !_loadingCatalog && _store == widget.settings.storeId) {
@@ -178,6 +190,8 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void dispose() {
     listScanRequested.removeListener(_onScanRequest);
+    sharedListText.removeListener(_onSharedText);
+    _dealsNow.dispose();
     sl.removeListener(_changed);
     AisleOrder.instance.removeListener(_changed);
     _ctl.dispose();
@@ -790,9 +804,9 @@ class _ListScreenState extends State<ListScreen> {
                                   WidgetSpan(
                                     alignment: PlaceholderAlignment.middle,
                                     child: ep?.item != null
-                                        ? _DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
+                                        ? DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
                                         // free text matches by substring ("חלב" hits chocolate), so no % claim here
-                                        : const _DealPill(text: 'מבצע'),
+                                        : const DealPill(text: 'מבצע'),
                                   ),
                                 TextSpan(
                                   text: [
@@ -975,21 +989,37 @@ class _ListScreenState extends State<ListScreen> {
     }
   }
 
-  /// Paste a list from WhatsApp or notes: one product per line or comma, with quantities.
+  /// Paste a list from WhatsApp or notes.
   Future<void> _pasteList() async {
     final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
-    if (!mounted) return;
-    final lines = await showDialog<List<({String name, int qty})>>(
-      context: context,
-      builder: (_) => _PasteDialog(initial: clip.contains('rami-sales-backup') ? '' : clip),
-    );
-    if (lines == null || lines.isEmpty) return;
-    Haptics.commit();
-    await sl.addItems([for (final l in lines) (name: l.name, code: null, qty: l.qty)]);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(lines.length == 1 ? 'נוסף פריט אחד' : 'נוספו ${lines.length} פריטים')));
+    if (mounted) await _addFromText(clip.contains('rami-sales-backup') ? '' : clip);
+  }
+
+  /// A message shared to the app from WhatsApp.
+  void _onSharedText() {
+    final text = sharedListText.value;
+    if (text == null || !mounted) return;
+    sharedListText.value = null;
+    if (text.trim().isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('אפשר לשתף לכאן רק טקסט, למשל הודעה עם רשימה')));
+      return;
     }
+    _addFromText(text);
+  }
+
+  /// Shows what was found in a message; whatever is approved there is added, with undo.
+  Future<void> _addFromText(String text) async {
+    final added = await showPasteSheet(context,
+        text: text, settings: widget.settings, api: widget.api, deals: _dealsNow, skip: _skip);
+    if (added == null || added.isEmpty || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        persist: false,
+        content: Text(added.length == 1 ? 'נוסף פריט אחד' : 'נוספו ${added.length} פריטים'),
+        action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoLines(added)),
+      ));
   }
 
   Widget _basketBanner(List<({String name, double min})> goals, double total) {
@@ -1323,26 +1353,6 @@ class _Pill extends StatelessWidget {
   );
 }
 
-/// Small solid tag on list rows that are on deal now.
-class _DealPill extends StatelessWidget {
-  final String text;
-  final bool ltr;
-  const _DealPill({required this.text, this.ltr = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsetsDirectional.only(end: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
-      child: Text(text,
-          textDirection: ltr ? TextDirection.ltr : null,
-          style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
-    );
-  }
-}
-
 /// Who else put this on the shared list: quiet, one line, a long name is cut.
 class _AddedBy extends StatelessWidget {
   final String name;
@@ -1591,63 +1601,6 @@ class _NoteTile extends StatelessWidget {
           },
         );
       },
-    );
-  }
-}
-
-/// Paste box for a list copied from WhatsApp or notes, with a preview of what will be added.
-class _PasteDialog extends StatefulWidget {
-  final String initial;
-  const _PasteDialog({required this.initial});
-
-  @override
-  State<_PasteDialog> createState() => _PasteDialogState();
-}
-
-class _PasteDialogState extends State<_PasteDialog> {
-  late final _ctl = TextEditingController(text: widget.initial);
-  late var _lines = parsePastedList(widget.initial);
-
-  @override
-  void dispose() {
-    _ctl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    return AlertDialog(
-      title: const Text('הדבקת רשימה'),
-      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        TextField(
-          controller: _ctl,
-          minLines: 4,
-          maxLines: 8,
-          onChanged: (t) => setState(() => _lines = parsePastedList(t)),
-          decoration: const InputDecoration(
-            hintText: 'חלב, ביצים\n2 לחם\nעגבניות',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          _lines.isEmpty
-              ? 'שורה או פסיק לכל מוצר. מספר לפני או אחרי = כמות.'
-              : _lines.take(6).map((l) => l.qty > 1 ? '${l.name} ×${l.qty}' : l.name).join(' · ') +
-                  (_lines.length > 6 ? ' ועוד ${_lines.length - 6}' : ''),
-          style: tt.bodySmall,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ]),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('ביטול')),
-        FilledButton(
-          onPressed: _lines.isEmpty ? null : () => Navigator.pop(context, _lines),
-          child: Text(_lines.isEmpty ? 'הוסף' : 'הוסף ${_lines.length}'),
-        ),
-      ],
     );
   }
 }

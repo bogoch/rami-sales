@@ -56,6 +56,20 @@ class SearchQuery {
     return [for (final s in scored) s.p];
   }
 
+  /// What the words name, for picking a product without asking: [kinds] are the products that are that thing
+  /// (level 0 or 1 in the category most of them share, so "חלב" isn't "חלבה" or "שוקולד חלב"), and [just] those
+  /// whose whole name it is ("עגבניה" for "עגבניות").
+  ({List<Product> just, List<Product> kinds}) meaning(List<Product> hits) {
+    final whole = [for (final w in _words) _isWholeWord(w, hits)];
+    final rows = [for (final p in hits) (p: p, fit: _fit(p, whole))];
+    final cat = _mainCategory(rows);
+    final near = [
+      for (final r in rows)
+        if (r.fit.level <= 1 && (cat == null || r.p.cats.contains(cat))) r
+    ];
+    return (just: [for (final r in near) if (r.fit.level == 0) r.p], kinds: [for (final r in near) r.p]);
+  }
+
   /// The price files cut names at 20 letters, so "חל" can look like a word at the end of a name when it is the start
   /// of חלב. False when [w] is seen mostly there: it is a word still being typed.
   static bool _isWholeWord(_Word w, List<Product> hits) {

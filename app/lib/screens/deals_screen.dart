@@ -12,6 +12,7 @@ import '../logic.dart';
 import '../models.dart';
 import '../product_image.dart';
 import '../settings.dart';
+import '../shared_text.dart';
 import '../ui.dart';
 import '../updater.dart';
 import '../shopping.dart';
@@ -86,6 +87,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     notificationTabRequested.addListener(_onNotificationTap); // a cold-start tap is handled when the first load finishes
     _shortcuts();
+    sharedListText.addListener(_onSharedText);
+    listenForSharedText();
+  }
+
+  /// A message shared from WhatsApp: over to the list, which shows what is in it.
+  void _onSharedText() {
+    if (sharedListText.value == null || !mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _goTab(2);
   }
 
   /// Long-press on the app icon: straight to the list, the barcode scanner or prices.
@@ -167,6 +177,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     _searchCtl.dispose();
     WidgetsBinding.instance.removeObserver(this);
     notificationTabRequested.removeListener(_onNotificationTap);
+    sharedListText.removeListener(_onSharedText);
     _heroCtl.dispose();
     _dealsScroll.dispose();
     s.removeListener(_onSettings);

@@ -459,3 +459,23 @@ String? _bestSeen(Deal d) {
   }
   return null;
 }
+
+/// Small solid tag on list rows that are on deal now.
+class DealPill extends StatelessWidget {
+  final String text;
+  final bool ltr;
+  const DealPill({super.key, required this.text, this.ltr = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsetsDirectional.only(end: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(color: cs.secondaryContainer, borderRadius: BorderRadius.circular(8)),
+      child: Text(text,
+          textDirection: ltr ? TextDirection.ltr : null,
+          style: TextStyle(color: cs.onSecondaryContainer, fontSize: 12, fontWeight: FontWeight.w700)),
+    );
+  }
+}
