@@ -379,7 +379,7 @@ class _TripSheetState extends State<_TripSheet> {
                                 TextSpan(text: l.name),
                                 if (l.kg != null || l.qty > 1)
                                   TextSpan(
-                                      text: '  ${l.kg != null ? kgText(l.kg!) : '×${l.qty}'}',
+                                      text: '  ${l.kg != null ? kgText(l.kg!) : '\u2066×${l.qty}\u2069'}',
                                       style: TextStyle(color: cs.onSurfaceVariant)),
                               ]),
                               maxLines: 2,

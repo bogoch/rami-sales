@@ -10,6 +10,9 @@ import '../ui.dart';
 
 const _weekdays = ['שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת', 'ראשון'];
 
+/// Milliseconds the page takes to cover the list.
+const _fadeIn = 220;
+
 String _two(int n) => '$n'.padLeft(2, '0');
 
 String _count(int n) => n == 1 ? 'פריט אחד' : '$n פריטים';
@@ -20,7 +23,7 @@ String _count(int n) => n == 1 ? 'פריט אחד' : '$n פריטים';
 Future<bool> showNewReceipt(BuildContext context,
         {required Trip trip, required String storeName, required VoidCallback onUndo, bool unsaved = false}) async =>
     await Navigator.of(context).push(PageRouteBuilder<bool>(
-      transitionDuration: const Duration(milliseconds: 220),
+      transitionDuration: const Duration(milliseconds: _fadeIn),
       reverseTransitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (_, __, ___) => ReceiptScreen(trip: trip, storeName: storeName, onUndo: onUndo, unsaved: unsaved),
       transitionsBuilder: (_, anim, __, child) => FadeTransition(opacity: anim, child: child),
@@ -64,13 +67,13 @@ class _ReceiptScreenState extends State<ReceiptScreen> with SingleTickerProvider
   bool get _fresh => widget.onUndo != null;
 
   // One clock for the whole moment, in milliseconds: the paper feeds out, tears off, and the sums settle.
-  // More lines feed faster, so 80 take no longer than 12.
-  late final double _fedAt = 120 + min(1000, 560 + 40.0 * t.lines.length);
+  // It starts once the page has faded in over the old list. More lines feed faster, so 80 take no longer than 12.
+  late final double _fedAt = _fadeIn + min(1000, 560 + 40.0 * t.lines.length);
   late final double _length = _fedAt + 460;
   late final AnimationController _c =
       AnimationController(vsync: this, duration: Duration(milliseconds: _length.round()));
   late final Animation<double> _feed = CurvedAnimation(
-      parent: _c, curve: Interval(120 / _length, _fedAt / _length, curve: _LineFeed(min(t.lines.length + 5, 16))));
+      parent: _c, curve: Interval(_fadeIn / _length, _fedAt / _length, curve: _LineFeed(min(t.lines.length + 5, 16))));
   late final Animation<double> _tear = _phase(_fedAt, 300, const Cubic(0.23, 1, 0.32, 1));
   late final Animation<double> _sums = _phase(_fedAt - 120, 440, Curves.easeOutCubic);
   late final Animation<double> _stamp = _phase(_fedAt + 270, 190, Curves.easeInCubic);
@@ -143,42 +146,45 @@ class _ReceiptScreenState extends State<ReceiptScreen> with SingleTickerProvider
         stamp: _stamp,
       ),
     );
-    return Scaffold(
-      body: Column(children: [
-        SizedBox(height: MediaQuery.paddingOf(context).top), // a long receipt doesn't run behind the clock
-        Expanded(
-          child: Listener(
-            behavior: HitTestBehavior.translucent,
-            onPointerDown: (_) => _skip(),
-            child: LayoutBuilder(
-              builder: (context, box) => SingleChildScrollView(
-                // a new receipt rests at its end, where the sums are; an old one is read from the top
-                reverse: _fresh,
-                physics: kScrollPhysics,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: box.maxHeight, minWidth: box.maxWidth),
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
-                    child: AnimatedBuilder(
-                      animation: _c,
-                      // comes up from behind the bar; once torn off it drifts to the middle when it is short
-                      builder: (_, child) => Align(
-                        alignment: Alignment(0, 1 - _tear.value),
-                        child: Transform.translate(
-                          offset: Offset(0, 24 * (1 - _tear.value)),
-                          child: FractionalTranslation(translation: Offset(0, 1 - _feed.value), child: child),
+    // messages of the screens below (the partner's news) stay there: here they would cover the undo
+    return ScaffoldMessenger(
+      child: Scaffold(
+        body: Column(children: [
+          SizedBox(height: MediaQuery.paddingOf(context).top), // a long receipt doesn't run behind the clock
+          Expanded(
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _skip(),
+              child: LayoutBuilder(
+                builder: (context, box) => SingleChildScrollView(
+                  // a new receipt rests at its end, where the sums are; an old one is read from the top
+                  reverse: _fresh,
+                  physics: kScrollPhysics,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: box.maxHeight, minWidth: box.maxWidth),
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 20, 20, 24),
+                      child: AnimatedBuilder(
+                        animation: _c,
+                        // comes up from behind the bar; once torn off it drifts to a little above the middle when it is short
+                        builder: (_, child) => Align(
+                          alignment: Alignment(0, 1 - 1.25 * _tear.value),
+                          child: Transform.translate(
+                            offset: Offset(0, 24 * (1 - _tear.value)),
+                            child: FractionalTranslation(translation: Offset(0, 1 - _feed.value), child: child),
+                          ),
                         ),
+                        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400), child: paper),
                       ),
-                      child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400), child: paper),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
-        _bar(context),
-      ]),
+          _bar(context),
+        ]),
+      ),
     );
   }
 
@@ -191,7 +197,7 @@ class _ReceiptScreenState extends State<ReceiptScreen> with SingleTickerProvider
       label: const FittedBox(fit: BoxFit.scaleDown, child: Text('שלחו בוואטסאפ')),
       onPressed: _share,
     );
-    final close = FilledButton(
+    final close = FilledButton.tonal(
       style: FilledButton.styleFrom(minimumSize: size),
       onPressed: () => Navigator.of(context).pop(),
       child: const Text('סגירה'),
@@ -359,7 +365,7 @@ class _Paper extends StatelessWidget {
             // the same floor as the message it replaces: a few agorot aren't news
             if (t.saved >= 1) ...[
               const SizedBox(height: 26),
-              _Saved(t.saved, sums),
+              _Saved(t.saved, sums, estimated: t.paid != null),
             ],
             if (milestone case final m?) ...[
               const SizedBox(height: 18),
@@ -436,7 +442,7 @@ class _Line extends StatelessWidget {
         TextSpan(text: l.name),
         if (l.kg != null || l.qty > 1)
           TextSpan(
-              text: '  ${l.kg != null ? kgText(l.kg!) : '×${l.qty}'}', style: TextStyle(color: cs.onSurfaceVariant)),
+              text: '  ${l.kg != null ? kgText(l.kg!) : '\u2066×${l.qty}\u2069'}', style: TextStyle(color: cs.onSurfaceVariant)),
       ]),
       maxLines: roomy ? 2 : 3,
       overflow: TextOverflow.ellipsis,
@@ -523,14 +529,17 @@ class _Sum extends StatelessWidget {
 class _Saved extends StatelessWidget {
   final double saved;
   final Animation<double> grow;
-  const _Saved(this.saved, this.grow);
+  /// The sum above is the till's, so say that this one isn't.
+  final bool estimated;
+  const _Saved(this.saved, this.grow, {required this.estimated});
 
   @override
   Widget build(BuildContext context) {
     final green = saveGreen(context);
+    final by = estimated ? 'במבצעים, לפי המחירים באפליקציה' : 'במבצעים';
     final whole = money(saved) == money(saved.roundToDouble());
     return Semantics(
-      label: 'חסכתם ${nis(saved)} במבצעים',
+      label: 'חסכתם ${nis(saved)} $by',
       excludeSemantics: true,
       child: Column(children: [
         Text('חסכתם', style: TextStyle(fontSize: 17, height: 1.2, fontWeight: FontWeight.w600, color: green)),
@@ -550,7 +559,7 @@ class _Saved extends StatelessWidget {
             );
           },
         ),
-        Text('במבצעים', style: TextStyle(fontSize: 15, height: 1.3, color: green)),
+        Text(by, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.3, color: green)),
       ]),
     );
   }
@@ -599,7 +608,8 @@ class _Stamp extends StatelessWidget {
   }
 }
 
-/// The month's budget: what was spent before, and what this trip added.
+/// The month's budget: what was spent before, and what this trip added. Past the budget the bar is all that was
+/// spent, with a line where the budget ended and the rest in the error colour.
 class _BudgetBar extends StatelessWidget {
   final double monthly, spent, trip;
   final Animation<double> grow;
@@ -610,24 +620,46 @@ class _BudgetBar extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final left = monthly - spent;
-    final before = ((spent - trip) / monthly).clamp(0.0, 1.0), now = (spent / monthly).clamp(0.0, 1.0);
+    final scale = max(monthly, spent), end = monthly / scale;
+    final before = ((spent - trip) / scale).clamp(0.0, 1.0), now = spent / scale;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       ExcludeSemantics(
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(5),
-          child: SizedBox(
-            height: 10,
-            child: ColoredBox(
-              color: cs.surfaceContainerHighest,
-              child: AnimatedBuilder(
-                animation: grow,
-                builder: (_, __) => Stack(children: [
-                  _part(before + (now - before) * grow.value, left < 0 ? cs.error : cs.primary),
-                  _part(before, cs.outline),
-                ]),
+        child: SizedBox(
+          height: 16,
+          child: Stack(alignment: Alignment.center, children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: SizedBox(
+                width: double.infinity, // the whole track, also where nothing is spent
+                height: 10,
+                child: ColoredBox(
+                  color: cs.surfaceContainerHighest,
+                  child: AnimatedBuilder(
+                    animation: grow,
+                    builder: (_, __) {
+                      final shown = before + (now - before) * grow.value;
+                      return Stack(children: [
+                        if (left < 0) _part(shown, cs.error),
+                        _part(min(shown, end), cs.primary),
+                        _part(min(before, end), cs.outline),
+                      ]);
+                    },
+                  ),
+                ),
               ),
             ),
-          ),
+            if (left < 0)
+              Align(
+                key: const ValueKey('budget line'),
+                alignment: AlignmentDirectional(end * 2 - 1, 0),
+                child: Container(
+                  width: 6,
+                  color: receiptPaper(context),
+                  alignment: Alignment.center,
+                  child: Container(width: 2, color: cs.onSurface),
+                ),
+              ),
+          ]),
         ),
       ),
       const SizedBox(height: 8),

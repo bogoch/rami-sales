@@ -48,7 +48,7 @@ void main() {
 
   double paperTop(WidgetTester t) => t.getTopLeft(find.text('הקבלה שלנו')).dy;
 
-  testWidgets('prints itself: starts behind the bar and is all there within 1.7 seconds, also with 80 lines', (t) async {
+  testWidgets('prints itself: starts behind the bar and is all there within 1.8 seconds, also with 80 lines', (t) async {
     for (final lines in [1, 80]) {
       await open(t, trip(lines: lines));
       final bar = t.getRect(find.byType(SingleChildScrollView)).bottom;
@@ -56,7 +56,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 600));
       expect(paperTop(t), lessThan(bar));
       expect(find.text('₪20.50'), findsNothing); // still counting
-      await t.pump(const Duration(milliseconds: 1100));
+      await t.pump(const Duration(milliseconds: 1200));
       expect(t.hasRunningAnimations, isFalse);
       expect(find.text('₪20.50').hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -79,7 +79,7 @@ void main() {
 
   testWidgets('a touch on the paper skips to the end', (t) async {
     await open(t, trip());
-    await t.pump(const Duration(milliseconds: 250));
+    await t.pump(const Duration(milliseconds: 350));
     await t.tapAt(const Offset(195, 300));
     await t.pump();
     await t.pump(const Duration(milliseconds: 200));
@@ -112,6 +112,7 @@ void main() {
     expect(find.text('לפי המחירים באפליקציה'), findsOneWidget);
     expect(find.text('₪100'), findsOneWidget);
     expect(find.text('סה״כ בערך'), findsNothing);
+    expect(find.text('במבצעים, לפי המחירים באפליקציה'), findsOneWidget);
   });
 
   testWidgets('no savings, no prices, no budget: no zeros', (t) async {
@@ -136,6 +137,9 @@ void main() {
     await open(t, trip());
     await t.pumpAndSettle();
     expect(find.text('נשארו ₪600 מתוך ₪1,000 החודש'), findsOneWidget);
+    expect(find.byKey(const ValueKey('budget line')), findsNothing);
+    // the track keeps the width of the paper, also when little of it is spent
+    expect(t.getSize(find.byType(ClipRRect)).width, t.getSize(find.text('נשארו ₪600 מתוך ₪1,000 החודש')).width);
     expect(find.text('כל הכבוד! עברתם ₪100'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
 
@@ -143,6 +147,16 @@ void main() {
     await open(t, trip());
     await t.pumpAndSettle();
     expect(find.text('חריגה של ₪50 מתקציב של ₪350'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+
+    // over it before this trip: the line shows where the budget ended
+    Budget.instance.monthly = 200;
+    await open(t, trip());
+    await t.pumpAndSettle();
+    final line = find.byKey(const ValueKey('budget line'));
+    final bar = t.getRect(line);
+    final mark = t.getCenter(find.descendant(of: line, matching: find.byType(Container)).last).dx;
+    expect((bar.right - mark) / bar.width, moreOrLessEquals(0.5, epsilon: 0.02));
   });
 
   test('a milestone belongs to the trip that passed it', () {

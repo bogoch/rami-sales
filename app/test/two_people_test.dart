@@ -557,6 +557,33 @@ void main() {
       });
     });
 
+    onServer('the partner\'s news, held back by my last tick, never covers the undo on the receipt', (t) async {
+      await start(t, [_row('1'), _row('2')], list());
+      await t.tap(find.byTooltip('עוד'));
+      await settle(t);
+      await t.tap(find.text('אני בסופר').last);
+      await settle(t);
+      await t.tap(find.text('מוצר 1'));
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.text('מוצר 1 בעגלה'), findsOneWidget);
+      await t.tap(find.text('סיימתי'));
+      await t.pump(const Duration(milliseconds: 400));
+      await partner(() => rows.add(_row('8')..['by'] = 'אמא')); // waits for the tick's message to go
+      await t.enterText(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField)), '50');
+      await t.tap(find.text('שמור'));
+      for (var k = 0; k < 25; k++) {
+        await t.pump(const Duration(milliseconds: 100));
+        if (find.byType(ReceiptScreen).evaluate().isNotEmpty) {
+          expect(find.descendant(of: find.byType(ReceiptScreen), matching: find.byType(SnackBar)), findsNothing);
+        }
+      }
+      await t.tap(find.text('עוד לא סיימנו, להחזיר לעגלה'));
+      await settle(t); // the news may be told on the list now
+      expect(find.byType(ReceiptScreen), findsNothing);
+      expect(ids(), unorderedEquals(['1', '2', '8']));
+      await t.pump(const Duration(seconds: 5));
+    });
+
     onServer('closing the receipt keeps the trip, and the undo stays a moment longer', (t) async {
       await start(t, [_row('1', done: true), _row('2')], list());
       await finish(t);
