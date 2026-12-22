@@ -8,6 +8,7 @@ import '../background.dart';
 import '../best_seen.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../fly_to_list.dart';
 import '../home_widget.dart';
 import '../logic.dart';
 import '../models.dart';
@@ -542,7 +543,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                   itemBuilder: (_, i) => Appear(
                     key: ValueKey('${_segment}_${_group}_${shown[i].id}'),
                     index: i,
-                    child: SwipeActions(
+                    child: Builder(builder: (row) => SwipeActions(
                       startIcon: Icons.visibility_off_rounded,
                       startLabel: 'הסתר',
                       startColor: cs.brightness == Brightness.dark ? const Color(0xFF5B6270) : const Color(0xFF6B7280),
@@ -550,14 +551,14 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                       endLabel: 'לרשימה',
                       endColor: const Color(0xFF2E7D32),
                       onStart: () => _hideDeal(shown[i]),
-                      onEnd: () => _addToList(shown[i]),
+                      onEnd: () => _addToList(shown[i], _tileIn(row)),
                       child: DealCard(
-                        onAdd: () => _addToList(shown[i]),
+                        onAdd: (button) => _addToList(shown[i], FlyToList.rectOf(button)),
                         deal: shown[i],
                         dataDate: file!.generated,
                         storeName: s.storeName,
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -596,9 +597,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               label: 'מחירים',
             ),
             NavigationDestination(
-              icon: Badge(isLabelVisible: listCount > 0, label: Text('$listCount'), child: const Icon(Icons.shopping_cart_outlined)),
-              selectedIcon:
-                  Badge(isLabelVisible: listCount > 0, label: Text('$listCount'), child: const Icon(Icons.shopping_cart_rounded)),
+              // one key for both: only one of them is on screen, and flights aim at it
+              icon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_outlined),
+              selectedIcon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_rounded),
               label: 'רשימה',
             ),
             NavigationDestination(
@@ -650,9 +651,22 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       ));
   }
 
-  Future<void> _addToList(Deal d) async {
+  /// Where the product picture sits in a deal card (at its start side): a swiped card's tile takes off from there.
+  Rect? _tileIn(BuildContext card) {
+    final r = FlyToList.rectOf(card);
+    if (r == null) return null;
+    final rtl = Directionality.of(card) == TextDirection.rtl;
+    return Rect.fromLTWH(rtl ? r.right - 80 : r.left + 16, r.top + 20, 64, 64);
+  }
+
+  Future<void> _addToList(Deal d, Rect? from) async {
     final it = d.best;
     final qty = d.buyQty > 1 ? d.buyQty.round() : 1;
+    // before the add: the badge holds its number until the tile lands
+    FlyToList.add(context,
+        already: ShoppingList.instance.isOpen(it.name, it.code),
+        from: from,
+        child: ProductImage(code: it.code, size: 64, fallback: CategoryTile.forDeal(d, size: 64)));
     final grown = await ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
     var weighted = false;
     if (grown != null && it.unit == 'kg' && it.regPU == it.regular) {

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../best_seen.dart';
 import '../category_style.dart';
+import '../fly_to_list.dart';
 import '../logic.dart';
 import '../models.dart';
 import '../product_image.dart';
@@ -16,7 +17,8 @@ class DealCard extends StatelessWidget {
   final DateTime dataDate;
   final String storeName;
   /// One visible tap from a deal to the list (the swipe stays as a shortcut).
-  final VoidCallback? onAdd;
+  /// It gets the button's context, for the product to take off from.
+  final ValueChanged<BuildContext>? onAdd;
   const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd});
 
   @override
@@ -134,7 +136,7 @@ class DealCard extends StatelessWidget {
 /// Adds the deal to the list; turns into a tick once it is there.
 class _AddButton extends StatelessWidget {
   final Deal deal;
-  final VoidCallback onAdd;
+  final ValueChanged<BuildContext> onAdd;
   const _AddButton({required this.deal, required this.onAdd});
 
   @override
@@ -165,7 +167,7 @@ class _AddButton extends StatelessWidget {
               ? null
               : () {
                   Haptics.commit();
-                  onAdd();
+                  onAdd(context);
                 },
         );
       },
@@ -292,6 +294,11 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
                       label: Text(on ? 'ברשימה · הוסף עוד' : qty > 1 ? 'הוסף $qty לרשימה' : 'הוסף לרשימה'),
                       onPressed: () {
                         Haptics.commit();
+                        FlyToList.add(ctx,
+                            already: on,
+                            from: FlyToList.rectOf(ctx),
+                            child: ProductImage(
+                                code: it.code, size: 72, large: true, fallback: CategoryTile.forDeal(deal, size: 72)));
                         ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
                       },
                     );
@@ -361,7 +368,7 @@ class _ItemRow extends StatelessWidget {
           subtitle: Text('${lines.join('\n')}\n${item.code}', style: tt.bodySmall),
           isThreeLine: true,
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-            IconButton(
+            Builder(builder: (button) => IconButton(
               tooltip: inList ? 'ברשימה. לחיצה מוסיפה עוד' : 'הוסף לרשימת הקניות',
               visualDensity: VisualDensity.standard,
               style: _rowIconStyle,
@@ -372,9 +379,13 @@ class _ItemRow extends StatelessWidget {
               ),
               onPressed: () {
                 Haptics.commit();
+                FlyToList.add(button,
+                    already: inList,
+                    from: FlyToList.rectOf(button),
+                    child: ProductImage(code: item.code, size: 48, fallback: CategoryTile.forDeal(deal, size: 48)));
                 sl.addItem(item.name, code: item.code, qty: deal.buyQty > 1 ? deal.buyQty.round() : 1);
               },
-            ),
+            )),
             IconButton(
               tooltip: on ? 'הפסק לעקוב' : 'עקוב אחרי המוצר',
               visualDensity: VisualDensity.standard,

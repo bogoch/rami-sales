@@ -6,6 +6,7 @@ import '../best_seen.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../fly_to_list.dart';
 import '../history.dart';
 import '../logic.dart';
 import '../price_chart.dart';
@@ -321,6 +322,12 @@ class _PricesScreenState extends State<PricesScreen> {
                                   onPressed: () async {
                                     Haptics.commit();
                                     final q = _q, messenger = ScaffoldMessenger.of(context);
+                                    FlyToList.add(context,
+                                        already: ShoppingList.instance.isOpen(q, null),
+                                        from: FlyToList.rectOf(context),
+                                        child: CircleAvatar(
+                                            backgroundColor: cs.secondaryContainer,
+                                            child: Icon(Icons.playlist_add_rounded, color: cs.onSecondaryContainer)));
                                     final grown = await ShoppingList.instance.addItem(q);
                                     if (!messenger.mounted || sayAlreadyOnList(messenger, grown)) return;
                                     messenger
@@ -757,6 +764,16 @@ class _ProductSheetState extends State<ProductSheet> {
                   onPressed: () async {
                     Haptics.commit();
                     final messenger = ScaffoldMessenger.of(context);
+                    // before the sheet closes, while the button is still where it was tapped
+                    FlyToList.add(context,
+                        already: onList != null,
+                        from: FlyToList.rectOf(context),
+                        child: ProductImage(
+                            code: p.code,
+                            size: 72,
+                            large: true,
+                            fallback:
+                                CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 72)));
                     final added = ShoppingList.instance.addItem(p.name, code: p.code);
                     Navigator.of(context).pop();
                     final grown = await added;

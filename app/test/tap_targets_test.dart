@@ -21,7 +21,7 @@ void main() {
         home: Directionality(
           textDirection: TextDirection.rtl,
           child: Scaffold(
-            body: DealCard(deal: _deal(), dataDate: DateTime(2026, 12, 19), storeName: 's', onAdd: () {}),
+            body: DealCard(deal: _deal(), dataDate: DateTime(2026, 12, 19), storeName: 's', onAdd: (_) {}),
           ),
         ),
       ));

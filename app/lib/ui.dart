@@ -19,6 +19,13 @@ final SpringDescription kSpring = SpringDescription.withDampingRatio(
 /// Press-in is faster than release (response ~0.16s): the finger should feel the press at once.
 final SpringDescription kPressSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 1500, ratio: 1.0);
 
+/// A product flying to the list tab: eases off the finger so the arc can be followed, settles gently.
+const kFlyDuration = Duration(milliseconds: 420);
+const kFlyCurve = Cubic(0.45, 0.15, 0.25, 1);
+
+/// One small bump of the list badge when something lands in it (a single visible overshoot).
+final SpringDescription kBumpSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 500, ratio: 0.55);
+
 /// Shared app-wide scroll feel: soft rubber-band at the edges.
 const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 
