@@ -45,3 +45,4 @@
 - 20:39 #06 build 241k then 266k, review 140k then ? · one small fix left
 - 20:42 #15 built d5dc8ac (830 tests), re-review · #06 review 140k then 166k · night review 218k
 - 20:43 #06 c87f0e6 ship · build 275k total · #15 ship · review 218k then ? · final merge of 06+13+15 under full test
+- 20:45 Final merge 66fc29e: 839 tests, 0 warnings, screenshots in final/. Waiting for his answer until 21:15
