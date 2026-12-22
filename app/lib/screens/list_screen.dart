@@ -255,6 +255,13 @@ class _ListScreenState extends State<ListScreen> {
         weighted: _catalog?.byCode[code]?.weighted ?? false);
   }
 
+  /// From the search field: it is ready for the next product.
+  void _addTyped(String name, {String? code}) {
+    if (name.trim().isEmpty) return;
+    _add(name, code: code);
+    _focus.requestFocus();
+  }
+
   Future<void> _voice() async {
     final t = await listenOnce(context);
     if (t == null || !mounted) return;
@@ -509,6 +516,9 @@ class _ListScreenState extends State<ListScreen> {
     return _basketCache[key] = {for (var k = 0; k < items.length; k++) items[k].id: priced[k]};
   }
 
+  List<Product> _search(String q) =>
+      _catalog?.search(q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const [];
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -527,7 +537,7 @@ class _ListScreenState extends State<ListScreen> {
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
     final suggestions = _q.length < 2
         ? const <Product>[]
-        : _catalog?.search(_q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const <Product>[];
+        : _search(_q);
 
     var inCart = 0.0;
     for (final i in done) {
@@ -623,8 +633,12 @@ class _ListScreenState extends State<ListScreen> {
             controller: _ctl,
             focusNode: _focus,
             textInputAction: TextInputAction.done,
+            // Enter adds and leaves the keyboard open for the next product; on an empty field it closes it
+            onEditingComplete: () {
+              if (_ctl.text.trim().isEmpty) _focus.unfocus();
+            },
             onChanged: (v) => setState(() => _q = v.trim()),
-            onSubmitted: (v) => _add(v),
+            onSubmitted: _addTyped,
             decoration: InputDecoration(
               hintText: 'מה צריך לקנות?',
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded),
@@ -634,7 +648,7 @@ class _ListScreenState extends State<ListScreen> {
                       IconButton(
                           tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan),
                     ])
-                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
+                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _addTyped(_ctl.text)),
               filled: true,
               fillColor: cs.surfaceContainerHigh,
               isDense: true,
@@ -758,7 +772,6 @@ class _ListScreenState extends State<ListScreen> {
       );
 
   Widget _suggestions(List<Product> list) {
-    final cs = Theme.of(context).colorScheme;
     return ListView(
       physics: kScrollPhysics,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -767,31 +780,35 @@ class _ListScreenState extends State<ListScreen> {
           leading: const Icon(Icons.edit_note_rounded),
           title: Text('הוסף "$_q"'),
           subtitle: const Text('בלי לבחור מוצר מסוים'),
-          onTap: () => _add(_q),
+          onTap: () => _addTyped(_q),
         ),
-        for (final p in list)
-          Builder(builder: (context) {
-            final ep = effectivePrice(p, _dealsById, skipTags: _skip);
-            final c = p.cats.isEmpty ? null : p.cats.first;
-            return ListTile(
-              leading: ProductImage(
-                code: p.code,
-                size: 44,
-                fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
-              ),
-              title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text([
-                '${nis(ep.price)}',
-                if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
-                if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
-              ].join(' · ')),
-              trailing: ep.item != null ? Icon(Icons.local_offer_rounded, color: cs.primary, size: 20) : null,
-              onTap: () => _add(p.name, code: p.code),
-            );
-          }),
+        for (final p in list) _suggestion(p, () => _addTyped(p.name, code: p.code)),
       ],
     );
   }
+
+  /// A search result, here and in store mode's add sheet.
+  Widget _suggestion(Product p, VoidCallback onTap) => Builder(builder: (context) {
+        final ep = effectivePrice(p, _dealsById, skipTags: _skip);
+        final c = p.cats.isEmpty ? null : p.cats.first;
+        return ListTile(
+          leading: ProductImage(
+            code: p.code,
+            size: 44,
+            fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
+          ),
+          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text([
+            '${nis(ep.price)}',
+            if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
+            if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
+          ].join(' · ')),
+          trailing: ep.item != null
+              ? Icon(Icons.local_offer_rounded, color: Theme.of(context).colorScheme.primary, size: 20)
+              : null,
+          onTap: onTap,
+        );
+      });
 
   Widget _row(ListItem i) {
     final cs = Theme.of(context).colorScheme;
