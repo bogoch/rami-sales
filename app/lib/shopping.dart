@@ -239,10 +239,10 @@ class ShoppingList extends ChangeNotifier {
   ({List<ListItem> sent, List<ListItem> merged})? _unanswered;
 
   /// What each sync brought from the other phones, one event per sync. Never this phone's own changes, and not
-  /// the first sync after the app opens (that is just the list loading).
+  /// the first one that succeeds after the app opens (that is just the list loading, even if reception came late).
   Stream<ListChanges> get fromOthers => _fromOthers.stream;
   final _fromOthers = StreamController<ListChanges>.broadcast(sync: true);
-  bool _opened = false; // the first sync since loading is over
+  bool _opened = false; // the household's list arrived at least once since loading
 
   /// [syncError] won't pass by waiting (a list this version can't open): it says itself what to do.
   bool syncBlocked = false;
@@ -729,6 +729,7 @@ class ShoppingList extends ChangeNotifier {
         if (epoch != _epoch) continue;
         syncError = null;
         _failures = 0;
+        _opened = true;
         lastSync = DateTime.now();
         if (remote == null || !_unsent) return;
       }
@@ -740,7 +741,6 @@ class ShoppingList extends ChangeNotifier {
     } finally {
       _running = null;
       syncing = false;
-      if (started == _epoch) _opened = true;
       notifyListeners();
       if (!quiet && started == _epoch && !news.isEmpty) _fromOthers.add(news);
     }

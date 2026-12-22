@@ -17,7 +17,7 @@ const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי',
 // ------------------------------------------------------------------ budget
 
 /// Asks what was paid at the till. [estimate] is what the app counted, [unpriced] the items it couldn't.
-/// Returns null when dismissed; `paid` is null for "skip" (finishing) or "back to the estimate" (editing).
+/// Returns null when dismissed or "not finished yet"; `paid` is null for "skip" (finishing) or "back to the estimate" (editing).
 /// While finishing, tapping outside doesn't close it, so a typed amount isn't lost.
 Future<({double? paid})?> askPaid(BuildContext context,
         {required double estimate, int unpriced = 0, double? initial, bool finishing = false, String? title}) =>
@@ -57,7 +57,12 @@ class _PaidDialogState extends State<_PaidDialog> {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final unpriced = widget.unpriced;
+    final tight = TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 8));
     return AlertDialog(
+      scrollable: true, // large text with the keyboard open
+      // room for the three actions in one row on a usual phone; on a narrow one they stack
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      actionsOverflowButtonSpacing: 4,
       title: Text(widget.title ?? (widget.finishing ? 'סיימתם קנייה' : 'כמה שילמתם?')),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(widget.estimate > 0 ? 'לפי המחירים באפליקציה: ${nis(widget.estimate)}' : 'לפריטים אין מחיר באפליקציה',
@@ -76,9 +81,12 @@ class _PaidDialogState extends State<_PaidDialog> {
         ),
       ]),
       actions: [
-        if (widget.finishing)
-          TextButton(onPressed: () => Navigator.pop(context, (paid: null)), child: const Text('דלג'))
-        else if (widget.initial != null)
+        if (widget.finishing) ...[
+          // pressed "סיימתי" by mistake: nothing is saved and the cart stays
+          TextButton(style: tight, onPressed: () => Navigator.pop(context), child: const Text('עוד לא סיימנו')),
+          TextButton(
+              style: tight, onPressed: () => Navigator.pop(context, (paid: null)), child: const Text('בלי סכום')),
+        ] else if (widget.initial != null)
           TextButton(onPressed: () => Navigator.pop(context, (paid: null)), child: const Text('לפי ההערכה'))
         else
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('ביטול')),

@@ -209,7 +209,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   void _showOwn(SnackBar bar) {
     final m = ScaffoldMessenger.of(context);
-    m.hideCurrentSnackBar();
+    m.clearSnackBars(); // waiting news too: an undo must be there at once
     final c = _own = m.showSnackBar(bar);
     c.closed.then((_) {
       if (!mounted || !identical(_own, c)) return;
@@ -248,9 +248,9 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         ),
         me: sl.me);
     if (text == null) return;
+    // waits its turn: what is on screen may be the list's undo (messages are shared by all screens)
     ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(persist: false, content: Text(text), duration: const Duration(seconds: 4)));
+        .showSnackBar(SnackBar(persist: false, content: Text(text), duration: const Duration(seconds: 4)));
   }
 
   /// Ticked on this phone during this visit.
@@ -488,7 +488,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final scan = all && widget.lookup == null
         ? null
         : Tooltip(
-            message: 'סרוק מוצר כדי לסמן אותו',
+            message: 'סריקת מוצר כדי לסמן אותו',
             child: button('סריקה', Icons.qr_code_scanner_rounded, _scan, all ? cs.secondaryContainer : cs.inverseSurface,
                 all ? cs.onSecondaryContainer : cs.onInverseSurface),
           );

@@ -37,11 +37,40 @@ void main() {
 
   testWidgets('finishing: skip returns a result with no amount', (t) async {
     final r = await show(t);
-    await t.tap(find.text('דלג'));
+    await t.tap(find.text('בלי סכום'));
     await t.pumpAndSettle();
     final v = await r;
     expect(v, isNotNull);
     expect(v!.paid, isNull);
+  });
+
+  testWidgets('finishing: "not finished yet" returns null (cancel)', (t) async {
+    final r = await show(t);
+    await t.tap(find.text('עוד לא סיימנו'));
+    await t.pumpAndSettle();
+    expect(find.text('סיימתם קנייה'), findsNothing);
+    expect(await r, isNull);
+  });
+
+  testWidgets('finishing: all three actions fit a small phone with large text and the keyboard open', (t) async {
+    t.view.devicePixelRatio = 1;
+    t.view.physicalSize = const Size(320, 640);
+    t.view.viewInsets = const FakeViewPadding(bottom: 260);
+    t.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(t.view.reset);
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    await show(t);
+    expect(t.takeException(), isNull);
+    final rects = [
+      for (final s in ['עוד לא סיימנו', 'בלי סכום', 'שמור'])
+        t.getRect(find.ancestor(of: find.text(s), matching: find.bySubtype<ButtonStyleButton>()))
+    ];
+    for (final r in rects) {
+      expect(r.left, greaterThanOrEqualTo(0));
+      expect(r.right, lessThanOrEqualTo(320));
+      expect(r.bottom, lessThanOrEqualTo(640 - 260));
+      expect(rects.where((o) => o.overlaps(r)), hasLength(1));
+    }
   });
 
   testWidgets('finishing: save returns the typed amount', (t) async {

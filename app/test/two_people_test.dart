@@ -187,6 +187,56 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
+    onServer('news waits for an undo the list screen is still showing', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      final m = ScaffoldMessenger.of(t.element(find.byType(StoreModeScreen)));
+      m.showSnackBar(SnackBar(
+          persist: false,
+          duration: const Duration(seconds: 4),
+          content: const Text('נמחק'),
+          action: SnackBarAction(label: 'בטל', onPressed: () {})));
+      await t.pump(const Duration(milliseconds: 500));
+      await partner(() => rows.add(by('3')));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(snack('נמחק'), findsOneWidget);
+      for (var k = 0; k < 9; k++) {
+        await t.pump(const Duration(milliseconds: 500));
+      }
+      expect(snack('נוסף לרשימה: מוצר 3 · אמא'), findsOneWidget);
+      await quiet(t);
+    });
+
+    onServer('waiting news never delays the undo of my own tick', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      await partner(() => rows.add(by('3')));
+      await partner(() => rows.add(by('4')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.text('מוצר 1'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(snack('מוצר 1 בעגלה'), findsOneWidget);
+      expect(find.byType(SnackBar), findsOneWidget);
+      await quiet(t);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    onServer('opened without reception: the first list that arrives is not news, what comes after it is', (t) async {
+      offline = true;
+      await start(t, [_row('1')], store());
+      offline = false;
+      await partner(() => rows.add(by('2')));
+      await t.pump();
+      expect(find.text('מוצר 2'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
+      await partner(() => rows.add(by('3')));
+      await t.pump();
+      expect(snack('נוסף לרשימה: מוצר 3 · אמא'), findsOneWidget);
+      await quiet(t);
+    });
+
     onServer('both ticked the same row: no second message about it', (t) async {
       await start(t, [_row('1'), _row('2')], store());
       await t.tap(find.text('מוצר 1'));
