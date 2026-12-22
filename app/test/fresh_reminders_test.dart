@@ -35,6 +35,7 @@ void main() {
   late Object? shared; // its rows; a String is served as it is, null = no reception
   late List<Map<String, dynamic>> deals;
   late DateTime now;
+  late void Function() onListRequest; // runs when the shared list is asked for
   final shown = <Map<Object?, Object?>>[];
 
   setUp(() {
@@ -42,6 +43,7 @@ void main() {
     shared = <Object>[];
     deals = [];
     now = _wednesday;
+    onListRequest = () {};
     shown.clear();
     AndroidFlutterLocalNotificationsPlugin.registerWith();
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -57,6 +59,7 @@ void main() {
       return json({'store': '23', 'generated': now.toIso8601String(), 'deals': deals});
     }
     listRequests.add(req);
+    onListRequest();
     final s = shared;
     if (s == null) throw http.ClientException('no reception');
     return json({
@@ -125,6 +128,12 @@ void main() {
       expect(missing.single.code, '1');
     });
 
+    test('a row of ours that the family list has in a form we cannot read is left out', () async {
+      final p = await phone([_row('1'), _row('2')], base: [_row('2')]);
+      shared = [{'id': 'r1', 'name': 7}, _row('2')];
+      expect(await latest(p), ['2×1']);
+    });
+
     test('not shared: no request', () async {
       final p = await phone([_row('1')], household: false);
       expect(await latest(p), ['1×1']);
@@ -170,6 +179,32 @@ void main() {
       expect(listRequests.map((r) => r.method), ['GET']);
       await p.reload();
       expect([p.getString('shoppingList'), p.getString('listBase')], before);
+    });
+
+    test('Thursday: what the partner already took is not suggested as something they usually buy', () async {
+      final p = await phone([_row('1')], base: [_row('1')]);
+      await p.setString('boughtCounts', jsonEncode({
+        for (final c in ['1', '6']) c: {'name': 'מוצר $c', 'code': c, 'n': 5}
+      }));
+      now = _thursday;
+      shared = [_row('1', done: true)];
+      deals = [_deal('1', '2026-12-30'), _deal('6', '2026-12-30')];
+      await check();
+      expect(shown.single['title'], 'מוצר אחד שאתם קונים במבצע השבוע');
+      expect(shown.single['body'], allOf(contains('מוצר 6'), isNot(contains('מוצר 1'))));
+    });
+
+    test('watched deals already shown are remembered before waiting for the shared list', () async {
+      final p = await phone([_row('1')], base: [_row('1')]);
+      await p.setString('watchlist', jsonEncode([
+        {'type': 'product', 'value': '1', 'label': 'מוצר 1'}
+      ]));
+      deals = [_deal('1', '2026-12-24')];
+      final saved = <String?>[];
+      onListRequest = () => saved.addAll([p.getString('notifiedDeals'), p.getString('endingNotified')]);
+      await check();
+      expect(shown.map((n) => n['id']), containsAll([1, 2]));
+      expect(saved, [contains('d1'), contains('d1')]);
     });
 
     test('nothing to remind about: the shared list is not read', () async {

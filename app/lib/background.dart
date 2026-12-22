@@ -173,6 +173,10 @@ Future<void> runWatchCheck({DateTime? now}) async {
       ending[d.id] = today;
     }
   }
+  // saved now and again below: the list may wait on the network, and if Android stops us there the alerts
+  // already shown must not come again
+  await prefs.setString('notifiedDeals', jsonEncode(notified));
+  await prefs.setString('endingNotified', jsonEncode(ending));
   // a shared list is fetched only if one of these needs it, and once for both
   Future<List<ListItem>>? fetched;
   Future<List<ListItem>> list() => fetched ??= latestList(prefs);
@@ -236,16 +240,16 @@ Future<void> _thursdaySummary(SharedPreferences prefs, Future<List<ListItem>> Fu
       if (!it.complex && (had == null || it.promo < had.promo)) byCode[it.code] = it;
     }
   }
-  final open = (await list()).where((i) => !i.done).toList();
+  final rows = await list();
   final onDeal = [
-    for (final i in open)
-      if (i.code != null && byCode[i.code] != null) (name: i.name, qty: i.qty, item: byCode[i.code]!),
+    for (final i in rows)
+      if (!i.done && i.code != null && byCode[i.code] != null) (name: i.name, qty: i.qty, item: byCode[i.code]!),
   ];
   final fresh = goodDeals(live, s, const Filter())
       .where((d) => d.firstSeen != null && now.difference(d.firstSeen!).inDays < 7)
       .toList();
-  // products bought at least 3 times that are on deal and not on the list: "for us"
-  final onList = {for (final i in open) if (i.code != null) i.code};
+  // products bought at least 3 times that are on deal and not on the list (nor already in the cart): "for us"
+  final onList = {for (final i in rows) if (i.code != null) i.code};
   final b = prefs.getString('boughtCounts');
   final usual = <({String name, DealItem item})>[];
   if (b != null) {

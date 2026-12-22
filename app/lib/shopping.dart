@@ -810,7 +810,9 @@ Future<List<ListItem>> latestList(SharedPreferences prefs) async {
   final had = whole ? base : [for (final b in base) if (read.contains(b.id)) b];
   try {
     final remote = await ShoppingList()._fetch(code).timeout(const Duration(seconds: 8));
-    return remote == null ? stored : mergeLists(had, stored, remote.items);
+    if (remote == null) return stored;
+    final hidden = _unreadableIds(remote);
+    return mergeLists(had, stored, remote.items)..removeWhere((i) => hidden.contains(i.id));
   } catch (_) {
     return stored;
   }
