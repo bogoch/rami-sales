@@ -464,15 +464,16 @@ class _RecipesSheet extends StatelessWidget {
   final Set<String> skip;
   const _RecipesSheet({required this.catalog, required this.dealsById, required this.skip});
 
-  /// Estimated total, and how many ingredients are on deal right now.
-  ({double total, int onDeal}) _price(Recipe r) {
-    var t = 0.0, n = 0;
+  /// Estimated total, how many ingredients are on deal right now, and how many the total couldn't count.
+  ({double total, int onDeal, int unpriced}) _price(Recipe r) {
+    var t = 0.0, n = 0, u = 0;
     for (final i in r.items) {
       final p = priceIngredient(i, catalog, dealsById, skip);
+      if (p == null) u++;
       t += p?.price ?? 0;
       if (p?.onDeal ?? false) n++;
     }
-    return (total: t, onDeal: n);
+    return (total: t, onDeal: n, unpriced: u);
   }
 
   @override
@@ -538,7 +539,8 @@ class _RecipesSheet extends StatelessWidget {
                       if (r == best) 'שווה השבוע',
                       '${r.items.length} מצרכים',
                       if (p.onDeal > 0) '${p.onDeal} במבצע',
-                      if (catalog != null && p.total > 0) 'בערך ${nis(p.total)}',
+                      if (catalog != null && p.total > 0) 'בערך\u00A0${nis(p.total)}',
+                      if (catalog != null && p.unpriced > 0) '${p.unpriced}\u00A0בלי\u00A0מחיר',
                     ].join(' · ')),
                     onTap: () => _edit(context, r),
                     trailing: FilledButton(
