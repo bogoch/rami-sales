@@ -18,3 +18,4 @@
 - 19:42 04+05 landed on main b0dae6f (4 changes: price moves, fly to list, tab fade, dark snackbar) · 726 tests
 - 19:43 01 · opus · receipt built 237k, in review
 - 19:50 02+03 · sonnet · logic fix once, then SHIP · build 179k then 198k, review 140k then ?
+- 19:50 01 · opus · small fix (own snackbar scope, over-budget bar) · review 166k
