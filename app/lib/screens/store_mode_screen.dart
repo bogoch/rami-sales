@@ -16,6 +16,7 @@ import '../shopping.dart';
 import '../sync_strip.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
+import 'store_photo.dart';
 import 'store_route.dart';
 
 /// What a barcode scanned in the shop means for the list.
@@ -114,6 +115,30 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       final n = p.getString('clubNumber') ?? '';
       if (mounted && n.isNotEmpty) setState(() => _club = n);
     }).catchError((_) {});
+  }
+
+  bool _fetched = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_fetched || !roomyRow(context)) return;
+    _fetched = true;
+    precachePhotos(context, [for (final i in sl.items) if (!i.done && i.code != null) i.code!]);
+  }
+
+  /// The picture's stand-in: the product's category, or its department's for free text.
+  ({String icon, Color color}) _tile(ListItem i) {
+    final cat = i.code == null ? null : widget.lookup?.call(i.code!)?.cats.firstOrNull;
+    if (cat != null) return (icon: CategoryStyles.iconOfCat(cat), color: CategoryStyles.colorOfCat(cat));
+    final g = CategoryStyles.group(widget.department(i));
+    return (icon: g.icon, color: g.color);
+  }
+
+  void _showPhoto(ListItem i) {
+    Haptics.select();
+    final t = _tile(i);
+    showPhoto(context, code: i.code!, name: i.name, price: widget.priceText(i), icon: t.icon, color: t.color);
   }
 
   /// Club number from settings, for the till; null when not set.
@@ -683,12 +708,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final flash = _flash.contains(i.id);
     final fast = reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 180);
     final roomy = roomyRow(context);
+    final tile = _tile(i);
     final amount = i.kg == null && i.qty <= 1
         ? null
         : Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             // a quantity, not a deal tag: neutral
-            decoration: BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(color: cs.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
             child: Text(i.kg != null ? kgText(i.kg!) : '×${i.qty}',
                 textDirection: i.kg != null ? TextDirection.rtl : TextDirection.ltr,
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: cs.onSurface)),
@@ -707,7 +733,10 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         ].join(', '),
         onTap: () => _tick(i),
         // the long press, by name, in the screen reader's actions menu
-        customSemanticsActions: {const CustomSemanticsAction(label: notOnShelfText): () => _notOnShelf(i)},
+        customSemanticsActions: {
+          const CustomSemanticsAction(label: notOnShelfText): () => _notOnShelf(i),
+          if (roomy && i.code != null) const CustomSemanticsAction(label: 'הגדלת התמונה'): () => _showPhoto(i),
+        },
         excludeSemantics: true,
         child: Pressable(
         pressedScale: 0.98,
@@ -739,21 +768,29 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                   ? Icon(Icons.check_circle_rounded, key: const ValueKey(1), size: 32, color: cs.primary)
                   : Icon(Icons.radio_button_unchecked_rounded, key: const ValueKey(0), size: 32, color: cs.outline),
             ),
-            const SizedBox(width: 14),
+            SizedBox(width: roomy ? 10 : 14),
+            // large text on a narrow phone: the name needs the picture's width
+            if (roomy) ...[
+              StorePhoto(code: i.code, icon: tile.icon, color: tile.color, onTap: () => _showPhoto(i)),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(i.name,
                     style: display(context, 21, weight: FontWeight.w600)
                         .copyWith(decoration: leaving ? TextDecoration.lineThrough : null)),
-                if (price != null)
-                  Text(price,
-                      style: TextStyle(fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                // the quantity sits with the price: beside the picture, a column of its own left the name too narrow
+                Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                  if (amount != null) amount,
+                  if (price != null)
+                    Text(price,
+                        style: TextStyle(
+                            fontSize: 15, color: deal ? cs.primary : cs.onSurfaceVariant, fontWeight: FontWeight.w600)),
+                ]),
                 if (i.note.isNotEmpty)
                   Text(i.note, style: TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: cs.onSurface)),
-                if (!roomy && amount != null) amount, // large text: under the name, which keeps its width
               ]),
             ),
-            if (roomy && amount != null) amount,
           ]),
           ),
         ),
