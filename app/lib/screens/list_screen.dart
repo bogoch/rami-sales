@@ -46,7 +46,9 @@ class ListScreen extends StatefulWidget {
   final Api api;
   final DealsFile? file;
   final int loads; // goes up each time the deals came from the network
-  const ListScreen({super.key, required this.settings, required this.api, required this.file, this.loads = 0});
+  final VoidCallback? onSettings; // the app opens here, so the settings are in this menu
+  const ListScreen(
+      {super.key, required this.settings, required this.api, required this.file, this.loads = 0, this.onSettings});
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -112,6 +114,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     sl.addListener(_changed);
+    _focus.addListener(_changed);
     AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
     _loadCatalog();
@@ -722,31 +725,20 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     }
     basketGoals.sort((a, b) => a.min.compareTo(b.min));
 
+    final goals = _catalog == null ? const <({String name, double min})>[] : basketGoals;
+
     Widget inset(Widget w) => Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: w);
     return Scaffold(
       backgroundColor: cs.surface, // one sheet: rows are told apart by a thin line, not by cards
       appBar: AppBar(
         title: const Text('רשימת קניות'),
         actions: [
-          if (open.length > 1)
-            IconButton(
-              tooltip: sl.byDepartment
-                  ? 'לפי סדר ההוספה'
-                  : AisleOrder.instance.isLearned
-                      ? 'לפי הסדר שלכם בסופר'
-                      : 'סדר לפי מחלקות בסופר',
-              isSelected: sl.byDepartment,
-              icon: const Icon(Icons.storefront_outlined),
-              selectedIcon: const Icon(Icons.storefront_rounded),
-              onPressed: () {
-                Haptics.select();
-                sl.setByDepartment(!sl.byDepartment);
-              },
-            ),
           PopupMenuButton<String>(
             tooltip: 'עוד',
             onSelected: (v) => switch (v) {
               'store' => _storeMode(),
+              'order' => sl.setByDepartment(!sl.byDepartment),
+              'settings' => widget.onSettings!(),
               'finish' => _finishTrip(done),
               'share' => _shareText(open),
               'onTheWay' => _askMissing(open),
@@ -772,6 +764,16 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               // the button beside "בעגלה" is below all the open rows
               if (done.isNotEmpty)
                 const PopupMenuItem(value: 'finish', child: ListTile(leading: Icon(Icons.check_rounded), title: Text('סיימתי'))),
+              if (open.length > 1)
+                PopupMenuItem(
+                    value: 'order',
+                    child: ListTile(
+                        leading: Icon(sl.byDepartment ? Icons.schedule_rounded : Icons.storefront_outlined),
+                        title: Text(sl.byDepartment
+                            ? 'לפי סדר ההוספה'
+                            : AisleOrder.instance.isLearned
+                                ? 'לפי הסדר שלכם בסופר'
+                                : 'לפי מחלקות בסופר'))),
               if (_week() != null)
                 const PopupMenuItem(value: 'week', child: ListTile(leading: Icon(Icons.style_outlined), title: Text('הסל של השבוע'))),
               const PopupMenuItem(
@@ -784,6 +786,9 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               const PopupMenuItem(value: 'recipes', child: ListTile(leading: Icon(Icons.menu_book_rounded), title: Text('מתכונים'))),
               const PopupMenuItem(
                   value: 'budget', child: ListTile(leading: Icon(Icons.account_balance_wallet_outlined), title: Text('תקציב והוצאות'))),
+              if (widget.onSettings != null)
+                const PopupMenuItem(
+                    value: 'settings', child: ListTile(leading: Icon(Icons.settings_outlined), title: Text('הגדרות'))),
             ],
           ),
           if (sl.canShare)
@@ -813,7 +818,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded),
               suffixIcon: _q.isEmpty
                   ? Row(mainAxisSize: MainAxisSize.min, children: [
-                      IconButton(tooltip: 'הוספה בקול', icon: const Icon(Icons.mic_none_rounded), onPressed: _voice),
+                      if (_focus.hasFocus)
+                        IconButton(tooltip: 'הוספה בקול', icon: const Icon(Icons.mic_none_rounded), onPressed: _voice),
                       IconButton(
                           tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan),
                     ])
@@ -826,7 +832,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
             ),
           ),
         ),
-        if (_q.isEmpty) _staplesRow(),
+        // the regulars come up with the field, and on an empty list: otherwise the list itself starts here
+        if (_q.isEmpty && (_focus.hasFocus || open.isEmpty)) _staplesRow(),
         Expanded(
           child: suggestions.isNotEmpty
               ? _suggestions(suggestions)
@@ -838,9 +845,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
                       children: [
                         if (_offerNotify) inset(NotifyOffer(onClose: () => setState(() => _offerNotify = false))),
                         // one line for deals and coupons; without a coupon to clip it waits for the offer above
-                        if (coupons.isNotEmpty || (onDeal.isNotEmpty && !_offerNotify)) _dealsLine(onDeal, coupons),
-                        if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify)
-                          inset(_basketBanner(basketGoals, total + inCart)),
+                        if (coupons.isNotEmpty || ((onDeal.isNotEmpty || goals.isNotEmpty) && !_offerNotify))
+                          _dealsLine(onDeal, coupons, goals, total + inCart),
                         for (var k = 0; k < shown.length; k++) ...[
                           if (byDept && (k == 0 || _dept(shown[k]) != _dept(shown[k - 1])))
                             inset(_deptHeader(_dept(shown[k]), first: k == 0, top: k == 0)),
@@ -1187,15 +1193,17 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   }
 
   /// "5 מוצרים במבצע, 2 קופונים לגזור": opens what they are.
-  Widget _dealsLine(List<ListItem> onDeal, List<({ListItem item, Deal deal})> coupons) {
+  Widget _dealsLine(List<ListItem> onDeal, List<({ListItem item, Deal deal})> coupons,
+      List<({String name, double min})> goals, double total) {
     final cs = Theme.of(context).colorScheme;
     final n = onDeal.length;
     final text = [
       if (n > 0) n == 1 ? 'מוצר אחד במבצע' : '$n מוצרים במבצע',
       if (coupons.isNotEmpty) coupons.length == 1 ? 'קופון אחד לגזור' : '${coupons.length} קופונים לגזור',
+      if (goals.isNotEmpty) 'חסרים ${nis(goals.first.min - total)} לעוד מבצע',
     ].join(', ');
     return Pressable(
-      onTap: () => _dealsSheet(onDeal, coupons),
+      onTap: () => _dealsSheet(onDeal, coupons, goals, total),
       child: Container(
         constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1207,7 +1215,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _dealsSheet(List<ListItem> onDeal, List<({ListItem item, Deal deal})> coupons) {
+  void _dealsSheet(List<ListItem> onDeal, List<({ListItem item, Deal deal})> coupons,
+      List<({String name, double min})> goals, double total) {
     Haptics.select();
     final save = coupons.fold<double>(0, (a, e) => a + e.deal.save * e.item.amount);
     final tt = Theme.of(context).textTheme;
@@ -1221,6 +1230,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.8),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
+            if (goals.isNotEmpty) _basketGoal(goals, total),
             if (coupons.isNotEmpty) ...[
               head('לגזור לפני הקנייה${save >= 1 ? ' · ${nis(save)}' : ''}'),
               const Padding(
@@ -1326,16 +1336,13 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     showHouseholdSheet(context, invite: text);
   }
 
-  Widget _basketBanner(List<({String name, double min})> goals, double total) {
+  /// How far the list is from a deal that needs a minimum basket.
+  Widget _basketGoal(List<({String name, double min})> goals, double total) {
     final cs = Theme.of(context).colorScheme;
     final g = goals.first;
     final more = goals.length - 1;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      decoration: BoxDecoration(
-            color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16)),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Icon(Icons.lock_outline_rounded, size: 18, color: cs.onSurfaceVariant),
@@ -1353,7 +1360,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           child: LinearProgressIndicator(
             value: (total / g.min).clamp(0.0, 1.0),
             minHeight: 6,
-            backgroundColor: cs.surfaceContainerLow,
+            backgroundColor: cs.surfaceContainerHighest,
             color: saveGreen(context),
           ),
         ),

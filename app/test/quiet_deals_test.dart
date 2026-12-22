@@ -11,6 +11,7 @@ import 'package:rami_sales/screens/deal_card.dart';
 import 'package:rami_sales/screens/deals_screen.dart';
 import 'package:rami_sales/screens/list_screen.dart';
 import 'package:rami_sales/screens/prices_screen.dart';
+import 'package:rami_sales/screens/settings_screen.dart';
 import 'package:rami_sales/screens/watch_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
@@ -121,6 +122,30 @@ void main() {
     await t.binding.handlePopRoute();
     await _settle(t);
     expect(find.byType(ListScreen), findsOneWidget);
+  }, deals: false);
+
+  screen('the regulars and the voice button come up with the add field; the settings are in the menu', (t, _) async {
+    final sl = ShoppingList.instance;
+    await sl.toggleStaple('לחם', null);
+    expect(find.byTooltip('הוספה בקול'), findsNothing);
+    await _settle(t);
+    expect(find.text('קבועים'), findsOneWidget); // nothing on the list yet
+    await sl.addItem('חלב');
+    await sl.addItem('ביצים');
+    await _settle(t);
+    expect(find.text('קבועים'), findsNothing);
+    await t.tap(find.byType(TextField).first);
+    await _settle(t);
+    expect(find.byTooltip('הוספה בקול'), findsOneWidget);
+    await t.tap(find.text('לחם'));
+    await _settle(t);
+    expect(sl.isOpen('לחם', null), isTrue);
+    await t.tap(find.byType(PopupMenuButton<String>));
+    await _settle(t);
+    expect(find.text('לפי מחלקות בסופר'), findsOneWidget);
+    await t.tap(find.text('הגדרות'));
+    await _settle(t);
+    expect(find.byType(SettingsScreen), findsOneWidget);
   }, deals: false);
 
   screen('a tapped notification still finds its place', (t, _) async {

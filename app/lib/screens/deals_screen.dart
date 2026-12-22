@@ -592,7 +592,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
             deals,
             tab(1, () => PricesScreen(
                 settings: s, api: widget.api, file: file, loads: _loads, watchCount: watchCount, onWatch: _openWatch)),
-            tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+            tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads, onSettings: _openSettings)),
           ]),
         ),
         bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
