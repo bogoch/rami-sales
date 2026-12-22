@@ -37,3 +37,4 @@
 - 20:25 #08 fixed ebcc044 · build 178k then 192k, review 114k then 123k · ship. At the end: send final commit + screenshots (list, store, deals, budget) to the design thread
 - 20:27 M1 c0a64f7 + main merged dc63069 (814 tests) → draft PR
 - 20:28 #08 verified on main (792 tests), waits for the running build · #06 · sonnet · built 718 tests, review running
+- 20:29 #13 fixed 2956505 (818 tests with main), re-review; waiting for Yonatan's answer on shipping the scanner · #06 build 241k
