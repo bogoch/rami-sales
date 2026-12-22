@@ -20,3 +20,4 @@
 - 19:50 02+03 · sonnet · logic fix once, then SHIP · build 179k then 198k, review 140k then ?
 - 19:50 01 · opus · small fix (own snackbar scope, over-budget bar) · review 166k
 - 19:54 app-build green on b0dae6f, released
+- 19:54 02+03 landed 15e30f3 (store route, photos in store mode) · 737 tests
