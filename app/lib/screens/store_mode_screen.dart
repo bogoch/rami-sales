@@ -88,6 +88,8 @@ class StoreModeScreen extends StatefulWidget {
   final Product? Function(String code)? lookup;
   /// Today's price of one, for a product that isn't on the list.
   final String? Function(Product)? productPrice;
+  /// What the products scanned in one go cost together, deals included.
+  final ScanCosts? costs;
   /// The list's own search and the row of a result, for adding here.
   final List<Product> Function(String q)? search;
   final Widget Function(Product p, VoidCallback onTap)? suggestion;
@@ -105,6 +107,7 @@ class StoreModeScreen extends StatefulWidget {
       this.cost,
       this.lookup,
       this.productPrice,
+      this.costs,
       this.search,
       this.suggestion,
       this.meaning,
@@ -407,7 +410,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     _scanning = true;
     Haptics.select();
     try {
-      await scanMany(context, countText: (n) => n == 1 ? 'סומן אחד' : 'סומנו $n', onCode: _scanned);
+      await scanMany(context, countText: (n) => n == 1 ? 'סומן אחד' : 'סומנו $n', onCode: _scanned, costs: widget.costs);
     } finally {
       _scanning = false;
     }
@@ -467,10 +470,14 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       price: scanned == null || swap ? widget.priceText(i) : null,
       note: scanned == null ? null : 'זה ה״${before.name}״ מהרשימה',
       status: 'סומן, $inCart מתוך ${sl.items.length}',
+      short: 'סומן',
+      qty: i.qty,
+      kg: i.kg,
+      weighted: i.kg != null,
       tone: QuickTone.done,
       count: 1,
       actions: [
-        QuickAction('בטל', () async {
+        QuickAction.undo(() async {
           await undo();
           if (swap) await sl.undoReplace(before, after);
           return r.undone();
@@ -557,6 +564,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       cat: product?.cats.firstOrNull,
       price: product == null ? null : widget.productPrice?.call(product),
       status: 'נוסף לרשימה וסומן',
+      short: 'נוסף וסומן',
+      weighted: product?.weighted ?? false,
       tone: QuickTone.added,
       count: 1,
       actions: [
@@ -573,14 +582,14 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
               status: 'ברשימה, עוד לא בעגלה',
               tone: QuickTone.added,
               actions: [
-                QuickAction('בטל', () async {
+                QuickAction.undo(() async {
                   await added.undo();
                   return onList.undone();
                 })
               ],
             );
           }),
-        QuickAction('בטל', () async {
+        QuickAction.undo(() async {
           await untick?.call();
           await added.undo();
           return r.undone();

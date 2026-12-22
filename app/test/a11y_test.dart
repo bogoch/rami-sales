@@ -222,6 +222,8 @@ const _sign = {
   'store add sheet': 'בטל',
   'scanner': 'בטל',
   'store scanner': 'כן, לסמן',
+  'scan list': 'מה נסרק עכשיו',
+  'store scan list': 'מה נסרק עכשיו',
   'household sheet': 'קוד הבית:',
   'join a household': 'קיבלתם הודעה עם קוד?',
   'watch': 'אני עוקב אחרי',
@@ -251,6 +253,9 @@ Future<void> _weeklyDeck(WidgetTester t) async {
   await t.ensureVisible(find.text('מתחילים'));
   await _tap(t, find.text('מתחילים'));
 }
+
+/// The same, for a screen that opens from another one.
+Map<String, Future<void> Function(WidgetTester)> get _byName => _screens;
 
 /// Screen name → how to get there from the first screen.
 final _screens = <String, Future<void> Function(WidgetTester)>{
@@ -304,6 +309,18 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await _settle(t);
     _camera.add('7290000000017');
     await _settle(t);
+  },
+  'scan list': (t) async {
+    await _byName['scanner']!(t);
+    _camera.add('99999999');
+    await _settle(t);
+    _camera.add('7290000000017');
+    await _settle(t);
+    await _tap(t, find.text('נוספו 2'));
+  },
+  'store scan list': (t) async {
+    await _byName['store scanner']!(t);
+    await _tap(t, find.textContaining('לתשובה'));
   },
   'household sheet': (t) async {
     await _tab(t, 'רשימה');
