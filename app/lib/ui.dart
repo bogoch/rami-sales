@@ -33,6 +33,20 @@ bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(c
 bool roomyRow(BuildContext context, {double need = 260}) =>
     MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) >= need;
 
+/// The plate every product picture sits on, photo or category icon: warm paper, a step off the cards and the page.
+/// It stays light in dark mode, dimmed so it doesn't glare: bottles and labels are often dark themselves.
+Color photoPlate(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFC2BCB1) : const Color(0xFFECE8E0);
+
+/// The plate's corners: in proportion while it is small, then the corners of the cards.
+BorderRadius plateRadius(double side) => BorderRadius.circular((side * 0.24).clamp(0, 20));
+
+/// The photo at the top of a product's sheet; large text on a narrow phone needs the width for the name.
+double sheetPhoto(BuildContext context) => roomyRow(context) ? 116 : 72;
+
+/// The photo on a deal card: the narrowest phones keep the price's width.
+double cardPhoto(BuildContext context) => roomyRow(context, need: 340) ? 80 : 64;
+
 /// Haptics only for meaningful moments (selection change, commit).
 class Haptics {
   static void select() => HapticFeedback.selectionClick();

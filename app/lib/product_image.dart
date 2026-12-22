@@ -1,20 +1,35 @@
 import 'package:flutter/material.dart';
 
+import 'photo_view.dart';
 import 'product_photos.dart';
 import 'ui.dart';
 
 export 'product_photos.dart' show ProductPhotos, productImageUrl;
 
 /// A product's photo, or [fallback] until (and unless) one of its addresses has it, so the layout never depends on
-/// a photo.
+/// a photo. The photo is multiplied onto the plate the category tile has too, so its white background is gone and a
+/// row with a photo and one without look like one list.
 class ProductImage extends StatefulWidget {
   final String code;
   final double size;
+
+  /// Taller than wide, where the photo has a whole side of a card. Null is a square.
+  final double? height;
   final Widget fallback;
 
   /// Sharper, for a photo shown big: starts with the small one and swaps when the large one is in.
   final bool large;
-  const ProductImage({super.key, required this.code, required this.size, required this.fallback, this.large = false});
+
+  /// The product's name, when a tap should open the photo full size. Without a photo there is nothing to open.
+  final String? zoom;
+  const ProductImage(
+      {super.key,
+      required this.code,
+      required this.size,
+      required this.fallback,
+      this.height,
+      this.large = false,
+      this.zoom});
 
   @override
   State<ProductImage> createState() => _ProductImageState();
@@ -27,7 +42,7 @@ class _ProductImageState extends State<ProductImage> {
   bool _fadeIn = false;
 
   void _start() {
-    final box = Size.square(widget.size) * MediaQuery.devicePixelRatioOf(context);
+    final box = Size(widget.size, widget.height ?? widget.size) * MediaQuery.devicePixelRatioOf(context);
     if (_load != null && box == _box) return;
     _box = box;
     final old = _load;
@@ -76,9 +91,9 @@ class _ProductImageState extends State<ProductImage> {
   @override
   Widget build(BuildContext context) {
     final shown = _shown;
-    return SizedBox(
+    final picture = SizedBox(
       width: widget.size,
-      height: widget.size,
+      height: widget.height ?? widget.size,
       child: shown == null
           ? widget.fallback
           : _fadeIn
@@ -94,15 +109,50 @@ class _ProductImageState extends State<ProductImage> {
                 ])
               : _photo(shown.photo, shown.kind),
     );
+    final name = widget.zoom;
+    if (name == null || shown == null) return picture;
+    return Semantics(
+      label: 'הגדלת התמונה',
+      child: Pressable(
+        onTap: () => showPhoto(context, code: widget.code, name: name, photo: shown.photo, kind: shown.kind),
+        child: picture,
+      ),
+    );
   }
 
-  Widget _photo(ImageProvider photo, PhotoKind kind) => Container(
-        decoration: BoxDecoration(
-          color: Colors.white, // product shots are on white; keep it in dark mode too
-          borderRadius: BorderRadius.circular(widget.size * 0.22),
+  Widget _photo(ImageProvider photo, PhotoKind kind) =>
+      PhotoPlate(photo: photo, kind: kind, side: widget.size);
+}
+
+/// A photo on its plate.
+class PhotoPlate extends StatelessWidget {
+  final ImageProvider photo;
+  final PhotoKind kind;
+
+  /// The plate's width: the corners and the room around the product follow it.
+  final double side;
+  const PhotoPlate({super.key, required this.photo, required this.kind, required this.side});
+
+  @override
+  Widget build(BuildContext context) {
+    final plate = photoPlate(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(color: plate, borderRadius: plateRadius(side)),
+      child: Padding(
+        // The small photo brings its own room around the product, the others are cut close. No less than 0.07: the
+        // photo's square corners would stick out of the round ones.
+        padding: EdgeInsets.all(side * (kind == PhotoKind.small ? 0.075 : 0.13)),
+        // white × plate = plate. A colour filter on the image itself, so a long list has no extra layers
+        child: Image(
+          image: photo,
+          fit: BoxFit.contain,
+          color: plate,
+          colorBlendMode: BlendMode.multiply,
+          filterQuality: FilterQuality.medium,
+          gaplessPlayback: true,
+          excludeFromSemantics: true,
         ),
-        // the small one brings its own white around the product
-        padding: EdgeInsets.all(widget.size * (kind == PhotoKind.small ? 0.06 : 0.12)),
-        child: Image(image: photo, fit: BoxFit.contain, gaplessPlayback: true, excludeFromSemantics: true),
-      );
+      ),
+    );
+  }
 }

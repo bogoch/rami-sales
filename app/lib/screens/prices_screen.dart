@@ -329,8 +329,8 @@ class _PricesScreenState extends State<PricesScreen> {
     return ListTile(
       leading: ProductImage(
         code: p.code,
-        size: 44,
-        fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
+        size: 48,
+        fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 48),
       ),
       title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
@@ -572,9 +572,11 @@ class _ProductSheetState extends State<ProductSheet> {
           Row(children: [
             ProductImage(
               code: p.code,
-              size: 72,
+              size: sheetPhoto(context),
               large: true,
-              fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 72),
+              zoom: p.name,
+              fallback: CategoryTile(
+                  icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: sheetPhoto(context)),
             ),
             const SizedBox(width: 14),
             Expanded(

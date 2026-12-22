@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart' show HttpExceptionWithStatus;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/backup.dart';
+import 'package:rami_sales/category_style.dart';
 import 'package:rami_sales/product_image.dart';
 import 'package:rami_sales/product_photos.dart';
+import 'package:rami_sales/ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _milk = '7290004131074';
@@ -262,6 +264,88 @@ void main() {
     await t.pumpWidget(const MaterialApp(home: Center(child: ProductImage(code: _milk, size: 40, fallback: _tile))));
     expect(find.byType(Image), findsOneWidget);
     expect(net.asked, isEmpty);
+  });
+
+  group('on the plate', () {
+    BoxDecoration plateOf(WidgetTester t, Finder inside) =>
+        t.widgetList<DecoratedBox>(find.descendant(of: inside, matching: find.byType(DecoratedBox))).first.decoration
+            as BoxDecoration;
+
+    for (final b in Brightness.values) {
+      testWidgets('photo and category icon share it, ${b.name}', (t) async {
+        net.has = {'small.jpg'};
+        const tile = CategoryTile(icon: 'tag', color: Color(0xFF2F6FDB), size: 48);
+        await t.pumpWidget(MaterialApp(
+            theme: ThemeData(brightness: b),
+            home: const Column(children: [ProductImage(code: _milk, size: 48, fallback: tile), tile])));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        await t.pump(const Duration(milliseconds: 300));
+        final photo = plateOf(t, find.byType(ProductImage)), icon = plateOf(t, find.byType(CategoryTile));
+        expect(photo.color, icon.color);
+        expect(photo.borderRadius, icon.borderRadius);
+        // the photo's white becomes exactly the plate
+        final image = t.widget<Image>(find.byType(Image));
+        expect(image.color, photo.color);
+        expect(image.colorBlendMode, BlendMode.multiply);
+      });
+    }
+
+    test('the corners of a photo stay inside the round corners of its plate', () {
+      for (final side in [40.0, 48.0, 80.0, 116.0, 320.0]) {
+        expect(side * 0.075, greaterThanOrEqualTo(plateRadius(side).topLeft.x * (1 - 0.7071)), reason: '$side');
+      }
+    });
+  });
+
+  group('full size', () {
+    Future<void> sheet(WidgetTester t, {bool still = false}) async {
+      await t.pumpWidget(MaterialApp(
+          builder: (c, child) => MediaQuery(data: MediaQuery.of(c).copyWith(disableAnimations: still), child: child!),
+          home: const Center(child: ProductImage(code: _milk, size: 116, large: true, zoom: 'חלב 3%', fallback: _tile))));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    testWidgets('a tap opens the photo with its name, a tap closes it', (t) async {
+      net.has = {'small.jpg', 'large.jpg'};
+      await sheet(t);
+      expect(find.bySemanticsLabel('הגדלת התמונה'), findsOneWidget);
+      final thumb = t.getRect(find.byType(ProductImage));
+      await t.tap(find.byType(ProductImage));
+      await t.pump();
+      expect(t.getRect(find.byType(ProductImage).last), rectMoreOrLessEquals(thumb, epsilon: 1)); // out of its place
+      await t.pump(const Duration(milliseconds: 100));
+      final midway = t.getRect(find.byType(ProductImage).last).width;
+      await t.pumpAndSettle();
+      expect(midway, inExclusiveRange(thumb.width, t.getSize(find.byType(ProductImage).last).width));
+      expect(find.text('חלב 3%'), findsOneWidget);
+      expect(t.getSize(find.byType(ProductImage).last).width, greaterThan(300));
+      await t.tapAt(const Offset(5, 300));
+      await t.pumpAndSettle();
+      expect(find.text('חלב 3%'), findsNothing);
+    });
+
+    testWidgets('reduced motion: there at once', (t) async {
+      net.has = {'small.jpg'};
+      await sheet(t, still: true);
+      await t.tap(find.byType(ProductImage));
+      await t.pump();
+      await t.pump();
+      expect(t.getSize(find.byType(ProductImage).last).width, greaterThan(300));
+      await t.tap(find.byTooltip('סגירה'));
+      await t.pumpAndSettle();
+      expect(find.text('חלב 3%'), findsNothing);
+    });
+
+    testWidgets('no photo: nothing to open', (t) async {
+      await sheet(t);
+      expect(find.bySemanticsLabel('הגדלת התמונה'), findsNothing);
+      await t.tap(find.byType(ProductImage), warnIfMissed: false);
+      await t.pumpAndSettle();
+      expect(find.text('חלב 3%'), findsNothing);
+    });
   });
 
   test('a broken saved value is ignored, and it stays out of backups', () async {

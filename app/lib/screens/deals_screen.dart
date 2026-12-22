@@ -980,57 +980,73 @@ class _HeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final dark = cs.brightness == Brightness.dark;
-    final cat = CategoryStyles.primaryCat(deal);
     final it = deal.best;
     // One warm surface for every card: the ink of the snackbars in light mode, a lifted step in dark mode.
-    // The discount is the hero in brand red; the category only colors the small tile.
+    // The discount is in brand red, and the product itself has the other half.
     final bg = dark ? cs.surfaceContainerHighest : cs.inverseSurface;
     final fg = dark ? cs.onSurface : cs.onInverseSurface;
     final muted = fg.withValues(alpha: 0.68);
     const red = Color(0xFFFF6B6B); // the brand red used on dark surfaces (see pctColor)
+    // large text on a narrow phone: the words need the card's width, so the photo goes back to a corner
+    final roomy = roomyRow(context);
+    final words = [
+      FittedBox(
+        fit: BoxFit.scaleDown, // "62%" never breaks in two
+        child: Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+      ),
+      const SizedBox(height: 2),
+      Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+    ];
+    final offer = [
+      Text(deal.desc,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
+      const SizedBox(height: 2),
+      Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 12.5)),
+    ];
+    Widget column(List<Widget> children) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: children);
     return Pressable(
       onTap: () => showDealSheet(context, deal, storeName),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: bg),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown, // "62%" never breaks in two
-                  child: Text('${deal.pct.round()}%',
-                      textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+        child: roomy
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 12, 14),
+                    child: column([...words, const Spacer(), ...offer]),
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
-              ]),
-            ),
-            const SizedBox(width: 12),
-            ProductImage(
-              code: it.code,
-              size: 44,
-              // the tile sits on a dark surface in both modes, so it takes its dark-mode tint
-              fallback: Theme(
-                data: Theme.of(context).copyWith(colorScheme: cs.copyWith(brightness: Brightness.dark)),
-                child: CategoryTile(icon: CategoryStyles.iconOfCat(cat), color: CategoryStyles.colorOfCat(cat), size: 44),
+                // the photo has the card's whole end, edge to edge but for a thin frame
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: LayoutBuilder(
+                    builder: (_, c) => ProductImage(
+                      code: it.code,
+                      size: 116,
+                      height: c.maxHeight,
+                      fallback: CategoryTile.forDeal(deal, size: 116, height: c.maxHeight),
+                    ),
+                  ),
+                ),
+              ])
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: column([
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: column(words)),
+                    const SizedBox(width: 12),
+                    ProductImage(code: it.code, size: 56, fallback: CategoryTile.forDeal(deal, size: 56)),
+                  ]),
+                  const Spacer(),
+                  ...offer,
+                ]),
               ),
-            ),
-          ]),
-          const Spacer(),
-          Text(deal.desc,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
-          const SizedBox(height: 2),
-          Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: muted, fontSize: 12.5)),
-        ]),
       ),
     );
   }

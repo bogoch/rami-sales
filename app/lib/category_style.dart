@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
 import 'models.dart';
+import 'ui.dart';
 
 /// Visual identity per category group: one hue, used for icon tiles and accents.
 class GroupStyle {
@@ -93,32 +94,31 @@ class CategoryStyles {
   static String? primaryCat(Deal d) => d.cats.isEmpty ? null : d.cats.first;
 }
 
-/// Rounded square with a soft tint and a duotone icon in the category hue.
+/// A product without a photo: the plate the photos sit on, with a duotone icon in the category hue.
 class CategoryTile extends StatelessWidget {
   final String icon;
   final Color color;
   final double size;
-  const CategoryTile({super.key, required this.icon, required this.color, this.size = 48});
 
-  factory CategoryTile.forDeal(Deal d, {double size = 48}) {
+  /// Taller than wide, where a photo has a whole side of a card. Null is a square.
+  final double? height;
+  const CategoryTile({super.key, required this.icon, required this.color, this.size = 48, this.height});
+
+  factory CategoryTile.forDeal(Deal d, {double size = 48, double? height}) {
     final c = CategoryStyles.primaryCat(d);
-    return CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: size);
+    return CategoryTile(
+        icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: size, height: height);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: dark ? 0.22 : 0.12),
-        borderRadius: BorderRadius.circular(size * 0.3),
-      ),
-      alignment: Alignment.center,
-      child: PIcon(icon, size: size * 0.56, color: dark ? Color.lerp(color, Colors.white, 0.35)! : Color.lerp(color, Colors.black, 0.2)!),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: height ?? size,
+        decoration: BoxDecoration(color: photoPlate(context), borderRadius: plateRadius(size)),
+        alignment: Alignment.center,
+        // big tiles don't need an icon that shouts
+        child: PIcon(icon, size: size > 80 ? 44 : size * 0.54, color: Color.lerp(color, Colors.black, 0.2)!),
+      );
 }
 
 /// Discount strength → color: only the strong deals (50%+) get the brand red, so red keeps meaning something.
