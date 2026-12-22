@@ -120,8 +120,8 @@ void main() {
     testWidgets(name, (t) => http.runWithClient(() async {
           await open(t, hidden);
           expect(text('₪1 עם קופון'), findsNWidgets(shown));
-          expect(text('לגזור לפני'), findsNWidgets(shown)); // the banner follows the same choice
-          expect(find.textContaining('הערכה: ₪7.20', findRichText: true), findsOneWidget);
+          expect(text('קופון אחד לגזור'), findsNWidgets(shown)); // the banner follows the same choice
+          expect(find.descendant(of: find.byKey(const ValueKey('total')), matching: find.text('₪7.20')), findsOneWidget);
           await t.pumpWidget(const SizedBox());
         }, () => MockClient(handle)));
   }
@@ -133,7 +133,7 @@ void main() {
     testWidgets('an inflated coupon deal, hidden types $hidden: shown $shown', (t) => http.runWithClient(() async {
           await open(t, {'hiddenTags': hidden}, code: '4');
           expect(text('₪20 עם קופון'), findsNWidgets(shown));
-          expect(text('לגזור לפני'), findsNWidgets(shown));
+          expect(text('קופון אחד לגזור'), findsNWidgets(shown));
           await t.pumpWidget(const SizedBox());
         }, () => MockClient(handle)));
   }
@@ -145,7 +145,7 @@ void main() {
             ..devicePixelRatio = 1;
           addTearDown(t.view.reset);
           await open(t, {}, code: '3', textScale: scale);
-          expect(find.text('₪5 עם קופון'), findsOneWidget); // a line of its own
+          expect(text('₪5 עם קופון'), findsOneWidget);
           final row = find.byKey(ValueKey(ShoppingList.instance.items.single.id));
           final cut = t
               .renderObjectList<RenderParagraph>(find.descendant(of: row, matching: find.byType(RichText)))
