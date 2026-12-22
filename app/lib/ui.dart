@@ -40,12 +40,30 @@ Color saveGreen(BuildContext context) =>
 Color riseRed(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE8A097) : const Color(0xFFAD3F32);
 
+/// The receipt's paper: warmer than the surface it lies on, and dim enough for the dark theme.
+Color receiptPaper(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF2B2925) : const Color(0xFFFFFDF7);
+
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
 /// Whether a row still has room for side columns beside its text. Large system text on a narrow phone leaves a
 /// name a few letters wide: then pictures get smaller and buttons move under it. [need] is in points of normal text.
 bool roomyRow(BuildContext context, {double need = 260}) =>
     MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) >= need;
+
+/// The plate every product picture sits on, photo or category icon: warm paper, a step off the cards and the page.
+/// It stays light in dark mode, dimmed so it doesn't glare: bottles and labels are often dark themselves.
+Color photoPlate(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFC2BCB1) : const Color(0xFFECE8E0);
+
+/// The plate's corners: in proportion while it is small, then the corners of the cards.
+BorderRadius plateRadius(double side) => BorderRadius.circular((side * 0.24).clamp(0, 20));
+
+/// The photo at the top of a product's sheet; large text on a narrow phone needs the width for the name.
+double sheetPhoto(BuildContext context) => roomyRow(context) ? 116 : 72;
+
+/// The photo on a deal card: the narrowest phones keep the price's width.
+double cardPhoto(BuildContext context) => roomyRow(context, need: 340) ? 80 : 64;
 
 /// Haptics only for meaningful moments (selection change, commit).
 class Haptics {

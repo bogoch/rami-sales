@@ -7,6 +7,7 @@ import 'app_state.dart';
 import 'best_seen.dart';
 import 'budget.dart';
 import 'notify_permission.dart';
+import 'product_photos.dart';
 import 'recipes.dart';
 import 'settings.dart';
 import 'shopping.dart';
@@ -33,6 +34,7 @@ const _skipKeys = {
   notifyAskedKey,
   notifyOfferedKey,
   notifyListSinceKey,
+  ProductPhotos.prefKey, // which photo addresses are empty: found again by itself
   'aisleTripAt', // when store mode last recorded a walk: only for joining a trip split across visits
 };
 const _maxValueChars = 200000; // large caches don't belong in a text backup

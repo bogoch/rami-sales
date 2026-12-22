@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -5,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'app_state.dart';
 import 'background.dart';
 import 'data.dart';
+import 'product_photos.dart';
 import 'screens/deals_screen.dart';
 import 'settings.dart';
 import 'updater.dart';
@@ -13,6 +16,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = Settings();
   await loadAll(settings);
+  unawaited(ProductPhotos.load());
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     try {
       await initNotifications(foreground: true);

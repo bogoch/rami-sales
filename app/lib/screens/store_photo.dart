@@ -1,5 +1,4 @@
 // Product photos in store mode, so whoever was sent shopping takes the right package.
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../category_style.dart';
@@ -13,14 +12,8 @@ const _maxAhead = 40;
 
 /// Fetches the rows' photos on the way in, while there may still be reception. A missing one is no error.
 void precachePhotos(BuildContext context, Iterable<String> codes) {
-  // the same key [ProductImage] asks for, so the row finds it decoded
-  final width = (kStorePhoto * MediaQuery.devicePixelRatioOf(context)).round();
   for (final code in codes.take(_maxAhead)) {
-    precacheImage(
-      ResizeImage.resizeIfNeeded(width, null, CachedNetworkImageProvider(productImageUrl(code))),
-      context,
-      onError: (_, __) {},
-    );
+    ProductPhotos.precache(context, code, size: kStorePhoto);
   }
 }
 
@@ -87,17 +80,7 @@ Future<void> showPhoto(BuildContext context,
                     width: size,
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       ExcludeSemantics(
-                        // clipped: a photo's own white corners would poke out of the rounded plate at this size
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(size * 0.22),
-                          child: ProductImage(
-                            code: code,
-                            size: size,
-                            large: true,
-                            // the small one is most likely here already
-                            fallback: ProductImage(code: code, size: size, fallback: none),
-                          ),
-                        ),
+                        child: ProductImage(code: code, size: size, large: true, fallback: none),
                       ),
                       const SizedBox(height: 14),
                       Text(name, textAlign: TextAlign.center, style: display(context, 22, weight: FontWeight.w600)),
