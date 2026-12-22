@@ -498,6 +498,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
         productPrice: (p) => nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        costs: _scanCosts,
         search: _search,
         suggestion: _suggestion,
         meaning: (p, open) => _catalog == null ? null : rowMeaning(p, open, _catalog!),
@@ -560,17 +561,17 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   Future<void> _scan() async {
     if (_scanning) return;
     _scanning = true;
-    final seen = <String>{}; // since the camera opened
+    final scans = ListScans(); // since the camera opened
     try {
       await scanMany(context,
-          countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: (code) => _onScanned(code, seen));
+          countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: (code) => _onScanned(code, scans), costs: _scanCosts);
     } finally {
       _scanning = false;
     }
     _onScanRequest();
   }
 
-  Future<QuickResult> _onScanned(String code, Set<String> seen) async {
+  Future<QuickResult> _onScanned(String code, ListScans scans) async {
     final c = _catalog, p = c?.scanned(code);
     if (c == null || p == null) {
       return QuickResult(
@@ -580,11 +581,22 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
       );
     }
     final price = nis(effectivePrice(p, _dealsById, skipTags: _skip).price);
-    if (!seen.add(p.code)) return scannedAgain(p, price: price);
+    if (scans.has(p)) return scannedAgain(p, scans: scans, price: price);
     final alt = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10).firstOrNull;
     return scanToList(p,
+        scans: scans,
         price: price,
         note: alt == null ? null : 'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(p.unit)}');
+  }
+
+  /// The cost of each scanned product, counted as one basket. Null without a price.
+  List<double?> _scanCosts(List<ScanLine> lines) {
+    final known = [for (final l in lines) if (_catalog?.byCode[l.code] case final p?) (l: l, p: p)];
+    final priced = priceBasket([
+      for (final k in known) (p: k.p, amount: k.l.kg ?? k.l.qty.toDouble(), byWeight: k.l.kg != null),
+    ], _dealsById, skipTags: _skip);
+    final cost = {for (var i = 0; i < known.length; i++) known[i].l: priced[i].cost};
+    return [for (final l in lines) cost[l]];
   }
 
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.

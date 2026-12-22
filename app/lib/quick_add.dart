@@ -32,7 +32,13 @@ class QuickAction {
 
   /// Does it, and returns the card to show instead.
   final Future<QuickResult> Function() run;
-  const QuickAction(this.label, this.run);
+
+  /// Takes the product back.
+  final bool undo;
+  const QuickAction(this.label, this.run) : undo = false;
+  const QuickAction.undo(this.run)
+      : label = 'בטל',
+        undo = true;
 }
 
 /// What became of one product.
@@ -52,6 +58,14 @@ class QuickResult {
   /// What it adds to the running count: 1, 0, or −1 when it was taken back.
   final int count;
 
+  /// How much of it was taken: packs, or a weight.
+  final int qty;
+  final double? kg;
+  final bool weighted;
+
+  /// The status in a word, where products can end up in more than one way.
+  final String? short;
+
   /// For an offer the first one is the main answer.
   final List<QuickAction> actions;
   const QuickResult(
@@ -63,11 +77,42 @@ class QuickResult {
       this.note,
       this.cat,
       this.count = 0,
+      this.qty = 1,
+      this.kg,
+      this.weighted = false,
+      this.short,
       this.actions = const []});
 
   /// The card after it was taken back.
-  QuickResult undone() => QuickResult(
-      name: name, code: code, price: price, cat: cat, status: 'בוטל', tone: QuickTone.same, count: -count);
+  QuickResult undone([String status = 'בוטל']) => QuickResult(
+      name: name, code: code, price: price, cat: cat, status: status, tone: QuickTone.same, count: -count);
+}
+
+/// Everything that happened to one product since the log opened.
+class QuickProduct {
+  final String key;
+
+  /// The barcode as it was scanned.
+  final String? barcode;
+
+  /// The last thing said about it: its name and picture.
+  QuickResult last;
+
+  /// What was done and not taken back, oldest first.
+  final taken = <QuickResult>[];
+
+  /// A question without an answer yet.
+  QuickResult? waiting;
+  QuickProduct(this.key, this.last, this.barcode);
+
+  /// Scanned again after it was taken: one more only with a tap.
+  QuickAction? get again =>
+      taken.isEmpty || last.tone != QuickTone.same ? null : last.actions.where((a) => !a.undo).firstOrNull;
+
+  int get qty => taken.fold(0, (a, r) => a + r.qty);
+
+  /// The weight, for a product that has one.
+  double? get kg => taken.any((r) => r.kg != null) ? taken.fold<double>(0, (a, r) => a + (r.kg ?? r.qty)) : null;
 }
 
 /// The cards on screen, newest first, and the running count.
@@ -78,11 +123,26 @@ class QuickLog extends ChangeNotifier {
   QuickLog({this.brief = false});
 
   final results = <QuickResult>[];
+
+  /// Every product since the log opened, the last one first.
+  final products = <QuickProduct>[];
   final _busy = <QuickResult>{};
   int count = 0;
   bool _closed = false;
 
-  void add(QuickResult r) {
+  int get waiting => products.where((p) => p.waiting != null).length;
+
+  static String _key(String code) => code.replaceFirst(RegExp(r'^0+'), '');
+
+  /// [barcode]: what was scanned, to tell apart what wasn't found.
+  void add(QuickResult r, {String? barcode}) {
+    final code = r.code ?? barcode;
+    if (code != null) {
+      final k = products.indexWhere((p) => p.key == _key(code));
+      final p = k < 0 ? QuickProduct(_key(code), r, barcode) : products.removeAt(k);
+      products.insert(0, p);
+      _note(p, r);
+    }
     final changed = r.tone != QuickTone.miss && r.tone != QuickTone.same;
     bool stays(QuickResult x) =>
         x.tone == QuickTone.offer || !changed && (x.tone == QuickTone.done || x.tone == QuickTone.added);
@@ -93,12 +153,36 @@ class QuickLog extends ChangeNotifier {
     _tell();
   }
 
+  void _note(QuickProduct p, QuickResult r) {
+    p.last = r;
+    if (r.tone == QuickTone.offer) {
+      p.waiting = r;
+    } else if (r.tone == QuickTone.done || r.tone == QuickTone.added) {
+      p.waiting = null;
+      p.taken.add(r);
+    }
+  }
+
+  /// Takes back everything that was taken of [p] here, the newest first.
+  Future<void> takeBack(QuickProduct p) async {
+    for (final r in p.taken.reversed.toList()) {
+      final undo = r.actions.where((a) => a.undo).firstOrNull;
+      if (undo != null) await run(r, undo);
+    }
+  }
+
   /// Runs a card's action once, and puts its answer in the same place.
   Future<void> run(QuickResult r, QuickAction action) async {
-    if (!results.contains(r) || !_busy.add(r)) return;
+    final p = products.where((p) => p.last == r || p.waiting == r || p.taken.contains(r)).firstOrNull;
+    if (p == null && !results.contains(r) || !_busy.add(r)) return;
     try {
       final next = await action.run();
       count += next.count;
+      if (p != null) {
+        p.taken.remove(r);
+        if (p.waiting == r) p.waiting = null;
+        _note(p, next);
+      }
       final k = results.indexOf(r);
       if (k >= 0) results[k] = next;
       _tell();
@@ -142,9 +226,34 @@ Future<({ListItem? row, Grown? grown, Future<void> Function() undo})> addOne(Str
   );
 }
 
+/// What was scanned into the list since the camera opened: the undos of each product, oldest first.
+class ListScans {
+  final _undos = <String, List<Future<void> Function()>>{};
+
+  bool has(Product p) => _undos.containsKey(p.code);
+
+  /// Takes back one of [code]. One pack is like another, so whichever card asks, the last add goes first: each undo
+  /// knows how much there was before it, and that holds only in this order. False when nothing changed, because the
+  /// partner bought or removed it meanwhile.
+  Future<bool> undoOne(String code) async {
+    final all = _undos[code];
+    if (all == null || all.isEmpty) return false;
+    double open() => ShoppingList.instance.items
+        .where((x) => !x.done && x.code == code)
+        .fold(0, (a, x) => a + (x.kg ?? x.qty.toDouble()));
+    final before = open();
+    final undoing = all.removeLast()();
+    final changed = open() != before; // the change is made at once, only the saving goes on
+    await undoing;
+    return changed;
+  }
+}
+
 /// Puts a scanned product on the list, as a card.
-Future<QuickResult> scanToList(Product p, {String? price, String? note}) async {
+Future<QuickResult> scanToList(Product p, {required ListScans scans, String? price, String? note}) async {
+  final undos = scans._undos.putIfAbsent(p.code, () => []);
   final added = await addOne(p.name, code: p.code);
+  undos.add(added.undo);
   final grown = added.grown;
   late final QuickResult r;
   return r = QuickResult(
@@ -156,18 +265,16 @@ Future<QuickResult> scanToList(Product p, {String? price, String? note}) async {
     status: grown == null ? 'נוסף' : alreadyOnListText(grown, weighted: p.weighted),
     tone: QuickTone.done,
     count: 1,
+    weighted: p.weighted,
     actions: [
-      QuickAction('בטל', () async {
-        await added.undo();
-        return r.undone();
-      })
+      QuickAction.undo(() async => await scans.undoOne(p.code) ? r.undone() : r.undone('הרשימה השתנתה בינתיים'))
     ],
   );
 }
 
 /// A product scanned again while the camera is still open. The camera may just have lost sight of it for a moment, so
 /// nothing changes without a tap.
-QuickResult scannedAgain(Product p, {String? price}) {
+QuickResult scannedAgain(Product p, {required ListScans scans, String? price}) {
   final row = ShoppingList.instance.items.where((x) => !x.done && x.code == p.code).firstOrNull;
   return QuickResult(
     name: p.name,
@@ -176,7 +283,7 @@ QuickResult scannedAgain(Product p, {String? price}) {
     cat: p.cats.firstOrNull,
     status: row == null ? 'לא ברשימה' : 'כבר ברשימה, ${amountText(row.qty, row.kg, weighted: p.weighted)}',
     tone: QuickTone.same,
-    actions: [QuickAction(row == null ? 'הוסף' : 'עוד אחד', () => scanToList(p, price: price))],
+    actions: [QuickAction(row == null ? 'הוסף' : 'עוד אחד', () => scanToList(p, scans: scans, price: price))],
   );
 }
 
@@ -279,3 +386,8 @@ class QuickRise extends StatelessWidget {
         child: child,
       );
 }
+
+typedef ScanLine = ({String code, int qty, double? kg});
+
+/// The cost of each line when they are bought together, deals included; null without a price.
+typedef ScanCosts = List<double?> Function(List<ScanLine>);

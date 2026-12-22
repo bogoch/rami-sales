@@ -160,7 +160,9 @@ void main() {
           home: ScanManyScreen(onCode: onCode, countText: (n) => 'נוספו $n', clock: () => now)));
     }
 
-    Future<QuickResult> toList(String c) => scanToList(catalog.scanned(c)!, price: '₪7');
+    late ListScans scans;
+    setUp(() => scans = ListScans());
+    Future<QuickResult> toList(String c) => scanToList(catalog.scanned(c)!, scans: scans, price: '₪7');
     Future<void> settle(WidgetTester t) async {
       await t.pump();
       await t.pump(const Duration(milliseconds: 300));
