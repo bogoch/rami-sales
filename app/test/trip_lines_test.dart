@@ -92,6 +92,16 @@ void main() {
     expect(sl.items.where((i) => !i.done).map((i) => i.name), unorderedEquals(['חלב 3%', 'לחם']));
   });
 
+  test('a name with invisible direction marks is the same product', () async {
+    SharedPreferences.setMockInitialValues({});
+    final sl = ShoppingList();
+    await sl.load();
+    await sl.addItem('\u200fלחם');
+    expect(tripLinesToAdd(sl.items, const [TripLine('\u200fלחם'), TripLine('לחם\u200e')]), isEmpty);
+    expect(await sl.addTripLines(const [TripLine('\u202bגבינה'), TripLine('גבינה')]), hasLength(1));
+    expect(sl.isOpen('גבינה', null), isTrue);
+  });
+
   test('lastWithLines picks the newest trip that kept its lines', () {
     final b = Budget()
       ..trips = [

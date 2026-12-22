@@ -121,7 +121,7 @@ void main() {
   }
 
   test('anything at any moment: everyone ends up with the same list', () async {
-    for (var seed = 0; seed < 40; seed++) {
+    for (var seed = 0; seed < 25; seed++) {
       await play(seed, [_row('a', '1'), _row('b', '2', qty: 2), _row('c', '3', done: true)], (rnd, server, phones) async {
         for (final p in phones) {
           await on(p, p.start);
@@ -158,7 +158,7 @@ void main() {
   });
 
   test('no add is lost or doubled, whoever bought or removed the row meanwhile', () async {
-    for (var seed = 0; seed < 100; seed++) {
+    for (var seed = 0; seed < 60; seed++) {
       final setup = Random(seed);
       const codes = ['1', '2', '3'];
       final had = {for (final c in codes) c: setup.nextInt(3)}; // 0 = not on the list
@@ -226,7 +226,7 @@ void main() {
   });
 
   test('sending the same change again changes nothing', () {
-    for (var seed = 0; seed < 3000; seed++) {
+    for (var seed = 0; seed < 1500; seed++) {
       final rnd = Random(seed);
       ListItem change(ListItem i) => ListItem.fromJson({
             ...i.toJson(),

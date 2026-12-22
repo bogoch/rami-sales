@@ -115,7 +115,7 @@ void main() {
       'watchlist': 7, // wrong type
       'minPct': 42.0,
       'storeName': ['wrong'],
-      'boughtCounts': '{"x": 1, "y": {"name": "לחם"}}',
+      'boughtCounts': '{"x": 1, "name:לחם": {"name": "לחם"}}',
     });
     final settings = Settings();
     await loadAll(settings);
@@ -123,7 +123,7 @@ void main() {
     expect(Budget.instance.monthly, isNull);
     expect(Recipes.instance.items.single.name, 'פסטה');
     expect(ShoppingList.instance.items.single.name, 'חלב');
-    expect(ShoppingList.instance.bought.keys, ['y']);
+    expect(ShoppingList.instance.bought.keys, ['name:לחם']);
     expect(Watchlist.instance.items, isEmpty);
     expect(settings.minPct, 42.0);
     expect(settings.storeName, 'גוש עציון');

@@ -50,6 +50,22 @@ void main() {
     expect(count(sl, '1'), 0);
   });
 
+  test('counts saved under a name with direction marks go on under the clean name', () async {
+    SharedPreferences.setMockInitialValues({
+      'boughtCounts': jsonEncode({
+        'name:\u200fלחם': {'name': '\u200fלחם', 'code': null, 'n': 5},
+        'name:לחם': {'name': 'לחם', 'code': null, 'n': 2},
+        'name:\u200fחלה': {'name': '\u200fחלה', 'code': null, 'n': 1},
+        '1': {'name': 'חלב', 'code': '1', 'n': 3},
+      }),
+    });
+    final sl = await fresh();
+    expect(sl.bought.map((k, v) => MapEntry(k, v.count)), {'name:לחם': 5, 'name:חלה': 1, '1': 3});
+    await sl.addItem('לחם');
+    await sl.toggleDone(sl.items.single.id);
+    expect(sl.bought['name:לחם']!.count, 6);
+  });
+
   test('untick restores the earlier purchase history', () async {
     final last = DateTime.now().subtract(const Duration(days: 10)).millisecondsSinceEpoch;
     SharedPreferences.setMockInitialValues({

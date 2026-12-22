@@ -397,7 +397,9 @@ class ShoppingList extends ChangeNotifier {
             final out = <String, Staple>{};
             for (final e in (jsonDecode(b) as Map<String, dynamic>).entries) {
               try {
-                out[e.key] = Staple.fromJson(e.value as Map<String, dynamic>);
+                // by today's key: an older version kept direction marks in the name, which made two of one product
+                final s = Staple.fromJson(e.value as Map<String, dynamic>);
+                if (s.count >= (out[s.key]?.count ?? 0)) out[s.key] = s;
               } catch (_) {
                 // one broken count shouldn't drop the rest
               }
@@ -466,7 +468,7 @@ class ShoppingList extends ChangeNotifier {
       for (final f in fresh) {
         if (!want.contains(f.line)) continue;
         final l = f.line;
-        list.add(ListItem(id: f.id, name: l.name, code: l.code, qty: l.kg == null ? l.qty : 1, kg: l.kg, by: me));
+        list.add(ListItem(id: f.id, name: _cleanName(l.name), code: l.code, qty: l.kg == null ? l.qty : 1, kg: l.kg, by: me));
       }
     });
     return [for (final f in fresh) f.id];
@@ -985,7 +987,7 @@ class Staple {
 /// A row ticked in the cart counts too: it means "we already have it".
 List<TripLine> tripLinesToAdd(List<ListItem> list, List<TripLine> lines) {
   bool same(String? code, String name, String? c2, String n2) =>
-      code != null ? code == c2 : c2 == null && name.trim() == n2.trim();
+      code != null ? code == c2 : c2 == null && _cleanName(name).trim() == _cleanName(n2).trim();
   final out = <TripLine>[];
   for (final l in lines) {
     if (list.any((i) => same(l.code, l.name, i.code, i.name))) continue;
