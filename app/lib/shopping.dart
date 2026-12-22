@@ -678,11 +678,17 @@ class ShoppingList extends ChangeNotifier {
 
   /// Replaces an item with another product (a cheaper alternative, or a deal for free text), keeping its quantity.
   /// When that product is already open on the list, the quantities are merged into one row.
-  Future<void> replaceItem(String id, String name, String code) => _apply((list) {
+  /// A weight carries over only to a product that is also sold by weight ([weighted]).
+  Future<void> replaceItem(String id, String name, String code, {required bool weighted}) => _apply((list) {
         final x = list.where((x) => x.id == id).firstOrNull;
         if (x == null) return;
+        if (!weighted && x.kg != null) {
+          x.kg = null;
+          x.qty = 1; // the weight stood instead of a count: one pack
+        }
         final same = list.where((o) => o.id != id && !o.done && o.code == code).firstOrNull;
         if (same != null && !x.done) {
+          if (weighted && (x.kg != null || same.kg != null)) same.kg = same.amount + x.amount;
           same.qty += x.qty;
           same.ts = DateTime.now().millisecondsSinceEpoch;
           list.removeWhere((o) => o.id == id);

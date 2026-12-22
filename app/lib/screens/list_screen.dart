@@ -214,7 +214,7 @@ class _ListScreenState extends State<ListScreen> {
           api: widget.api,
           dealsById: _dealsById,
           catalog: _catalog,
-          onReplace: (q) => sl.replaceItem(i.id, q.name, q.code),
+          onReplace: (q) => sl.replaceItem(i.id, q.name, q.code, weighted: q.weighted),
           footer: _NoteTile(item: i));
       return;
     }
@@ -1485,7 +1485,8 @@ class _TextItemSheet extends StatelessWidget {
                 trailing: TextButton(
                   onPressed: () {
                     Haptics.commit();
-                    sl.replaceItem(item.id, d.best.name, d.best.code);
+                    sl.replaceItem(item.id, d.best.name, d.best.code,
+                        weighted: catalog?.byCode[d.best.code]?.weighted ?? false);
                     Navigator.of(context).pop();
                   },
                   child: const Text('בחר'),
@@ -1504,7 +1505,7 @@ class _TextItemSheet extends StatelessWidget {
                 trailing: TextButton(
                   onPressed: () {
                     Haptics.commit();
-                    sl.replaceItem(item.id, e.p.name, e.p.code);
+                    sl.replaceItem(item.id, e.p.name, e.p.code, weighted: e.p.weighted);
                     Navigator.of(context).pop();
                   },
                   child: const Text('בחר'),
