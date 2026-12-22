@@ -128,6 +128,8 @@ final _prefs = <String, Object>{
     {'type': 'cat', 'value': 'dairy', 'label': 'חלב וגבינות'},
   ]),
   'trips': jsonEncode([
+    // a month earlier, so the budget sheet compares months
+    {'at': DateTime(2026, 11, 18).millisecondsSinceEpoch, 'total': 2980.4, 'saved': 120, 'n': 3},
     {
       'at': DateTime(2026, 12, 18).millisecondsSinceEpoch, 'total': 1234.5, 'saved': 210.3, 'n': 1, 'paid': 1301.2,
       'items': [
