@@ -41,7 +41,7 @@ void main() {
   // no product photos in tests (they need a cache folder)
   CachedNetworkImageProvider.defaultCacheManager = _NoPhotos();
 
-  testWidgets('large text on a narrow phone: one short line under the sum', (t) => http.runWithClient(() async {
+  testWidgets('large text on a narrow phone: one short line under the sum, as always', (t) => http.runWithClient(() async {
         SharedPreferences.setMockInitialValues({});
         t.view.devicePixelRatio = 1;
         t.view.physicalSize = const Size(480, 844); // still narrow for ×2 text, and room for the test font's wide letters;
@@ -52,7 +52,7 @@ void main() {
         await ShoppingList.instance.addItem('חלב', code: '1');
         await ShoppingList.instance.addItem('נרות');
         await t.runAsync(() => Api().catalog(settings.storeId));
-        for (final (scale, short) in [(1.0, false), (2.0, true)]) {
+        for (final scale in [1.0, 2.0]) {
           await t.pumpWidget(MaterialApp(
               builder: (context, child) => MediaQuery(
                   data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child!),
@@ -62,8 +62,7 @@ void main() {
             await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
             await t.pump(const Duration(milliseconds: 100));
           }
-          expect(find.text('2 פריטים · אחד בלי מחיר'), short ? findsOneWidget : findsNothing);
-          expect(find.text('אחד בלי מחיר'), short ? findsNothing : findsOneWidget);
+          expect(find.text('משוער · אחד בלי מחיר'), findsOneWidget); // a partial sum says so
         }
         await t.pumpWidget(const SizedBox());
       }, () => MockClient((req) async => req.url.path.contains('/catalog/')

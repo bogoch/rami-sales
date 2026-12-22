@@ -89,9 +89,12 @@ void main() {
         home: Directionality(
             textDirection: TextDirection.rtl, child: ListScreen(settings: settings, api: Api(), file: null))));
     await t.pump(const Duration(milliseconds: 500));
-    await t.tap(find.text('חלב').last);
+    await t.tap(find.byKey(ValueKey('tick-${sl.items.single.id}')));
     await t.pump(const Duration(milliseconds: 50));
-    await t.tap(find.byTooltip('מחק')); // still drawn as an open row
+    await t.drag(find.text('חלב').last, const Offset(500, 0)); // still drawn as an open row
+    for (var k = 0; k < 6; k++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(sl.items, isEmpty);

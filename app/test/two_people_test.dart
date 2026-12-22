@@ -442,8 +442,8 @@ void main() {
     onServer('the list has one button for it, beside "בעגלה", only when something is in the cart', (t) async {
       await start(t, [_row('1'), _row('2')], list());
       expect(find.text('סיימתי'), findsNothing);
-      await t.tap(find.text('מוצר 1'));
-      await t.tap(find.text('מוצר 2')); // nothing left to pick: no store-mode button either
+      await t.tap(find.byKey(const ValueKey('tick-1')));
+      await t.tap(find.byKey(const ValueKey('tick-2'))); // nothing left to pick: no store-mode button either
       await settle(t);
       final b = find.ancestor(of: find.text('סיימתי'), matching: find.bySubtype<FilledButton>());
       expect(b, findsOneWidget);

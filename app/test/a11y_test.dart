@@ -493,9 +493,6 @@ void main() {
           if (!r.passed) problems.addAll(r.reason!.split('SemanticsNode#').where((p) => p.trim().isNotEmpty));
         }
         semantics.dispose();
-        // Known: the two one-line links inside a list row are about 26-42 high. Making them 48 makes every such row
-        // taller, which is a design change.
-        problems.removeWhere((p) => p.contains('expected tap target') && RegExp('יש דומה זול|הוסיפו ').hasMatch(p));
         expect(problems, isEmpty, reason: problems.join('\n'));
 
         // then large system text on a narrow phone: nothing spills or breaks
@@ -533,7 +530,7 @@ void main() {
           t.platformDispatcher.textScaleFactorTestValue = scale;
           await t.pump();
           await t.pump(const Duration(milliseconds: 500));
-          final head = find.textContaining(RegExp(r'^הערכה: ₪[\d.,]+$'));
+          final head = find.descendant(of: find.byKey(const ValueKey('total')), matching: find.textContaining(RegExp(r'^₪[\d.,]+$')));
           expect(head, findsOneWidget);
           final text = t.renderObject<RenderParagraph>(find.descendant(of: head, matching: find.byType(RichText)));
           final need = text.getMaxIntrinsicWidth(double.infinity);
