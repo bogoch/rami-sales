@@ -39,7 +39,8 @@ class ListScreen extends StatefulWidget {
   final Settings settings;
   final Api api;
   final DealsFile? file;
-  const ListScreen({super.key, required this.settings, required this.api, required this.file});
+  final int loads; // goes up each time the deals came from the network
+  const ListScreen({super.key, required this.settings, required this.api, required this.file, this.loads = 0});
 
   @override
   State<ListScreen> createState() => _ListScreenState();
@@ -145,17 +146,25 @@ class _ListScreenState extends State<ListScreen> {
   void _loadCatalog() {
     final store = widget.settings.storeId;
     _loadingCatalog = true;
-    widget.api.catalog(store).then((c) {
-      if (mounted && store == widget.settings.storeId) {
+    _showCatalogs(store).whenComplete(() => _loadingCatalog = false);
+    widget.api.history(store).then((h) {
+      if (mounted && store == widget.settings.storeId) setState(() => _history = h);
+    }).catchError((_) {});
+  }
+
+  /// The saved prices at once, then the current ones.
+  Future<void> _showCatalogs(String store) async {
+    try {
+      await for (final c in widget.api.catalogs(store, have: _catalog)) {
+        if (_catalog != null) await Fingers.up();
+        if (!mounted || store != widget.settings.storeId) return;
+        if (identical(_catalog, c)) continue;
         setState(() {
           _catalog = c;
           _resetCaches();
         });
       }
-    }).catchError((_) {}).whenComplete(() => _loadingCatalog = false);
-    widget.api.history(store).then((h) {
-      if (mounted && store == widget.settings.storeId) setState(() => _history = h);
-    }).catchError((_) {});
+    } catch (_) {}
   }
 
   /// The unit price moved by 5%+ since the item was put on the list (a deal started or ended, a price change).
@@ -193,7 +202,9 @@ class _ListScreenState extends State<ListScreen> {
       _resetCaches();
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
-    if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
+    // new data, or the network is back and these prices are an older saved copy (or none)
+    final check = widget.loads != old.loads || (g0 != null && g1 != null && g0 != g1);
+    if (_store != widget.settings.storeId || (check && (_catalog == null || _catalog!.generated != g1))) {
       if (_store != widget.settings.storeId) _catalog = null; // totals from the old store would be wrong
       _store = widget.settings.storeId;
       _loadCatalog();

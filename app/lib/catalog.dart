@@ -30,7 +30,8 @@ class Product {
 class Catalog {
   final List<Product> products;
   final Map<String, Product> byCode;
-  Catalog(this.products) : byCode = {for (final p in products) p.code: p};
+  final DateTime? generated; // when the file was built; the store's deals file carries the same time
+  Catalog(this.products, {this.generated}) : byCode = {for (final p in products) p.code: p};
 
   /// A scanned barcode: exact first, then the same number with or without leading zeros
   /// (a 12-digit UPC-A on the pack is the 13-digit EAN "0…" in the price files, and the other way round).
@@ -70,7 +71,7 @@ class Catalog {
         iShrink < 0 || row.length <= iShrink || row[iShrink] is! List ? null : _shrink(row[iShrink] as List),
       ));
     }
-    return Catalog(out);
+    return Catalog(out, generated: DateTime.tryParse('${j['generated']}')?.toLocal());
   }
 
   static ({double from, double to, double pct, String at})? _shrink(List s) {

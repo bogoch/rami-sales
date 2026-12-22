@@ -3,7 +3,7 @@
 // meaningful-only haptics, and respect for reduced-motion settings.
 import 'dart:ui';
 
-import 'package:flutter/gestures.dart' show kTouchSlop;
+import 'package:flutter/gestures.dart' show GestureBinding, kTouchSlop;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/physics.dart';
@@ -234,6 +234,30 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
         child: widget.child,
       ),
     );
+  }
+}
+
+/// Knows when a finger is on the screen, so data that arrives by itself doesn't move things under it.
+class Fingers {
+  static final _down = <int>{};
+
+  static void _onPointer(PointerEvent e) {
+    if (e is PointerDownEvent) _down.add(e.pointer);
+    if (e is PointerUpEvent || e is PointerCancelEvent) _down.remove(e.pointer);
+  }
+
+  static void watch() => GestureBinding.instance.pointerRouter.addGlobalRoute(_onPointer);
+
+  static void unwatch() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_onPointer);
+    _down.clear();
+  }
+
+  /// Returns once nothing touches the screen (at most ten seconds, in case a release was never reported).
+  static Future<void> up() async {
+    for (var i = 0; i < 40 && _down.isNotEmpty; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
   }
 }
 

@@ -25,7 +25,8 @@ class PricesScreen extends StatefulWidget {
   final Settings settings;
   final Api api;
   final DealsFile? file;
-  const PricesScreen({super.key, required this.settings, required this.api, required this.file});
+  final int loads; // goes up each time the deals came from the network
+  const PricesScreen({super.key, required this.settings, required this.api, required this.file, this.loads = 0});
 
   @override
   State<PricesScreen> createState() => _PricesScreenState();
@@ -55,7 +56,9 @@ class _PricesScreenState extends State<PricesScreen> {
       _dealsById = liveDealsById(widget.file?.deals ?? const []);
     }
     final g0 = old.file?.generated, g1 = widget.file?.generated;
-    if (_store != widget.settings.storeId || (g0 != null && g1 != null && g0 != g1)) {
+    // new data, or the network is back and these prices are an older saved copy (or none)
+    final check = widget.loads != old.loads || (g0 != null && g1 != null && g0 != g1);
+    if (_store != widget.settings.storeId || (check && (_catalog == null || _catalog!.generated != g1))) {
       if (_store != widget.settings.storeId) _catalog = null; // don't show the old store's prices meanwhile
       _store = widget.settings.storeId;
       _load();
@@ -124,10 +127,13 @@ class _PricesScreenState extends State<PricesScreen> {
     setState(() => _error = null);
     final store = widget.settings.storeId;
     try {
-      final c = await widget.api.catalog(store);
-      if (mounted && store == widget.settings.storeId) setState(() => _catalog = c);
+      await for (final c in widget.api.catalogs(store, have: _catalog)) {
+        if (_catalog != null) await Fingers.up();
+        if (!mounted || store != widget.settings.storeId) return;
+        if (!identical(_catalog, c)) setState(() => _catalog = c);
+      }
     } catch (_) {
-      if (mounted) setState(() => _error = 'לא הצלחתי לטעון את המחירים. בדוק את החיבור ונסה שוב.');
+      if (mounted && store == widget.settings.storeId && _catalog == null) setState(() => _error = 'לא הצלחתי לטעון את המחירים. בדוק את החיבור ונסה שוב.');
     }
   }
 

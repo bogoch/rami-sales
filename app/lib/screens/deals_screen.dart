@@ -38,6 +38,7 @@ class DealsScreen extends StatefulWidget {
 class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   DealsFile? _file;
   DateTime? _loadedAt;
+  DateTime _shownAt = DateTime.now(); // when _file was put on screen
   List<ProductCategory> _cats = [];
   bool _loading = true;
   /// The first-run threshold notice, so the swipe tip waits for it instead of queueing behind it.
@@ -45,6 +46,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   bool _tipPending = false;
   String? _error;
   bool _fromCache = false;
+  int _run = 0; // the newest _load owns the screen
+  int _loads = 0; // the network answered, or the app came back: the list and prices tabs check theirs
+  bool _catsChecked = false; // the saved categories were compared with the current ones
   String _query = '';
   final _searchCtl = TextEditingController();
   String? _group; // selected category group, null = all
@@ -78,6 +82,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    Fingers.watch();
     _loadedStore = s.storeId;
     s.addListener(_onSettings);
     widget.updater.addListener(_onSettings);
@@ -163,9 +168,16 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     // Android keeps the app alive in the background for days: look for a new version when it comes back.
     if (state == AppLifecycleState.resumed) {
       widget.updater.check();
-      // a file loaded days ago is still on screen: fetch the current one (the pipeline publishes every 3 hours)
+      // a file loaded days ago is still on screen: fetch the current one (the pipeline publishes every 3 hours).
+      // Opened without reception (saved copy, or nothing at all): try again every time
       final at = _loadedAt;
-      if (!_loading && at != null && DateTime.now().difference(at) >= const Duration(hours: 1)) _load();
+      if (!_loading) {
+        if (_fromCache || at == null || DateTime.now().difference(at) >= const Duration(hours: 1)) {
+          _load();
+        } else {
+          setState(() => _loads++); // the deals got through, but maybe the bigger price file didn't
+        }
+      }
       ShoppingList.instance.pull(); // on any tab: changes made without reception go out as soon as the app is back
       if (_tab == 2) ShoppingList.instance.startPolling();
     } else if (state == AppLifecycleState.paused) {
@@ -175,6 +187,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    Fingers.unwatch();
     _searchCtl.dispose();
     WidgetsBinding.instance.removeObserver(this);
     notificationTabRequested.removeListener(_onNotificationTap);
@@ -197,6 +210,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     if (s.storeId != _loadedStore) {
       _loadedStore = s.storeId;
       _file = null;
+      _loadedAt = null;
+      _fromCache = false;
       _load();
     } else {
       setState(() {});
@@ -204,28 +219,59 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// With nothing on screen the copy saved on the phone is shown at once; the current file replaces it when it
+  /// arrives, and only then the widget, the price memory and the first-run threshold are updated.
   Future<void> _load({bool manual = false}) async {
     final store = s.storeId;
+    final run = ++_run;
+    // the store changed, or another load started, while this one was waiting
+    bool left() => !mounted || run != _run || store != s.storeId;
     setState(() {
       _loading = true;
       _error = null;
     });
+    final current = widget.api.deals(store)..ignore(); // an error is handled below, when it is awaited
+    if (_file == null) {
+      final saved = await savedUnless(current, widget.api.savedDeals(store));
+      final cats = saved != null && _cats.isEmpty ? await savedUnless(current, widget.api.savedCategories()) : null;
+      if (left()) return;
+      if (saved != null) {
+        if (cats != null) CategoryStyles.load(cats);
+        shownDealsStore = saved.store;
+        shownDealsSettings = s;
+        setState(() {
+          _file = saved;
+          _shownAt = DateTime.now();
+          if (cats != null) _cats = cats;
+        });
+        _onNotificationTap();
+      }
+    }
     try {
-      final r = await widget.api.deals(store);
+      final r = await current;
       var cats = _cats;
       if (cats.isEmpty) {
         try {
           cats = await widget.api.categories();
+          _catsChecked = !r.fromCache;
         } catch (_) {}
       }
-      // the store changed while this was loading: a newer _load owns the screen
-      if (!mounted || store != s.storeId) return;
+      if (_file != null) await Fingers.up();
+      if (left()) return;
       if (manual && r.fromCache && _file != null) _refreshFailed();
       CategoryStyles.load(cats);
-      if (_file != null && r.data.generated != _file!.generated) invalidateCatalogs(); // new data published
+      if (!r.fromCache) dropOldPrices(store, r.data.generated);
       setState(() {
-        _file = r.data;
-        if (!r.fromCache) _loadedAt = DateTime.now();
+        // the same file again: keep the one on screen, so nothing that depends on it is worked out anew
+        // (on another day it is: some of its deals ended)
+        if (_file?.generated != r.data.generated || !DateUtils.isSameDay(_shownAt, DateTime.now())) {
+          _file = r.data;
+          _shownAt = DateTime.now();
+        }
+        if (!r.fromCache) {
+          _loadedAt = DateTime.now();
+          _loads++;
+        }
         _fromCache = r.fromCache;
         _cats = cats;
         _loading = false;
@@ -237,14 +283,31 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       updateHomeWidget(r.data, s);
       recordBestSeenFromDeals(r.data, s);
       _onNotificationTap();
+      if (!r.fromCache && !_catsChecked) _checkCategories();
     } catch (e) {
-      if (!mounted || store != s.storeId) return;
+      if (left()) return;
       if (_file != null) _refreshFailed(); // the error text only shows when there's nothing on screen
       setState(() {
         _error = 'לא הצלחתי לטעון את המבצעים.\nבדוק את החיבור לאינטרנט.';
         _loading = false;
       });
       _onNotificationTap();
+    }
+  }
+
+  /// The saved categories are on screen: replace them if the site has others.
+  Future<void> _checkCategories() async {
+    _catsChecked = true;
+    try {
+      final cats = await widget.api.categories();
+      String key(List<ProductCategory> l) => [for (final c in l) '${c.id}|${c.name}|${c.group}'].join('\n');
+      if (cats.isEmpty || key(cats) == key(_cats)) return;
+      await Fingers.up();
+      if (!mounted) return;
+      CategoryStyles.load(cats);
+      setState(() => _cats = cats);
+    } catch (_) {
+      _catsChecked = false; // next load
     }
   }
 
@@ -354,6 +417,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                     [
                       'סניף ${s.storeName}',
                       if (file != null) 'עודכן ${_relTime(file.generated)}',
+                      if (file != null && _loading) 'מתעדכן…',
                     ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -513,8 +577,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       child: Scaffold(
         body: IndexedStack(index: _tab, children: [
           deals,
-          tab(1, () => PricesScreen(settings: s, api: widget.api, file: file)),
-          tab(2, () => ListScreen(settings: s, api: widget.api, file: file)),
+          tab(1, () => PricesScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+          tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
           tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
         ]),
         bottomNavigationBar: NavigationBar(

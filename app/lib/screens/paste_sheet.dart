@@ -33,7 +33,7 @@ Future<List<LineAdded>?> showPasteSheet(
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => PasteSheet(text: text, catalog: api.catalog(settings.storeId), deals: deals, skip: skip, onInvite: onInvite),
+      builder: (_) => PasteSheet(text: text, catalog: api.catalogs(settings.storeId).first, deals: deals, skip: skip, onInvite: onInvite),
     );
 
 /// One line of the message and what is chosen for it.
