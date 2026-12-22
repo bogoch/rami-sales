@@ -26,3 +26,4 @@
 - 20:03 20:06 · Yonatan: app feels crowded → task 14 (calm deals, opus) + 06d (calm list rows), held for his OK; 09 dropped
 - 20:03 M1 · opus · built · build 279k · 729 tests pass; review running
 - 20:04 20:04 · Yonatan: calmer design in another session → 14 and 06d stopped
+- 20:07 M1 review 168k: logic fix → builder. #12 fixed (763 tests), re-review
