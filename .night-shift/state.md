@@ -41,3 +41,4 @@
 - 20:30 #13 · build 260k then 283k, review 171k then ? · ship (reviewer: worst case harmless)
 - 20:32 #08 landed cbd304d (792 tests) · 13 merged on top and verified locally (827 tests), waits for his OK
 - 20:32 #06 review ?: total bar small fix, fold small fix (undo state), slots dropped (false claim with min basket + clutter) → builder
+- 20:37 Whole-night review: ? tokens, 8 findings, ship; 6 of them → task 15 (opus)
