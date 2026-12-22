@@ -135,7 +135,10 @@ final _histories = <String, _Kept<PriceHistory>>{};
 /// was loaded before that. Files still on their way stay (on a slow start all are downloaded together, once).
 void dropOldPrices(String storeId, DateTime generated) {
   bool old(_Kept v) => v.got != null && (v.offline || v.at.isBefore(generated));
-  _catalogs.removeWhere((id, v) => old(v) || (id == storeId && v.got != null && v.got!.data.generated != generated));
+  _catalogs.removeWhere((id, v) {
+    final built = id == storeId ? v.got?.data.generated : null;
+    return built == null ? old(v) : v.offline || built != generated; // its own time doesn't depend on the phone's clock
+  });
   _histories.removeWhere((_, v) => old(v));
 }
 

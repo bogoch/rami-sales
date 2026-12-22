@@ -28,7 +28,7 @@ class _DealApi extends Api {
   @override
   Future<Loaded<DealsFile>> deals(String storeId) async => Loaded(DealsFile.fromJson({
         'store': storeId,
-        'generated': DateTime.now().toIso8601String(),
+        'generated': DateTime.now().subtract(const Duration(hours: 1)).toIso8601String(),
         'deals': [
           {
             'id': 'd', 'desc': 'חלב', 'pct': 50, 'save': 5, //
@@ -221,8 +221,8 @@ void main() {
 
   for (final (weighed, text) in [(true, '2 ק״ג'), (false, '\u2066×2\u2069')]) {
     testWidgets('from the deals: ${weighed ? 'sold by weight' : 'a pack of one kilo'}', (t) => http.runWithClient(() async {
-          invalidateCatalogs();
-          addTearDown(invalidateCatalogs);
+          forgetPrices();
+          addTearDown(forgetPrices);
           const paths = MethodChannel('plugins.flutter.io/path_provider'); // pictures are kept in files
           t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) => Completer<Object?>().future);
           addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));

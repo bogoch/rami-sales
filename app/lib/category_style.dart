@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -68,10 +69,16 @@ const _catIcons = <String, String>{
 class CategoryStyles {
   static final Map<String, String> _groupOf = {};
 
+  /// Goes up when [load] brought other groups, so what was worked out from the old ones can be redone.
+  static int version = 0;
+
   static void load(List<ProductCategory> cats) {
+    final groups = {for (final c in cats) c.id: c.group};
+    if (mapEquals(groups, _groupOf)) return;
     _groupOf
       ..clear()
-      ..addEntries(cats.map((c) => MapEntry(c.id, c.group)));
+      ..addAll(groups);
+    version++;
   }
 
   static String? groupOfCat(String? catId) => catId == null ? null : _groupOf[catId];

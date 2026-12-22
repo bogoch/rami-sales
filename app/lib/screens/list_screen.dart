@@ -56,6 +56,9 @@ class _ListScreenState extends State<ListScreen> {
 
   /// The same deals for the paste sheet, which can be open while they load (a list shared to a closed app).
   late final _dealsNow = ValueNotifier(_dealsById);
+  /// Goes up after the prices, deals or departments changed: store mode is another route and redraws on it.
+  final _pricesNow = ValueNotifier(0);
+  int _catsVersion = CategoryStyles.version;
   late String _store = widget.settings.storeId;
   late String _hiddenKey = _skipKey;
 
@@ -156,13 +159,14 @@ class _ListScreenState extends State<ListScreen> {
   Future<void> _showCatalogs(String store) async {
     try {
       await for (final c in widget.api.catalogs(store, have: _catalog)) {
-        if (_catalog != null) await Fingers.up();
+        await Fingers.up(); // store mode may be open on top
         if (!mounted || store != widget.settings.storeId) return;
         if (identical(_catalog, c)) continue;
         setState(() {
           _catalog = c;
           _resetCaches();
         });
+        _pricesNow.value++;
       }
     } catch (_) {}
   }
@@ -186,13 +190,22 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void didUpdateWidget(covariant ListScreen old) {
     super.didUpdateWidget(old);
-    if (!identical(old.file, widget.file)) {
-      final deals = _dealsById = liveDealsById(widget.file?.deals ?? const []);
-      // after the frame: an open sheet can't be rebuilt from here
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _dealsNow.value = deals;
-      });
+    final newCats = _catsVersion != CategoryStyles.version; // departments worked out without them are wrong
+    if (newCats) {
+      _catsVersion = CategoryStyles.version;
       _resetCaches();
+    }
+    if (!identical(old.file, widget.file)) {
+      _dealsById = liveDealsById(widget.file?.deals ?? const []);
+      _resetCaches();
+    }
+    if (newCats || !identical(old.file, widget.file)) {
+      // after the frame: an open sheet or store mode can't be rebuilt from here
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _dealsNow.value = _dealsById;
+        _pricesNow.value++;
+      });
     }
     if (_catalog == null && !_loadingCatalog && _store == widget.settings.storeId) {
       _loadCatalog(); // an earlier load failed (offline): try again when the tab is rebuilt
@@ -216,6 +229,7 @@ class _ListScreenState extends State<ListScreen> {
     listScanRequested.removeListener(_onScanRequest);
     sharedListText.removeListener(_onSharedText);
     _dealsNow.dispose();
+    _pricesNow.dispose();
     sl.removeListener(_changed);
     AisleOrder.instance.removeListener(_changed);
     _ctl.dispose();
@@ -359,6 +373,7 @@ class _ListScreenState extends State<ListScreen> {
     late final FluidRoute<void> route;
     route = FluidRoute(
       builder: (_) => StoreModeScreen(
+        prices: _pricesNow,
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
         cost: (i) {

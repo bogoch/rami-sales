@@ -151,9 +151,21 @@ Future<http.Response> _server(http.Request req) async {
   return http.Response('', 404);
 }
 
-Future<void> _settle(WidgetTester t) async {
+/// Waits until the prices and their history are in, and [shows] is on screen, then lets the entrances and fades end.
+/// The files are parsed in an isolate, in real time: how long that takes depends on the machine, so there is no
+/// fixed wait (both are kept in memory, so asking here doesn't load them again).
+Future<void> _settle(WidgetTester t, {String? shows}) async {
+  final clock = Stopwatch()..start();
+  var waiting = 2;
+  for (final load in [Api().catalog('23'), Api().history('23')]) {
+    load.then<void>((_) => waiting--, onError: (_) => waiting--);
+  }
+  while (waiting > 0 || (shows != null && find.text(shows).evaluate().isEmpty)) {
+    if (clock.elapsed > const Duration(seconds: 30)) fail('never settled: ${shows ?? ''}, $waiting files on their way');
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+    await t.pump(const Duration(milliseconds: 50));
+  }
   for (var i = 0; i < 3; i++) {
-    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5))); // files are parsed in an isolate
     await t.pump(const Duration(milliseconds: 400));
   }
 }
@@ -306,16 +318,16 @@ void main() {
             final settings = Settings();
             ShoppingList.debugCanShare = true;
             await loadAll(settings);
-            invalidateCatalogs();
+            forgetPrices();
             await t.pumpWidget(ValueListenableBuilder(
               valueListenable: _scaler,
               builder: (context, scaler, app) =>
                   MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: scaler), child: app!),
               child: RamiSalesApp(settings: settings, api: Api(), updater: Updater()),
             ));
-            await _settle(t);
+            await _settle(t, shows: _sign['deals']);
             await _screens[screen]!(t);
-            expect(find.text(_sign[screen]!), findsWidgets);
+            await _settle(t, shows: _sign[screen]);
             await checks(t);
             await t.pumpWidget(const SizedBox());
             ShoppingList.instance.stopPolling();

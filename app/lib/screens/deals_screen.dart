@@ -658,7 +658,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     if (grown != null && it.unit == 'kg' && it.regPU == it.regular) {
       // sold by weight, or a pack of one kilo: only the catalog tells
       weighted = await widget.api
-          .catalog(s.storeId)
+          .catalogs(s.storeId)
+          .first // the saved copy knows it too
           .timeout(const Duration(seconds: 2))
           .then((c) => c.byCode[it.code]?.weighted ?? false, onError: (_) => false);
     }

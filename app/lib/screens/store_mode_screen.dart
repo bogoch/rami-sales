@@ -69,6 +69,8 @@ ScanAction scanAction(String code, List<ListItem> items,
 
 /// "אני בסופר": the open list in store order, big rows to tick with a thumb, and the screen stays on.
 class StoreModeScreen extends StatefulWidget {
+  /// Notifies when the answers of the functions below may have changed (fresh prices, deals or departments).
+  final Listenable? prices;
   final String Function(ListItem) department;
   final String? Function(ListItem) priceText; // e.g. "₪12.90 · במבצע"
   final bool Function(ListItem) onDeal;
@@ -83,6 +85,7 @@ class StoreModeScreen extends StatefulWidget {
   final ({String name, String code, bool weighted, String price})? Function(ListItem, Set<String> skip)? instead;
   const StoreModeScreen(
       {super.key,
+      this.prices,
       required this.department,
       required this.priceText,
       required this.onDeal,
@@ -103,6 +106,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     super.initState();
     WakelockPlus.enable().catchError((_) {});
     sl.addListener(_changed);
+    widget.prices?.addListener(_newPrices);
     _others = sl.fromOthers.listen(_fromOthers);
     // set in settings; read straight from storage so this screen needs nothing new from the list
     SharedPreferences.getInstance().then((p) {
@@ -118,6 +122,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   void dispose() {
     WakelockPlus.disable().catchError((_) {});
     sl.removeListener(_changed);
+    widget.prices?.removeListener(_newPrices);
     _others.cancel();
     _scroll.dispose();
     _flushLeaving();
@@ -151,6 +156,17 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   /// A tick that went into the cart: note its department and product for the learned order.
   void _ticked(ListItem i) => _walk.add((i.id, widget.department(i), productKey(i.code, i.name)));
+
+  /// What was ticked before the departments were known is learned under the right one.
+  void _newPrices() {
+    if (!mounted) return;
+    for (var k = 0; k < _walk.length; k++) {
+      final (id, _, product) = _walk[k];
+      final row = sl.items.where((x) => x.id == id).firstOrNull;
+      if (row != null) _walk[k] = (id, widget.department(row), product);
+    }
+    setState(() {});
+  }
 
   /// An undone tick doesn't count toward the walk.
   void _unticked(String id) => _walk.removeWhere((e) => e.$1 == id);
