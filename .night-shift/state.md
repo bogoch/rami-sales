@@ -1,8 +1,8 @@
-## עכשיו (02:16)
-רץ: 04+06 קליטה חלשה · 08 מצב סופר לשניים (תיקון אחרי סקירה) · M1 שיתוף הודעה לרשימה
-נכנסו: 7 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 10 תזכורות לפי הרשימה המשותפת העדכנית
-בריאות: טסטים pass (341 app, 24 pipeline) · analyze 0 errors
+## עכשיו (02:24)
+רץ: 04+06 קליטה חלשה · 05 מחירים כנים · M1 שיתוף הודעה לרשימה
+נכנסו: 8 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: 08 מצב סופר לשניים
+בריאות: טסטים pass (370 app, 24 pipeline) · analyze 0 errors
 הבא בתור: 11 לא היה על המדף · 13 נגישות · 05, 17, 18
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית stop
 
@@ -19,3 +19,4 @@
 - 02:12 02 · opus · robust shared list parsing, unknown fields kept, corrupt local list never deletes → main (review SHIP; 3-phone simulation)
 - 02:13 02 landed after a one-line merge with 07 (joinHousehold)
 - 02:16 10 · opus · Thursday/ending reminders read the shared list fresh, read-only → main 0599038 (review FIX once)
+- 02:24 08+09+16 · opus · store mode: partner's changes, no-reception strip, bottom bar → main (review FIX once, then SHIP)
