@@ -210,10 +210,21 @@ void main() {
       added = d.addTo(sl);
     });
 
-    test('added the same: their row stays', () async {
-      sl.items = [ListItem(id: 'theirs', name: 'חלב', code: 'milk', qty: 2)];
-      await WeeklyDeck.takeBack(sl, added);
-      expect((sl.items.single.id, sl.items.single.qty), ('theirs', 1));
+    for (final qty in [2, 3]) {
+      test('added the same, $qty of it: their row stays as it is', () async {
+        sl.items = [ListItem(id: 'theirs', name: 'חלב', code: 'milk', qty: qty)];
+        await WeeklyDeck.takeBack(sl, added);
+        expect((sl.items.single.id, sl.items.single.qty), ('theirs', qty));
+      });
+    }
+
+    test('they asked for 3 and we added 1: 3 stay', () async {
+      sl.items = [];
+      final d = WeeklyDeck(_cards(), catalog: _catalog, deals: _deals)..decide(false)..decide(true);
+      final one = d.addTo(sl);
+      sl.items = [ListItem(id: 'theirs', name: 'חלב', code: 'milk', qty: 3)];
+      await WeeklyDeck.takeBack(sl, one);
+      expect(sl.items.single.qty, 3);
     });
 
     test('asked for more of ours: what they asked for stays', () async {

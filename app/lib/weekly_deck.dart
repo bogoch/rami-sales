@@ -289,13 +289,14 @@ class WeeklyDeck {
     return [for (var k = 0; k < added.length; k++) (added: added[k], line: lines[k])];
   }
 
-  /// Undo of [addTo]. A row that became one with the partner's (it has their id), or that they asked for more of,
-  /// stays with what is theirs.
+  /// Undo of [addTo]. A row that became one with the partner's (it has their id) is left as it is: how much of it is
+  /// theirs isn't known. One of ours that they asked for more of stays with what they added.
   static Future<void> takeBack(ShoppingList list, DeckAdded all) async {
     final ours = <LineAdded>[], shared = <Grown>[];
     for (final (:added, :line) in all) {
       final row = list.items.where((x) => x.id == added.id).firstOrNull;
-      if (row != null && (row.done || row.amount <= (line.kg ?? line.qty))) {
+      if (row == null) continue;
+      if (row.done || row.amount <= (line.kg ?? line.qty)) {
         ours.add(added);
       } else {
         // at least the smallest amount is the partner's
