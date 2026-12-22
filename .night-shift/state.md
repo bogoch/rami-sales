@@ -14,3 +14,4 @@
 - 19:29 04 · sonnet · built 196k
 - 19:38 04 · sonnet · SHIP after small fix · build 196k, review 129k
 - 19:38 05 · sonnet · fly to list: logic fix (badge dipped on slow save), tab fade + dark snackbar ship · build 200k then 208k, review 127k
+- 19:38 02+03 · sonnet · built 179k, in review
