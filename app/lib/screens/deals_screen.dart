@@ -8,6 +8,7 @@ import '../background.dart';
 import '../best_seen.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../fly_to_list.dart';
 import '../home_widget.dart';
 import '../logic.dart';
 import '../models.dart';
@@ -542,7 +543,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                   itemBuilder: (_, i) => Appear(
                     key: ValueKey('${_segment}_${_group}_${shown[i].id}'),
                     index: i,
-                    child: SwipeActions(
+                    child: Builder(builder: (row) => SwipeActions(
                       startIcon: Icons.visibility_off_rounded,
                       startLabel: 'הסתר',
                       startColor: cs.brightness == Brightness.dark ? const Color(0xFF5B6270) : const Color(0xFF6B7280),
@@ -550,14 +551,14 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                       endLabel: 'לרשימה',
                       endColor: const Color(0xFF2E7D32),
                       onStart: () => _hideDeal(shown[i]),
-                      onEnd: () => _addToList(shown[i]),
+                      onEnd: () => _addToList(shown[i], _tileIn(row)),
                       child: DealCard(
-                        onAdd: () => _addToList(shown[i]),
+                        onAdd: (button) => _addToList(shown[i], FlyToList.rectOf(button)),
                         deal: shown[i],
                         dataDate: file!.generated,
                         storeName: s.storeName,
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),
@@ -566,7 +567,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       );
 
     final watchCount = file == null ? 0 : Watchlist.instance.matches(liveDeals(file.deals), hiddenTags: s.hiddenTags).length;
-    final listCount = ShoppingList.instance.openCount;
+    int listCount() => ShoppingList.instance.openCount;
     Widget tab(int i, Widget Function() build) => _visited.contains(i) ? build() : const SizedBox.shrink();
 
     return PopScope(
@@ -575,12 +576,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         if (!didPop) _goTab(0);
       },
       child: Scaffold(
-        body: IndexedStack(index: _tab, children: [
-          deals,
-          tab(1, () => PricesScreen(settings: s, api: widget.api, file: file, loads: _loads)),
-          tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
-          tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
-        ]),
+        body: TabFade(
+          index: _tab,
+          child: IndexedStack(index: _tab, children: [
+            deals,
+            tab(1, () => PricesScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+            tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+            tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
+          ]),
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: _goTab,
@@ -596,9 +600,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
               label: 'מחירים',
             ),
             NavigationDestination(
-              icon: Badge(isLabelVisible: listCount > 0, label: Text('$listCount'), child: const Icon(Icons.shopping_cart_outlined)),
-              selectedIcon:
-                  Badge(isLabelVisible: listCount > 0, label: Text('$listCount'), child: const Icon(Icons.shopping_cart_rounded)),
+              // one key for both: only one of them is on screen, and flights aim at it
+              icon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_outlined),
+              selectedIcon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_rounded),
               label: 'רשימה',
             ),
             NavigationDestination(
@@ -650,9 +654,25 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       ));
   }
 
-  Future<void> _addToList(Deal d) async {
+  /// Where the product picture sits in a deal card (at its start side): a swiped card's tile takes off from there.
+  Rect? _tileIn(BuildContext card) {
+    final r = FlyToList.rectOf(card);
+    if (r == null) return null;
+    final rtl = Directionality.of(card) == TextDirection.rtl;
+    final p = cardPhoto(card);
+    return Rect.fromLTWH(rtl ? r.right - 16 - p : r.left + 16, r.top + 20, p, p);
+  }
+
+  Future<void> _addToList(Deal d, Rect? from) async {
     final it = d.best;
     final qty = d.buyQty > 1 ? d.buyQty.round() : 1;
+    // before the add: the badge holds its number until the tile lands
+    FlyToList.add(context,
+        already: ShoppingList.instance.isOpen(it.name, it.code),
+        from: from,
+        // the card's own size: that photo is decoded already
+        child: ProductImage(
+            code: it.code, size: cardPhoto(context), fallback: CategoryTile.forDeal(d, size: cardPhoto(context))));
     final grown = await ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
     var weighted = false;
     if (grown != null && it.unit == 'kg' && it.regPU == it.regular) {
@@ -980,57 +1000,73 @@ class _HeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final dark = cs.brightness == Brightness.dark;
-    final cat = CategoryStyles.primaryCat(deal);
     final it = deal.best;
     // One warm surface for every card: the ink of the snackbars in light mode, a lifted step in dark mode.
-    // The discount is the hero in brand red; the category only colors the small tile.
+    // The discount is in brand red, and the product itself has the other half.
     final bg = dark ? cs.surfaceContainerHighest : cs.inverseSurface;
     final fg = dark ? cs.onSurface : cs.onInverseSurface;
     final muted = fg.withValues(alpha: 0.68);
     const red = Color(0xFFFF6B6B); // the brand red used on dark surfaces (see pctColor)
+    // large text on a narrow phone: the words need the card's width, so the photo goes back to a corner
+    final roomy = roomyRow(context);
+    final words = [
+      FittedBox(
+        fit: BoxFit.scaleDown, // "62%" never breaks in two
+        child: Text('${deal.pct.round()}%', textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+      ),
+      const SizedBox(height: 2),
+      Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
+    ];
+    final offer = [
+      Text(deal.desc,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
+      const SizedBox(height: 2),
+      Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: muted, fontSize: 12.5)),
+    ];
+    Widget column(List<Widget> children) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: children);
     return Pressable(
       onTap: () => showDealSheet(context, deal, storeName),
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), color: bg),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                FittedBox(
-                  fit: BoxFit.scaleDown, // "62%" never breaks in two
-                  child: Text('${deal.pct.round()}%',
-                      textDirection: TextDirection.ltr, style: display(context, 36, color: red)),
+        child: roomy
+            ? Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.fromSTEB(16, 14, 12, 14),
+                    child: column([...words, const Spacer(), ...offer]),
+                  ),
                 ),
-                const SizedBox(height: 2),
-                Text('הנחה · חוסכים ${nis(it.save * deal.buyQty)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500)),
-              ]),
-            ),
-            const SizedBox(width: 12),
-            ProductImage(
-              code: it.code,
-              size: 44,
-              // the tile sits on a dark surface in both modes, so it takes its dark-mode tint
-              fallback: Theme(
-                data: Theme.of(context).copyWith(colorScheme: cs.copyWith(brightness: Brightness.dark)),
-                child: CategoryTile(icon: CategoryStyles.iconOfCat(cat), color: CategoryStyles.colorOfCat(cat), size: 44),
+                // the photo has the card's whole end, edge to edge but for a thin frame
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: LayoutBuilder(
+                    builder: (_, c) => ProductImage(
+                      code: it.code,
+                      size: 116,
+                      height: c.maxHeight,
+                      fallback: CategoryTile.forDeal(deal, size: 116, height: c.maxHeight),
+                    ),
+                  ),
+                ),
+              ])
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                child: column([
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: column(words)),
+                    const SizedBox(width: 12),
+                    ProductImage(code: it.code, size: 56, fallback: CategoryTile.forDeal(deal, size: 56)),
+                  ]),
+                  const Spacer(),
+                  ...offer,
+                ]),
               ),
-            ),
-          ]),
-          const Spacer(),
-          Text(deal.desc,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: fg, fontSize: 15, fontWeight: FontWeight.w600, height: 1.25)),
-          const SizedBox(height: 2),
-          Text('${offerText(deal)} · במקום ${nis(it.regular * (deal.buyQty > 1 ? deal.buyQty : 1))}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: muted, fontSize: 12.5)),
-        ]),
       ),
     );
   }

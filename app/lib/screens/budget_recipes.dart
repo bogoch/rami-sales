@@ -1,9 +1,8 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../alternatives.dart';
 import '../budget.dart';
+import '../budget_chart.dart';
 import '../catalog.dart';
 import '../history.dart';
 import '../logic.dart';
@@ -11,8 +10,7 @@ import '../models.dart';
 import '../recipes.dart';
 import '../shopping.dart';
 import '../ui.dart';
-
-const _months = ['ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני', 'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'];
+import 'receipt_screen.dart';
 
 // ------------------------------------------------------------------ budget
 
@@ -96,29 +94,54 @@ class _PaidDialogState extends State<_PaidDialog> {
   }
 }
 
-/// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it.
-void showBudgetSheet(BuildContext context, {Future<PriceHistory>? history}) {
+/// [history] (the store's 30-day prices) adds "our basket" price change, when the app has it; [catalog] the
+/// departments' icons for products without a photo, and [onProduct] opens a product bought a lot.
+void showBudgetSheet(BuildContext context,
+    {Future<PriceHistory>? history, Catalog? catalog, ValueChanged<Product>? onProduct}) {
   Haptics.select();
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _BudgetSheet(history: history),
+    builder: (_) => _BudgetSheet(history: history, catalog: catalog, onProduct: onProduct),
   );
 }
 
 class _BudgetSheet extends StatefulWidget {
   final Future<PriceHistory>? history;
-  const _BudgetSheet({this.history});
+  final Catalog? catalog;
+  final ValueChanged<Product>? onProduct;
+  const _BudgetSheet({this.history, this.catalog, this.onProduct});
 
   @override
   State<_BudgetSheet> createState() => _BudgetSheetState();
 }
 
-class _BudgetSheetState extends State<_BudgetSheet> {
+class _BudgetSheetState extends State<_BudgetSheet> with SingleTickerProviderStateMixin {
+  /// The bars grow from nothing, once, when the sheet opens.
+  late final _open = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+  late final _grow = CurvedAnimation(parent: _open, curve: Curves.easeOutCubic);
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
 
   Budget get b => Budget.instance;
+  DateTime? _from; // the months chart's first month, so it doesn't slide under the finger
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (reduceMotion(context)) {
+      _open.value = 1;
+    } else if (_open.value == 0 && !_open.isAnimating) {
+      _open.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _grow.dispose();
+    _open.dispose();
+    super.dispose();
+  }
 
   Future<void> _editBudget() async {
     final ctl = TextEditingController(text: b.monthly == null ? '' : money(b.monthly!));
@@ -155,6 +178,13 @@ class _BudgetSheetState extends State<_BudgetSheet> {
         final now = DateTime.now();
         final isThisMonth = _month.year == now.year && _month.month == now.month;
         final f = isThisMonth && trips.isNotEmpty ? b.forecast(now) : null;
+        final top = topBought(trips);
+        // as many columns as stay wide enough to tap (large text shows rows, so all six)
+        final columns = MediaQuery.textScalerOf(context).scale(10) > 13
+            ? 6
+            : ((MediaQuery.sizeOf(context).width - 40) / 48).floor().clamp(2, 6);
+        _from = windowStart(b.trips, held: _from, selected: _month, now: now, count: columns);
+        final months = monthSeries(b.trips, from: _from!, now: now, count: columns);
         return DraggableScrollableSheet(
           expand: false,
           initialChildSize: 0.7,
@@ -170,7 +200,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   onPressed: () => setState(() => _month = DateTime(_month.year, _month.month - 1)),
                 ),
                 Expanded(
-                  child: Text('${_months[_month.month - 1]} ${_month.year}',
+                  child: Text('${monthNames[_month.month - 1]} ${_month.year}',
                       textAlign: TextAlign.center, style: display(context, 22, weight: FontWeight.w700)),
                 ),
                 IconButton(
@@ -195,21 +225,20 @@ class _BudgetSheetState extends State<_BudgetSheet> {
               ),
               if (budget != null) ...[
                 const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: min(1, spent / budget),
-                    minHeight: 10,
-                    color: spent > budget ? cs.error : cs.primary,
-                    backgroundColor: cs.surfaceContainerHigh,
-                  ),
+                BudgetBar(
+                  spent: spent,
+                  budget: budget,
+                  forecast: f,
+                  today: isThisMonth ? now.day / DateTime(now.year, now.month + 1, 0).day : null,
+                  grow: _grow,
                 ),
               ],
               if (f != null && f > spent + 1)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Text(
-                    budget != null && f > budget
+                    // already over: the line above said so, so only where it is heading
+                    budget != null && f > budget && spent <= budget
                         ? 'בקצב הזה החודש ייגמר בערך ב־${nis(f.roundToDouble())}, ${nis((f - budget).roundToDouble())} מעל התקציב'
                         : 'בקצב הזה החודש ייגמר בערך ב־${nis(f.roundToDouble())}',
                     style: tt.bodyMedium?.copyWith(
@@ -232,6 +261,21 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                   style: TextButton.styleFrom(padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8)),
                 ),
               ),
+              if (hasTwoMonths(b.trips) && months.length > 1) ...[
+                const SizedBox(height: 8),
+                MonthBars(
+                  months: months,
+                  selected: _month,
+                  now: now,
+                  budget: budget,
+                  grow: _grow,
+                  onPick: (m) => setState(() => _month = m),
+                ),
+              ],
+              if (top.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                TopBought(items: top, catalog: widget.catalog, onProduct: widget.onProduct),
+              ],
               if (widget.history != null) _BasketChange(history: widget.history!),
               const Divider(height: 24),
               if (trips.isEmpty)
@@ -261,7 +305,7 @@ class _BudgetSheetState extends State<_BudgetSheet> {
                     onTap: () async {
                       // trips that kept their lines open a detail sheet first; older ones go straight to "how much"
                       if (t.lines.isNotEmpty) {
-                        final edit = await showTripSheet(context, t);
+                        final edit = await showTripSheet(context, t, catalog: widget.catalog);
                         if (edit != true || !context.mounted) return;
                       }
                       final r = await askPaid(context,
@@ -279,13 +323,13 @@ class _BudgetSheetState extends State<_BudgetSheet> {
 }
 
 /// What a past trip bought, with "add it all to the list". Returns true when "how much was paid" was tapped.
-Future<bool?> showTripSheet(BuildContext context, Trip t) {
+Future<bool?> showTripSheet(BuildContext context, Trip t, {Catalog? catalog}) {
   Haptics.select();
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _TripSheet(trip: t),
+    builder: (_) => _TripSheet(trip: t, catalog: catalog),
   );
 }
 
@@ -303,7 +347,8 @@ String tripAddedText(int n) => n == 0
 
 class _TripSheet extends StatefulWidget {
   final Trip trip;
-  const _TripSheet({required this.trip});
+  final Catalog? catalog;
+  const _TripSheet({required this.trip, this.catalog});
 
   @override
   State<_TripSheet> createState() => _TripSheetState();
@@ -344,35 +389,46 @@ class _TripSheetState extends State<_TripSheet> {
                     ].join(' · '),
                     style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                   ),
-                  const SizedBox(height: 8),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.receipt_long_rounded, size: 20),
+                      label: const Text('הקבלה שלנו'),
+                      onPressed: () => showOldReceipt(context, t),
+                      style: TextButton.styleFrom(padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 12, 8)),
+                    ),
+                  ),
                   for (final l in t.lines)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      padding: const EdgeInsets.symmetric(vertical: 5),
                       child: Row(children: [
+                        if (roomyRow(context)) ...[productPicture(widget.catalog, l.code, 40), const SizedBox(width: 12)],
                         Expanded(
-                          child: Text.rich(
-                            TextSpan(children: [
-                              TextSpan(text: l.name),
-                              if (l.kg != null || l.qty > 1)
-                                TextSpan(
-                                    text: '  ${l.kg != null ? kgText(l.kg!) : '×${l.qty}'}',
-                                    style: TextStyle(color: cs.onSurfaceVariant)),
-                            ]),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: tt.bodyLarge,
-                          ),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text.rich(
+                              TextSpan(children: [
+                                TextSpan(text: l.name),
+                                if (l.kg != null || l.qty > 1)
+                                  TextSpan(
+                                      text: '  ${l.kg != null ? kgText(l.kg!) : '\u2066×${l.qty}\u2069'}',
+                                      style: TextStyle(color: cs.onSurfaceVariant)),
+                              ]),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: tt.bodyLarge,
+                            ),
+                            if (!missing.contains(l))
+                              Text(inCart.contains(l) ? 'בעגלה' : 'ברשימה',
+                                  style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
+                          ]),
                         ),
-                        if (!missing.contains(l))
-                          Padding(
-                            padding: const EdgeInsetsDirectional.only(start: 8),
-                            child: Text(inCart.contains(l) ? 'בעגלה' : 'ברשימה', style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant)),
-                          ),
                         if (l.cost != null)
-                          SizedBox(
-                            width: 64,
+                          Container(
+                            constraints: const BoxConstraints(minWidth: 64),
+                            padding: const EdgeInsetsDirectional.only(start: 8),
                             child: Text(nis(l.cost!),
                                 textAlign: TextAlign.end,
+                                softWrap: false,
                                 style: tt.bodyMedium?.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                           ),
                       ]),

@@ -9,9 +9,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rami_sales/app_state.dart';
+import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/data.dart';
 import 'package:rami_sales/main.dart';
 import 'package:rami_sales/product_image.dart';
+import 'package:rami_sales/screens/scan_screen.dart';
+import 'package:rami_sales/screens/receipt_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:rami_sales/updater.dart';
@@ -83,6 +86,8 @@ final _files = <String, Object>{
       ['c0', 'שמפו ומרכך לשיער יבש ופגום', '', 24.9, 'l', 33.2, ['cleaning'], 'c', 0, null],
       ['w0', 'עגבניות שרי', '', 12.9, 'kg', 12.9, ['dairy'], null, 1, null],
       ['z0', 'גבינה לבנה 5% פשוטה', 'טרה', 5.9, 'kg', 23.6, ['dairy'], null, 0, null],
+      ['7290000000024', '$_long וגם שמנת', 'טרה', 9.9, 'kg', 23.6, ['dairy'], null, 0, null],
+      ['7290000000017', 'מגבת מטבח', '', 5.9, null, null, ['cleaning'], null, 0, null],
     ],
   },
   'history/23.json': {
@@ -90,6 +95,10 @@ final _files = <String, Object>{
     'cols': ['code', 'regular', 'deal'],
     'rows': [
       ['a0', [[0, 139.9], [10, 129.9]], [[12, 49.4]]],
+      // moved in the last week, for "מה זז השבוע"
+      ['b0', [[0, 29.9], [16, 24.9]], []],
+      ['w0', [[0, 9.9], [17, 12.9]], []],
+      ['z0', [[0, 4.9], [18, 5.9]], []],
     ],
   },
 };
@@ -122,10 +131,12 @@ final _prefs = <String, Object>{
     {'type': 'cat', 'value': 'dairy', 'label': 'חלב וגבינות'},
   ]),
   'trips': jsonEncode([
+    // a month earlier, so the budget sheet compares months
+    {'at': DateTime(2026, 11, 18).millisecondsSinceEpoch, 'total': 2980.4, 'saved': 120, 'n': 3},
     {
-      'at': DateTime(2026, 12, 18).millisecondsSinceEpoch, 'total': 1234.5, 'saved': 210.3, 'items': 34, 'paid': 1301.2,
-      'lines': [
-        {'name': _long, 'code': 'a0', 'qty': 3, 'cost': 148.2}
+      'at': DateTime(2026, 12, 18).millisecondsSinceEpoch, 'total': 1234.5, 'saved': 210.3, 'n': 1, 'paid': 1301.2,
+      'items': [
+        {'n': _long, 'c': 'a0', 'q': 3, 'p': 148.2}
       ]
     }
   ]),
@@ -140,6 +151,20 @@ final _prefs = <String, Object>{
     }
   ]),
 };
+
+/// A camera that sees what the test shows it.
+final _camera = StreamController<String>.broadcast();
+
+class _TestCamera implements ScanSource {
+  @override
+  Stream<String> get codes => _camera.stream;
+  @override
+  Widget view(BuildContext context, Alignment frame) => const ColoredBox(color: Colors.black);
+  @override
+  void toggleTorch() {}
+  @override
+  void dispose() {}
+}
 
 Future<http.Response> _server(http.Request req) async {
   final path = req.url.path.replaceFirst('/rami-sales/', '');
@@ -188,16 +213,23 @@ Future<void> _menu(WidgetTester t, String item) async {
 const _sign = {
   'deals': 'הכי שווים היום',
   'deal sheet': 'מוצרים במבצע (2)',
-  'prices': '5 מוצרים בסניף',
+  'prices': '7 מוצרים בסניף',
   'product sheet': 'מחיר רגיל',
+  'price moves': 'התייקרו',
   'list': 'רשימת קניות',
   'store mode': 'סריקה',
+  'store add sheet': 'בטל',
+  'scanner': 'בטל',
+  'store scanner': 'כן, לסמן',
   'household sheet': 'קוד הבית:',
   'join a household': 'קיבלתם הודעה עם קוד?',
   'watch': 'אני עוקב אחרי',
   'settings': 'הסניפים שלי',
   'budget sheet': 'שנו תקציב',
   'recipes sheet': 'מתכון חדש',
+  'trip sheet': 'לעדכן כמה שילמתם',
+  'old receipt': 'שילמתם בקופה',
+  'receipt': 'חסכתם',
 };
 
 /// Screen name → how to get there from the first screen.
@@ -217,10 +249,41 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await _settle(t);
     await _tap(t, find.text(_long));
   },
+  'price moves': (t) async {
+    await _tab(t, 'מחירים');
+    await _tap(t, find.text('מה זז השבוע'));
+  },
   'list': (t) => _tab(t, 'רשימה'),
   'store mode': (t) async {
     await _tab(t, 'רשימה');
     await _menu(t, 'אני בסופר');
+  },
+  'store add sheet': (t) async {
+    await _tab(t, 'רשימה');
+    await _menu(t, 'אני בסופר');
+    await _tap(t, find.text('הוספה'));
+    await t.enterText(find.byType(TextField).last, 'קפה');
+    await _settle(t);
+    await _tap(t, find.text('הוסף "קפה"'));
+  },
+  'scanner': (t) async {
+    await _tab(t, 'רשימה');
+    await _tap(t, find.byTooltip('סריקת ברקוד'));
+    for (final code in ['7290000000017', '7290000000024']) {
+      _camera.add(code);
+      await _settle(t);
+    }
+    _camera.add('7290000000017');
+    await _settle(t);
+  },
+  'store scanner': (t) async {
+    await _tab(t, 'רשימה');
+    await _menu(t, 'אני בסופר');
+    await _tap(t, find.text('סריקה'));
+    _camera.add('7290000000024');
+    await _settle(t);
+    _camera.add('7290000000017');
+    await _settle(t);
   },
   'household sheet': (t) async {
     await _tab(t, 'רשימה');
@@ -241,7 +304,32 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await _tab(t, 'רשימה');
     await _menu(t, 'מתכונים');
   },
+  'trip sheet': _openTrip,
+  'old receipt': (t) async {
+    await _openTrip(t);
+    await _tap(t, find.text('הקבלה שלנו'));
+  },
+  // every part of it at once: a long name, a line without a price, both sums, the stamp and the budget
+  'receipt': (t) async {
+    final trip = Trip(DateTime.now(), 1234.5, 310.4, 3, paid: 1301.2, lines: const [
+      TripLine(_long, code: 'a0', qty: 12, cost: 1148.2),
+      TripLine('עגבניות שרי', code: 'w0', kg: 1.5, cost: 86.3),
+      TripLine('נרות יום הולדת'),
+    ]);
+    await Budget.instance.addTrip(trip);
+    unawaited(
+        showNewReceipt(t.element(find.byType(NavigationBar)), trip: trip, storeName: 'גוש עציון', onUndo: () {}));
+  },
 };
+
+Future<void> _openTrip(WidgetTester t) async {
+  await _tab(t, 'רשימה');
+  await _menu(t, 'תקציב והוצאות');
+  final trip = find.textContaining('· פריט אחד');
+  await t.scrollUntilVisible(trip, 200, scrollable: find.byType(Scrollable).last);
+  await _settle(t);
+  await _tap(t, trip);
+}
 
 /// Android 14+ enlarges big letters less than small ones: its table for the largest setting (×2.0).
 class _AndroidLargest extends TextScaler {
@@ -298,6 +386,7 @@ Future<void> _scrollThrough(WidgetTester t, void Function() check) async {
 
 void main() {
   setUpAll(() async {
+    openScanSource = _TestCamera.new;
     final messenger = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/quick_actions'), (_) async => null);
     // no cache folder for the data files; product photos never arrive, so their tiles stay

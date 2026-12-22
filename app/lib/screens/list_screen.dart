@@ -8,6 +8,7 @@ import '../alternatives.dart';
 import '../catalog.dart';
 import '../category_style.dart';
 import '../data.dart';
+import '../list_match.dart';
 import '../logic.dart';
 import '../history.dart';
 import '../household_invite.dart';
@@ -15,6 +16,7 @@ import '../models.dart';
 import '../notify_permission.dart';
 import '../on_the_way.dart';
 import '../product_image.dart';
+import '../quick_add.dart';
 import '../settings.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
@@ -27,6 +29,7 @@ import 'deal_progress.dart';
 import 'household_sheet.dart';
 import 'prices_screen.dart';
 import 'row_motion.dart';
+import 'receipt_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
 import '../voice.dart';
@@ -48,7 +51,7 @@ class ListScreen extends StatefulWidget {
   State<ListScreen> createState() => _ListScreenState();
 }
 
-class _ListScreenState extends State<ListScreen> {
+class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   Catalog? _catalog;
@@ -120,6 +123,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     sl.addListener(_changed);
     AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
@@ -133,8 +137,20 @@ class _ListScreenState extends State<ListScreen> {
     });
   }
 
+  bool _keyboard = false;
+
+  /// The keyboard was put away (Android's back): the field lets go too, or it would come up again on the way back
+  /// from the next screen.
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (_keyboard && !open && _focus.hasFocus) _focus.unfocus();
+    _keyboard = open;
+  }
+
   void _onScanRequest() {
-    if (!listScanRequested.value || !mounted) return;
+    if (!listScanRequested.value || !mounted || _scanning) return; // [_scan] looks again when the camera closes
     listScanRequested.value = false;
     _scan();
   }
@@ -230,6 +246,7 @@ class _ListScreenState extends State<ListScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     listScanRequested.removeListener(_onScanRequest);
     sharedListText.removeListener(_onSharedText);
     _dealsNow.dispose();
@@ -256,6 +273,13 @@ class _ListScreenState extends State<ListScreen> {
     if (!mounted) return false;
     return sayAlreadyOnList(ScaffoldMessenger.of(context), grown,
         weighted: _catalog?.byCode[code]?.weighted ?? false);
+  }
+
+  /// From the search field: it is ready for the next product.
+  void _addTyped(String name, {String? code}) {
+    if (name.trim().isEmpty) return;
+    _add(name, code: code);
+    _focus.requestFocus();
   }
 
   Future<void> _voice() async {
@@ -342,34 +366,31 @@ class _ListScreenState extends State<ListScreen> {
     if (ask == null || !mounted) return;
     if (from != null && from.isCurrent) Navigator.of(context).pop();
     final paid = ask.paid;
-    final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
-    final savedBefore = Budget.instance.savedTotal;
-    if (trip != null) await Budget.instance.addTrip(trip);
-    final milestone = crossedMilestone(savedBefore, Budget.instance.savedTotal);
+    final trip = Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines);
+    final unsaved = total <= 0 && paid == null; // nothing to count in the budget
+    if (!unsaved) await Budget.instance.addTrip(trip);
     // only what was in the cart when "סיימתי" was pressed: the partner may have ticked more since
     final cleared = await sl.removeDone([for (final i in done) i.id]);
     if (!mounted) return;
-    final b = Budget.instance;
-    final now = DateTime.now();
-    final left = b.monthly == null ? null : b.monthly! - b.spent(now);
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars() // store mode's waiting news too: the undo must be there at once
-      ..showSnackBar(SnackBar(persist: false, 
-        duration: Duration(seconds: milestone != null ? 6 : 4),
-        content: Text(trip == null
-            ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
-            : milestone != null
-                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ${nis(trip.spend)} נשמרה'
-                : 'נשמרה קנייה של ${nis(trip.spend)}${saved >= 1 ? ', חסכתם ${nis(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ${nis(left)} החודש' : ' · חריגה של ${nis(-left)}'}'),
-        action: SnackBarAction(
-          label: 'בטל',
-          onPressed: () {
-            if (trip != null) b.removeTripAt(trip.at);
-            for (final i in cleared) {
-              sl.restore(i);
-            }
-          },
-        ),
+    void undo() {
+      if (!unsaved) Budget.instance.removeTripAt(trip.at);
+      for (final i in cleared) {
+        sl.restore(i);
+      }
+    }
+
+    // store mode's waiting news too: the undo must be there at once
+    final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
+    final undone = await showNewReceipt(context,
+        trip: trip, storeName: widget.settings.storeName, onUndo: undo, unsaved: unsaved);
+    if (undone || !mounted) return;
+    // closed: the undo stays a moment longer, as the receipt may have been closed by mistake
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        persist: false,
+        content: Text(unsaved ? 'העגלה נוקתה' : 'נשמרה קנייה של ${nis(trip.spend)}'),
+        action: SnackBarAction(label: 'בטל', onPressed: undo),
       ));
   }
 
@@ -381,9 +402,13 @@ class _ListScreenState extends State<ListScreen> {
         prices: _pricesNow,
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
+        productPrice: (p) => nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        search: _search,
+        suggestion: _suggestion,
+        meaning: (p, open) => _catalog == null ? null : rowMeaning(p, open, _catalog!),
         cost: (i) {
-          // the cart total counts deal groups among what is already in the cart
-          return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
+          // the cart total counts deal groups among what is in the cart, and the row asked about (just ticked)
+          return _basket(sl.items.where((x) => x.done || x.id == i.id))[i.id]?.cost;
         },
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList(), from: route),
         instead: (i, skip) {
@@ -434,32 +459,37 @@ class _ListScreenState extends State<ListScreen> {
         mode: LaunchMode.externalApplication);
   }
 
+  bool _scanning = false; // the app icon's shortcut can ask again while the camera is open
+
+  /// The camera stays open: every product goes on the list as it is scanned.
   Future<void> _scan() async {
-    final code = await scanBarcode(context);
-    if (code == null || !mounted) return;
-    final p = _catalog?.scanned(code);
-    if (p != null) {
-      if (await _add(p.name, code: p.code) || !mounted) return;
-      final alts = cheaperAlternatives(p, _catalog!, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(persist: false, 
-        content: Text(alts.isEmpty
-            ? '${p.name} נוסף לרשימה'
-            : 'נוסף. יש דומה זול ב־${pctText(alts.first.pctCheaper)} ${perUnitLabel(p.unit)}'),
-        action: alts.isEmpty
-            ? null
-            : SnackBarAction(
-                label: 'הצג',
-                onPressed: () {
-                  final item = sl.items.where((x) => !x.done && x.code == p.code).firstOrNull;
-                  if (item != null) _openItem(item);
-                },
-              ),
-      ));
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(_catalog == null ? 'הקטלוג עוד נטען, נסה שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}'),
-      ));
+    if (_scanning) return;
+    _scanning = true;
+    final seen = <String>{}; // since the camera opened
+    try {
+      await scanMany(context,
+          countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: (code) => _onScanned(code, seen));
+    } finally {
+      _scanning = false;
     }
+    _onScanRequest();
+  }
+
+  Future<QuickResult> _onScanned(String code, Set<String> seen) async {
+    final c = _catalog, p = c?.scanned(code);
+    if (c == null || p == null) {
+      return QuickResult(
+        name: c == null ? 'הקטלוג עוד נטען' : 'המוצר לא נמצא',
+        status: c == null ? 'סרקו שוב בעוד רגע' : 'הברקוד $code לא נמכר ב${widget.settings.storeName}',
+        tone: QuickTone.miss,
+      );
+    }
+    final price = nis(effectivePrice(p, _dealsById, skipTags: _skip).price);
+    if (!seen.add(p.code)) return scannedAgain(p, price: price);
+    final alt = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10).firstOrNull;
+    return scanToList(p,
+        price: price,
+        note: alt == null ? null : 'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(p.unit)}');
   }
 
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
@@ -523,6 +553,9 @@ class _ListScreenState extends State<ListScreen> {
     return _basketCache[key] = {for (var k = 0; k < items.length; k++) items[k].id: priced[k]};
   }
 
+  List<Product> _search(String q) =>
+      _catalog?.search(q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const [];
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -554,7 +587,7 @@ class _ListScreenState extends State<ListScreen> {
       ..sort((a, b) => _motion.shownTs(b).compareTo(_motion.shownTs(a)));
     final suggestions = _q.length < 2
         ? const <Product>[]
-        : _catalog?.search(_q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const <Product>[];
+        : _search(_q);
 
     var inCart = 0.0;
     for (final i in done) {
@@ -608,7 +641,11 @@ class _ListScreenState extends State<ListScreen> {
               'finish' => _finishTrip(done),
               'share' => _shareText(open),
               'onTheWay' => _askMissing(open),
-              'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
+              'budget' => showBudgetSheet(context,
+                  history: widget.api.history(widget.settings.storeId),
+                  catalog: _catalog,
+                  onProduct: (p) => showProductSheet(context, p,
+                      settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog)),
               'paste' => _pasteList(),
               'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
@@ -650,8 +687,12 @@ class _ListScreenState extends State<ListScreen> {
             controller: _ctl,
             focusNode: _focus,
             textInputAction: TextInputAction.done,
+            // Enter adds and leaves the keyboard open for the next product; on an empty field it closes it
+            onEditingComplete: () {
+              if (_ctl.text.trim().isEmpty) _focus.unfocus();
+            },
             onChanged: (v) => setState(() => _q = v.trim()),
-            onSubmitted: (v) => _add(v),
+            onSubmitted: _addTyped,
             decoration: InputDecoration(
               hintText: 'מה צריך לקנות?',
               prefixIcon: const Icon(Icons.add_shopping_cart_rounded),
@@ -661,7 +702,7 @@ class _ListScreenState extends State<ListScreen> {
                       IconButton(
                           tooltip: 'סריקת ברקוד', icon: const Icon(Icons.qr_code_scanner_rounded), onPressed: _scan),
                     ])
-                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _add(_ctl.text)),
+                  : IconButton(tooltip: 'הוסף', icon: const Icon(Icons.keyboard_return_rounded), onPressed: () => _addTyped(_ctl.text)),
               filled: true,
               fillColor: cs.surfaceContainerHigh,
               isDense: true,
@@ -785,7 +826,6 @@ class _ListScreenState extends State<ListScreen> {
       );
 
   Widget _suggestions(List<Product> list) {
-    final cs = Theme.of(context).colorScheme;
     return ListView(
       physics: kScrollPhysics,
       padding: const EdgeInsets.symmetric(horizontal: 8),
@@ -794,31 +834,35 @@ class _ListScreenState extends State<ListScreen> {
           leading: const Icon(Icons.edit_note_rounded),
           title: Text('הוסף "$_q"'),
           subtitle: const Text('בלי לבחור מוצר מסוים'),
-          onTap: () => _add(_q),
+          onTap: () => _addTyped(_q),
         ),
-        for (final p in list)
-          Builder(builder: (context) {
-            final ep = effectivePrice(p, _dealsById, skipTags: _skip);
-            final c = p.cats.isEmpty ? null : p.cats.first;
-            return ListTile(
-              leading: ProductImage(
-                code: p.code,
-                size: 44,
-                fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
-              ),
-              title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text([
-                '${nis(ep.price)}',
-                if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
-                if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
-              ].join(' · ')),
-              trailing: ep.item != null ? Icon(Icons.local_offer_rounded, color: cs.primary, size: 20) : null,
-              onTap: () => _add(p.name, code: p.code),
-            );
-          }),
+        for (final p in list) _suggestion(p, () => _addTyped(p.name, code: p.code)),
       ],
     );
   }
+
+  /// A search result, here and in store mode's add sheet.
+  Widget _suggestion(Product p, VoidCallback onTap) => Builder(builder: (context) {
+        final ep = effectivePrice(p, _dealsById, skipTags: _skip);
+        final c = p.cats.isEmpty ? null : p.cats.first;
+        return ListTile(
+          leading: ProductImage(
+            code: p.code,
+            size: 44,
+            fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
+          ),
+          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: Text([
+            '${nis(ep.price)}',
+            if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
+            if (p.perUnit != null && unitLabel(p.unit) != null) '${nis(p.perUnit!)} ${unitLabel(p.unit)}',
+          ].join(' · ')),
+          trailing: ep.item != null
+              ? Icon(Icons.local_offer_rounded, color: Theme.of(context).colorScheme.primary, size: 20)
+              : null,
+          onTap: onTap,
+        );
+      });
 
   /// A row in its place on the screen. While it holds before moving it keeps the layout it had, so nothing
   /// under the finger changes height; only the check (and the line through the name) show the new state.

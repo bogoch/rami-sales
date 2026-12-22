@@ -16,7 +16,8 @@ class DealCard extends StatelessWidget {
   final DateTime dataDate;
   final String storeName;
   /// One visible tap from a deal to the list (the swipe stays as a shortcut).
-  final VoidCallback? onAdd;
+  /// It gets the button's context, for the product to take off from.
+  final ValueChanged<BuildContext>? onAdd;
   const DealCard({super.key, required this.deal, required this.dataDate, required this.storeName, this.onAdd});
 
   @override
@@ -49,7 +50,10 @@ class DealCard extends StatelessWidget {
             children: [
               // large text on a narrow phone: the prices need the picture's width, or "₪129.90" breaks in two
               if (roomyRow(context)) ...[
-                ProductImage(code: deal.best.code, size: 64, fallback: CategoryTile.forDeal(deal, size: 64)),
+                ProductImage(
+                    code: deal.best.code,
+                    size: cardPhoto(context),
+                    fallback: CategoryTile.forDeal(deal, size: cardPhoto(context))),
                 const SizedBox(width: 12),
               ],
               Expanded(
@@ -134,7 +138,7 @@ class DealCard extends StatelessWidget {
 /// Adds the deal to the list; turns into a tick once it is there.
 class _AddButton extends StatelessWidget {
   final Deal deal;
-  final VoidCallback onAdd;
+  final ValueChanged<BuildContext> onAdd;
   const _AddButton({required this.deal, required this.onAdd});
 
   @override
@@ -165,7 +169,7 @@ class _AddButton extends StatelessWidget {
               ? null
               : () {
                   Haptics.commit();
-                  onAdd();
+                  onAdd(context);
                 },
         );
       },
@@ -257,11 +261,17 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           children: [
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              ProductImage(code: deal.best.code, size: 72, large: true, fallback: CategoryTile.forDeal(deal, size: 72)),
+              ProductImage(
+                code: deal.best.code,
+                size: sheetPhoto(ctx),
+                large: true,
+                zoom: deal.best.name,
+                fallback: CategoryTile.forDeal(deal, size: sheetPhoto(ctx)),
+              ),
               const SizedBox(width: 14),
               Expanded(child: Text(deal.desc, style: display(ctx, 22, weight: FontWeight.w700))),
             ]),
-            const SizedBox(height: 4),
+            const SizedBox(height: 10),
             Text(
               [
                 if (isAlwaysOn(deal, DateTime.now())) 'תמיד במבצע, מאז ${deal.start!.day}.${deal.start!.month}.${deal.start!.year}',
