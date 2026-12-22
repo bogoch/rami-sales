@@ -32,3 +32,4 @@
 - 20:17 #08 · sonnet · built · build ? · 737 tests pass, review running
 - 20:19 #08 build 178k, review: small fix → builder
 - 20:20 #01 landed d00b459 (783 tests, 0 warnings) · #13 · opus · built, 766 tests, review running · #08 review 114k
+- 20:20 M1 fixed 9061a06 (736 tests), re-review · #13 build 260k
