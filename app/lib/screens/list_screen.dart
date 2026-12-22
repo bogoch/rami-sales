@@ -25,7 +25,6 @@ import '../budget.dart';
 import 'budget_recipes.dart';
 import 'compare_sheet.dart';
 import 'deal_card.dart';
-import 'deal_progress.dart';
 import 'household_sheet.dart';
 import 'prices_screen.dart';
 import 'row_motion.dart';
@@ -291,7 +290,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   }
 
   /// Item details: for a product, prices and cheaper alternatives (with "החלף"); for free text, matching deals.
-  void _openItem(ListItem i) {
+  void _openItem(ListItem row) {
+    final i = sl.items.where((x) => x.id == row.id).firstOrNull ?? row; // not the copy a moving row is drawn from
     final p = i.code == null ? null : _catalog?.byCode[i.code];
     if (p != null) {
       showProductSheet(context, p,
@@ -517,19 +517,6 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     if (rest == 0) return 0;
     final need = buy - rest;
     return dealUnits(d, group + need) > dealUnits(d, group) ? need : 0;
-  }
-
-  /// Where this row's "6 ב־₪20" stands: units towards the next pack, or all of it ([filled] == [total]) once
-  /// every unit of the group gets the deal price. Null when there is no such deal to talk about.
-  ({int filled, int total})? _dealProgress(ListItem i, ({double price, Deal? deal, DealItem? item})? p) {
-    final d = p?.deal;
-    if (d == null || i.kg != null || d.buyQty <= 1 || i.done) return null;
-    final buy = d.buyQty.round();
-    final need = _missingForDeal(i, p);
-    if (need > 0) return (filled: buy - need, total: buy);
-    final group = _dealQty(d) ?? i.qty;
-    final complete = group % buy == 0 && dealUnits(d, group) == group && (_costOf(i)?.saved ?? 0) > 0;
-    return complete ? (filled: buy, total: buy) : null;
   }
 
   ({double price, Deal? deal, DealItem? item})? _priceOf(ListItem i) => _basket()[i.id]?.ep;
@@ -890,7 +877,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         : _catOfText.putIfAbsent(i.name, () => _catalog?.search(i.name, limit: 1).firstOrNull?.cats.firstOrNull);
     final textDeals = i.done ? const <Deal>[] : _textDeals(i);
     final alt = i.done ? null : _alt(i);
-    final progress = _dealProgress(i, ep);
+    final need = _missingForDeal(i, ep);
     final moved = _sinceAdded(i, ep);
     final d = ep?.deal;
     final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
@@ -901,7 +888,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     final roomy = roomyRow(context, need: _weighted(i) ? 330 : 260);
     return Dismissible(
       key: ValueKey(i.id),
-      direction: DismissDirection.horizontal,
+      // not while it folds away: a swipe then would dismiss a row that is already leaving this place
+      direction: _motion.folding(i.id) ? DismissDirection.none : DismissDirection.horizontal,
       // same feel as the deals swipe: a tick when it arms, quick settle
       dismissThresholds: const {DismissDirection.startToEnd: 0.35, DismissDirection.endToStart: 0.35},
       movementDuration: const Duration(milliseconds: 220),
@@ -1040,17 +1028,24 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
                               fontWeight: FontWeight.w600),
                         ),
                       ),
-                    if (progress != null)
+                    if (need > 0)
                       // "2 ב־10" with one on the list pays full price: one tap completes the deal
-                      DealProgress(
-                        key: const ValueKey('deal'),
-                        filled: progress.filled,
-                        total: progress.total,
-                        offer: offerText(d!),
-                        onComplete: () {
-                          Haptics.commit();
-                          sl.setQty(i.id, i.qty + progress.total - progress.filled);
-                        },
+                      Semantics(
+                        button: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            Haptics.commit();
+                            sl.setQty(i.id, i.qty + need);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 2, bottom: 8),
+                            child: Text(
+                              'הוסיפו $need וקבלו ${offerText(d!)}\u00A0‹', // the chevron never wraps alone
+                              style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
                       ),
                     if (overLimit)
                       Padding(
@@ -1358,8 +1353,10 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   }
 
   /// Deletes an item and offers "בטל" (swipe, or minus at quantity 1).
-  void _removeWithUndo(ListItem i) {
+  void _removeWithUndo(ListItem row) {
     Haptics.commit();
+    // a row on its way to the cart is drawn from a copy: undo must bring back what the list really holds
+    final i = sl.items.where((x) => x.id == row.id).firstOrNull ?? row;
     final copy = ListItem.fromJson(i.toJson());
     sl.remove(i.id);
     ScaffoldMessenger.of(context)
@@ -1431,8 +1428,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           tooltip: 'עוד אחד',
           icon: const Icon(Icons.add_rounded, size: 20),
           onPressed: () {
-            // the unit that completes a deal is felt more than the others
-            _missingForDeal(i, _priceOf(i)) == 1 ? Haptics.commit() : Haptics.select();
+            Haptics.select();
             sl.setQty(i.id, i.qty + 1);
           },
         ),
@@ -1467,20 +1463,14 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
             : RollingNis(lines.sum!, prefix: 'הערכה: ', style: display(context, 20, weight: FontWeight.w700)),
       ),
       const SizedBox(height: 2),
-      // never cut: what doesn't fit beside goes under, and wraps
-      Wrap(spacing: 8, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-        if (lines.savings case final s?)
-          DecoratedBox(
-            decoration: BoxDecoration(
-                border: Border.all(color: saveGreen(context).withValues(alpha: 0.35)), borderRadius: BorderRadius.circular(8)),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              child: Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
-            ),
-          ),
-        if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-      ]),
+      // never cut: the lines wrap when they must
+      Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+      if (lines.savings != null || lines.missing != null)
+        Wrap(spacing: 8, children: [
+          if (lines.savings case final s?)
+            Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
+          if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
+        ]),
     ]);
     final buttons = [
       if (_catalog == null)
@@ -1571,7 +1561,7 @@ class _Pill extends StatelessWidget {
   bool loading = false,
 }) {
   final items = count == 1 ? 'פריט אחד' : '$count פריטים';
-  final cart = inCart > 0 ? '${nis(inCart)} בעגלה' : null;
+  final cart = inCart > 0 ? '${nis(inCart)} כבר בעגלה' : null;
   if (unpriced >= count && total <= 0) {
     return (
       head: items,
@@ -1589,7 +1579,7 @@ class _Pill extends StatelessWidget {
     sum: total,
     sub: [items, if (cart != null) cart].join(' · '),
     savings: saved > 0.5 ? 'חוסכים ${nis(saved)}' : null,
-    missing: unpriced == 0 ? null : (unpriced == 1 ? 'פריט אחד בלי מחיר' : '$unpriced פריטים בלי מחיר'),
+    missing: unpriced == 0 ? null : (unpriced == 1 ? 'אחד בלי מחיר' : '$unpriced בלי מחיר'),
   );
 }
 

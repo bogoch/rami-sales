@@ -26,7 +26,7 @@ void main() {
     expect(l.sub, contains('5 פריטים'));
     expect(l.sum, 25.8);
     expect(l.savings, 'חוסכים ₪4');
-    expect(l.missing, '2 פריטים בלי מחיר');
+    expect(l.missing, '2 בלי מחיר');
     expect(l.sub, isNot(contains('בלי מחיר')));
   });
 
@@ -39,8 +39,8 @@ void main() {
 
   test('what is in the cart is on the item line, one unpriced is said in words', () {
     final l = totalBarLines(total: 10, saved: 15.8, unpriced: 1, count: 10, inCart: 42.7);
-    expect(l.sub, '10 פריטים · ₪42.70 בעגלה');
+    expect(l.sub, '10 פריטים · ₪42.70 כבר בעגלה');
     expect(l.savings, 'חוסכים ₪15.80');
-    expect(l.missing, 'פריט אחד בלי מחיר');
+    expect(l.missing, 'אחד בלי מחיר');
   });
 }

@@ -1,7 +1,12 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rami_sales/data.dart';
+import 'package:rami_sales/screens/list_screen.dart';
+import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/screens/row_motion.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:rami_sales/ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 ListItem _item(String id, {bool done = false, int ts = 1}) => ListItem(id: id, name: id, done: done, ts: ts);
 
@@ -71,6 +76,29 @@ void main() {
     m.sync([a, b, c], animate: false);
     expect(m.entering('c'), isFalse);
     m.dispose();
+  });
+
+  testWidgets('ticked, deleted before it moved, undone: it comes back ticked', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = Settings();
+    await settings.load();
+    final sl = ShoppingList.instance;
+    await sl.load();
+    await sl.addItem('חלב');
+    await t.pumpWidget(MaterialApp(
+        home: Directionality(
+            textDirection: TextDirection.rtl, child: ListScreen(settings: settings, api: Api(), file: null))));
+    await t.pump(const Duration(milliseconds: 500));
+    await t.tap(find.text('חלב').last);
+    await t.pump(const Duration(milliseconds: 50));
+    await t.tap(find.byTooltip('מחק')); // still drawn as an open row
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 500));
+    expect(sl.items, isEmpty);
+    await t.tap(find.text('בטל'));
+    await t.pump(const Duration(seconds: 2));
+    expect(sl.items.single.done, isTrue);
+    await t.pumpWidget(const SizedBox());
   });
 
   testWidgets('nothing moves while a finger is down', (t) async {
