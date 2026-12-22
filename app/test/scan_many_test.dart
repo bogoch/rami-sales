@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:rami_sales/aisle_order.dart';
 import 'package:rami_sales/alternatives.dart' show otherDepartment;
+import 'package:rami_sales/budget.dart';
+import 'package:rami_sales/budget_chart.dart';
 import 'package:rami_sales/catalog.dart';
 import 'package:rami_sales/data.dart';
 import 'package:rami_sales/list_match.dart';
@@ -303,6 +305,32 @@ void main() {
       expect(find.byType(ScanManyScreen), findsNothing);
     });
 
+    testWidgets('a product bought a lot opens instead of the budget, not over it', (t) async {
+      await list([]);
+      await open(t);
+      final now = DateTime.now();
+      Budget.instance.trips = [
+        for (var k = 0; k < 2; k++)
+          Trip(now.subtract(Duration(seconds: k)), 20, 0, 1,
+              lines: const [TripLine('חלב תנובה 3%', code: milkCode, qty: 2, cost: 14)])
+      ];
+      addTearDown(() => Budget.instance.trips = []);
+      t.view.physicalSize = const Size(1200, 4800);
+      addTearDown(t.view.reset);
+      await t.tap(find.byTooltip('עוד'));
+      await settle(t);
+      await t.tap(find.text('תקציב והוצאות'));
+      await settle(t);
+      await t.tap(find.descendant(of: find.byType(TopBought), matching: find.text('חלב תנובה 3%')));
+      await settle(t);
+      expect(find.byType(TopBought), findsNothing);
+      await t.tap(find.text('לרשימת הקניות'));
+      await settle(t);
+      expect(sl().items.single.code, milkCode);
+      expect(find.byType(BottomSheet), findsNothing);
+      await t.pump(const Duration(seconds: 5));
+    });
+
     testWidgets('a keyboard that was put away stays away after another screen', (t) async {
       await list([]);
       await open(t);
@@ -379,16 +407,48 @@ void main() {
       expect(find.text('סומנו 2'), findsOneWidget);
     });
 
-    testWidgets('"כן" ticks the written row and leaves it as it was', (t) async {
-      await list([item('a', 'חלב')]);
+    testWidgets('"כן" makes the written row that product and ticks it; undo gives back the row as it was', (t) async {
+      await list([ListItem(id: 'a', name: 'חלב', qty: 2, note: 'בקרטון')]);
       await open(t);
       cam.show(milkCode);
       await settle(t);
       expect(find.textContaining('זה ה״חלב״ שברשימה?'), findsOneWidget);
       await t.tap(find.text('כן, לסמן'));
       await settle(t);
-      final row = sl().items.single;
-      expect((row.id, row.name, row.code, row.qty, row.done), ('a', 'חלב', null, 1, true));
+      (String, String, String?, int, String, bool) row() {
+        final i = sl().items.single;
+        return (i.id, i.name, i.code, i.qty, i.note, i.done);
+      }
+
+      expect(row(), ('a', 'חלב תנובה 3%', milkCode, 2, 'בקרטון', true));
+      expect(find.text('זה ה״חלב״ מהרשימה'), findsOneWidget);
+      await t.tap(find.text('בטל'));
+      await settle(t);
+      expect(row(), ('a', 'חלב', null, 2, 'בקרטון', false));
+    });
+
+    testWidgets('another make of it becomes the one that was bought', (t) async {
+      await list([item('a', 'חלב טרה 3%', code: otherMilk)]);
+      await open(t);
+      cam.show(milkCode);
+      await settle(t);
+      await t.tap(find.text('כן, לסמן'));
+      await settle(t);
+      expect((sl().items.single.code, sl().items.single.done), (milkCode, true));
+    });
+
+    testWidgets('a second pack of what is in the cart: with a tap', (t) async {
+      await list([item('a', 'חלב תנובה 3%', code: milkCode)]);
+      await open(t);
+      cam.show(milkCode);
+      await settle(t);
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1600))); // out of view
+      cam.show(milkCode);
+      await settle(t);
+      expect(rows(), hasLength(1));
+      await t.tap(find.text('עוד אחד'));
+      await settle(t);
+      expect(rows(), [('חלב תנובה 3%', true), ('חלב תנובה 3%', true)]);
     });
 
     testWidgets('or it is a new product', (t) async {

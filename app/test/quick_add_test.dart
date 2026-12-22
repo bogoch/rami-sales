@@ -125,7 +125,7 @@ void main() {
       expect(rows(), [('חלב', 1, false)]);
       await t.tap(find.text('כן, לסמן'));
       await settle(t);
-      expect(rows(), [('חלב', 1, true)]);
+      expect(rows(), [(milk.name, 1, true)]);
     });
 
     for (final (width, scale) in [(320.0, 2.0), (320.0, 1.0), (390.0, 1.0)]) {

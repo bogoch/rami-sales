@@ -378,7 +378,11 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
     final undone = await showNewReceipt(context,
         trip: trip, storeName: widget.settings.storeName, onUndo: undo, unsaved: unsaved);
-    if (undone || !mounted) return;
+    if (!mounted) return;
+    if (undone) {
+      if (from != null) _storeMode(); // "עוד לא סיימנו": back to the shopping it came from
+      return;
+    }
     // closed: the undo stays a moment longer, as the receipt may have been closed by mistake
     messenger
       ..clearSnackBars()
@@ -613,8 +617,11 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               'budget' => showBudgetSheet(context,
                   history: widget.api.history(widget.settings.storeId),
                   catalog: _catalog,
-                  onProduct: (p) => showProductSheet(context, p,
-                      settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog)),
+                  onProduct: (p) {
+                    Navigator.of(context).pop(); // the budget would cover what the product's sheet has to say
+                    showProductSheet(context, p,
+                        settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog);
+                  }),
               'paste' => _pasteList(),
               'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
