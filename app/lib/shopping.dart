@@ -788,6 +788,34 @@ class ShoppingList extends ChangeNotifier {
   }
 }
 
+/// The list as it is now, for a reminder built in the background: on a shared list, what the family has plus
+/// what this phone hasn't sent yet. No answer, or one that can't be read: the list stored on the phone.
+/// Only reads. The app may be open at the same time, so nothing is saved here or sent.
+Future<List<ListItem>> latestList(SharedPreferences prefs) async {
+  final raw = loadOr('shoppingList', null, () => prefs.getString('shoppingList'));
+  final stored = decodeListOr('shoppingList', raw, ListItem.fromJson);
+  final code = loadOr('household', null, () => prefs.getString('household'));
+  if (code == null || !isHouseholdCode(code)) return stored;
+  // as in [ShoppingList.load]: without a readable synced copy, nothing counts as changed here
+  final base = loadOr(ShoppingList._baseKey, null, () {
+        final b = prefs.getString(ShoppingList._baseKey);
+        return b == null
+            ? null
+            : [for (final e in jsonDecode(b) as List) ListItem.fromJson(e as Map<String, dynamic>)];
+      }) ??
+      stored;
+  // a stored row that can't be read wasn't removed by anyone
+  final whole = raw != null && loadOr('shoppingList', false, () => (jsonDecode(raw) as List).length == stored.length);
+  final read = {for (final i in stored) i.id};
+  final had = whole ? base : [for (final b in base) if (read.contains(b.id)) b];
+  try {
+    final remote = await ShoppingList()._fetch(code).timeout(const Duration(seconds: 8));
+    return remote == null ? stored : mergeLists(had, stored, remote.items);
+  } catch (_) {
+    return stored;
+  }
+}
+
 /// A product counted as bought this trip: its count before the tick ([before], null if never bought) and when.
 class _TripEntry {
   final Staple? before;

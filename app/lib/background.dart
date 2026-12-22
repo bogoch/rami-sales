@@ -173,8 +173,11 @@ Future<void> runWatchCheck({DateTime? now}) async {
       ending[d.id] = today;
     }
   }
-  await _listEndingSoon(prefs, file, hidden, now, ending, today);
-  if (!loaded.fromCache) await thursdaySummary(prefs, file, hidden, now);
+  // a shared list is fetched only if one of these needs it, and once for both
+  Future<List<ListItem>>? fetched;
+  Future<List<ListItem>> list() => fetched ??= latestList(prefs);
+  await _listEndingSoon(list, file, hidden, now, ending, today);
+  if (!loaded.fromCache) await _thursdaySummary(prefs, list, file, hidden, now);
   await prefs.setString('notifiedDeals', jsonEncode(notified));
   await prefs.setString('endingNotified', jsonEncode(ending));
 
@@ -214,7 +217,8 @@ Future<void> runWatchCheck({DateTime? now}) async {
 
 /// Thursday from 10:00, before the weekend shop: list items on deal now and the best deals that are new
 /// this week. Once a week; turned off in settings ("weeklySummary").
-Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String> hidden, DateTime now) async {
+Future<void> _thursdaySummary(SharedPreferences prefs, Future<List<ListItem>> Function() list, DealsFile file,
+    Set<String> hidden, DateTime now) async {
   if (now.weekday != DateTime.thursday || now.hour < 10) return;
   if (prefs.getBool('weeklySummary') == false) return;
   final today = '${now.year}-${now.month}-${now.day}';
@@ -232,10 +236,7 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
       if (!it.complex && (had == null || it.promo < had.promo)) byCode[it.code] = it;
     }
   }
-  final raw = prefs.getString('shoppingList');
-  final open = raw == null
-      ? const <ListItem>[]
-      : (jsonDecode(raw) as List).map((e) => ListItem.fromJson(e as Map<String, dynamic>)).where((i) => !i.done);
+  final open = (await list()).where((i) => !i.done).toList();
   final onDeal = [
     for (final i in open)
       if (i.code != null && byCode[i.code] != null) (name: i.name, qty: i.qty, item: byCode[i.code]!),
@@ -278,24 +279,20 @@ Future<void> thursdaySummary(SharedPreferences prefs, DealsFile file, Set<String
 }
 
 /// "Ends tomorrow" for deals on products that are on the open shopping list (once per deal).
-Future<void> _listEndingSoon(SharedPreferences prefs, DealsFile file, Set<String> hidden, DateTime now,
+Future<void> _listEndingSoon(Future<List<ListItem>> Function() list, DealsFile file, Set<String> hidden, DateTime now,
     Map<String, String> ending, String today) async {
-  final raw = prefs.getString('shoppingList');
-  if (raw == null) return;
-  final open = (jsonDecode(raw) as List)
-      .map((e) => ListItem.fromJson(e as Map<String, dynamic>))
-      .where((i) => !i.done && i.code != null)
-      .toList();
-  if (open.isEmpty) return;
+  final deals = [
+    for (final d in liveDeals(file.deals, now))
+      if (!d.isComplex && !d.tags.any(hidden.contains) && daysLeft(d, now) == 1 && !ending.containsKey('list:${d.id}')) d,
+  ];
+  if (deals.isEmpty) return; // nothing to say, so no need for the list
+  final open = (await list()).where((i) => !i.done && i.code != null).toList();
   final names = <String>[];
-  for (final d in liveDeals(file.deals, now)) {
-    if (d.isComplex || d.tags.any(hidden.contains) || daysLeft(d, now) != 1) continue;
-    final key = 'list:${d.id}';
-    if (ending.containsKey(key)) continue;
+  for (final d in deals) {
     final hit = open.where((i) => d.items.any((it) => it.code == i.code)).firstOrNull;
     if (hit == null) continue;
     names.add(hit.name);
-    ending[key] = today;
+    ending['list:${d.id}'] = today;
   }
   if (names.isEmpty) return;
   await _notifs.show(
