@@ -775,10 +775,13 @@ class _ProductSheetState extends State<ProductSheet> {
                         from: FlyToList.rectOf(context),
                         child: ProductImage(
                             code: p.code,
-                            size: 72,
+                            size: sheetPhoto(context), // as in the sheet: decoded already
                             large: true,
                             fallback:
-                                CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 72)));
+                                CategoryTile(
+                                    icon: CategoryStyles.iconOfCat(c),
+                                    color: CategoryStyles.colorOfCat(c),
+                                    size: sheetPhoto(context))));
                     final added = ShoppingList.instance.addItem(p.name, code: p.code);
                     Navigator.of(context).pop();
                     final grown = await added;

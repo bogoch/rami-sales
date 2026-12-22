@@ -23,6 +23,9 @@ class _Net {
   /// By the last part of the address (small.jpg, trim.jpg, ...); a missing name has no photo.
   Set<String> has = {};
   Set<String> down = {};
+  int missing = 404;
+  /// Fails after the photo is shown, like a refresh of a kept file.
+  bool failsLater = false;
   bool offline = false;
   Completer<void>? gate;
 
@@ -32,8 +35,19 @@ class _Net {
     await gate?.future;
     if (offline) throw const SocketException('no connection');
     if (down.contains(name)) throw const HttpExceptionWithStatus(503, 'busy');
-    if (!has.contains(name)) throw const HttpExceptionWithStatus(404, 'missing');
+    if (!has.contains(name)) throw HttpExceptionWithStatus(missing, 'missing');
     return pic.clone();
+  }
+}
+
+class _Completer extends ImageStreamCompleter {
+  _Completer(Future<ImageInfo> photo, bool failsLater) {
+    photo.then((i) {
+      setImage(i);
+      if (failsLater) {
+        reportError(exception: const HttpExceptionWithStatus(404, 'gone'), stack: StackTrace.empty, silent: true);
+      }
+    }, onError: (Object e, StackTrace s) => reportError(exception: e, stack: s, silent: true));
   }
 }
 
@@ -47,7 +61,7 @@ class _FakePhoto extends ImageProvider<_FakePhoto> {
 
   @override
   ImageStreamCompleter loadImage(_FakePhoto key, ImageDecoderCallback decode) {
-    final c = OneFrameImageStreamCompleter(net.get(url).then((i) => ImageInfo(image: i)));
+    final c = _Completer(net.get(url).then((i) => ImageInfo(image: i)), net.failsLater);
     c.addEphemeralErrorListener((_, __) => scheduleMicrotask(() => imageCache.evict(key)));
     return c;
   }
@@ -265,6 +279,98 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
     expect(net.asked, isEmpty);
   });
+
+  group('a host that refuses (403)', () {
+    final today = DateTime.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+    Future<String?> stored(WidgetTester t) async {
+      await saved(t);
+      return (await SharedPreferences.getInstance()).getString(ProductPhotos.prefKey);
+    }
+
+    testWidgets('is asked again tomorrow, a 404 only in two weeks', (t) async {
+      await ProductPhotos.load();
+      net.missing = 403;
+      await show(t);
+      expect(await stored(t), '$_milk:3:${today - 13}');
+      await again(t);
+      expect(net.asked, isEmpty); // not again today
+      net.missing = 404;
+      await show(t, code: '7290011765095');
+      expect(await stored(t), endsWith('7290011765095:3:$today'));
+    });
+
+    testWidgets('and has no photo for anyone is a block: nothing is remembered', (t) async {
+      await ProductPhotos.load();
+      net.missing = 403;
+      for (var i = 0; i < 12; i++) {
+        await show(t, code: '72900117650$i', key: ValueKey(i));
+      }
+      expect(await stored(t), anyOf(isNull, isEmpty));
+      expect(ProductPhotos.knownNone('729001176500'), isFalse);
+      // the block is over
+      net.has = {'small.jpg'};
+      await show(t, code: '729001176500', key: const ValueKey('back'));
+      expect(find.byType(Image), findsOneWidget);
+    });
+  });
+
+  testWidgets('a photo that is shown stays when its refresh fails', (t) async {
+    await ProductPhotos.load();
+    net
+      ..has = {'small.jpg'}
+      ..failsLater = true;
+    await show(t);
+    t.takeException(); // debug mode complains, the app doesn't
+    expect(net.asked, ['small.jpg']);
+    expect(ProductPhotos.knownNone(_milk), isFalse);
+    await saved(t);
+    expect((await SharedPreferences.getInstance()).getString(ProductPhotos.prefKey), isNull);
+  });
+
+  testWidgets('a list flung past asks only for the rows it slows down at', (t) async {
+    net.has = {'small.jpg'};
+    final built = <int>{};
+    await t.pumpWidget(MaterialApp(
+      home: ListView.builder(
+        itemExtent: 60,
+        itemCount: 2000,
+        itemBuilder: (_, i) {
+          built.add(i);
+          return Align(child: ProductImage(code: '${1000 + i}', size: 40, fallback: _tile));
+        },
+      ),
+    ));
+    await t.pump();
+    final before = net.asked.length;
+    built.clear();
+    await t.fling(find.byType(ListView), const Offset(0, -500), 8000);
+    await t.pumpAndSettle();
+    expect(built.length, greaterThan(60));
+    expect(net.asked.length - before, lessThan(built.length / 2));
+    // and the ones it stopped at are there
+    expect(find.byType(Image).evaluate().length, greaterThanOrEqualTo(10));
+    expect(find.byKey(const ValueKey('tile')).hitTestable(), findsNothing);
+  });
+
+  for (final b in Brightness.values) {
+    testWidgets('every category icon can be read on the plate, ${b.name}', (t) async {
+      late BuildContext context;
+      await t.pumpWidget(MaterialApp(
+          theme: ThemeData(brightness: b),
+          home: Builder(builder: (c) {
+            context = c;
+            return const SizedBox();
+          })));
+      final plate = photoPlate(context).computeLuminance() + 0.05;
+      for (final g in [
+        'מוצרי חלב וביצים', 'לחם ומאפים', 'בשר ודגים', 'פירות וירקות', 'קפואים', 'מזווה', 'שתייה', 'חטיפים ומתוקים',
+        'בית וטיפוח', '' // no category
+      ]) {
+        final icon = iconOnPlate(context, CategoryStyles.group(g).color).computeLuminance() + 0.05;
+        expect(plate / icon, greaterThanOrEqualTo(3), reason: g);
+      }
+    });
+  }
 
   group('on the plate', () {
     BoxDecoration plateOf(WidgetTester t, Finder inside) =>

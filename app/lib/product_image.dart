@@ -47,7 +47,8 @@ class _ProductImageState extends State<ProductImage> {
     _box = box;
     final old = _load;
     var building = true; // a photo that is already decoded is there from the first frame
-    _load = PhotoLoad(widget.code, box: box, large: widget.large, config: createLocalImageConfiguration(context),
+    // a list flung past doesn't ask for every row on the way
+    _load = PhotoLoad(widget.code, scrolling: DisposableBuildContext(this), box: box, large: widget.large, config: createLocalImageConfiguration(context),
         onPhoto: (photo, kind) {
       if (building) {
         _shown = (photo: photo, kind: kind);

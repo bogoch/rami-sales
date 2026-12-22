@@ -105,10 +105,10 @@ class _FlightState extends State<_Flight> with SingleTickerProviderStateMixin {
     final tile = Container(
       width: _size,
       height: _size,
-      // solid behind the tile: the category tints are see-through
+      clipBehavior: Clip.antiAlias, // the shrunk picture has smaller corners of its own
       decoration: BoxDecoration(
-        color: cs.brightness == Brightness.dark ? cs.surfaceContainerHighest : cs.surfaceContainerLowest,
-        borderRadius: BorderRadius.circular(_size * 0.22), // the photo plate's corners
+        color: photoPlate(context),
+        borderRadius: plateRadius(_size),
         boxShadow: [BoxShadow(color: cs.shadow.withValues(alpha: 0.22), blurRadius: 12, offset: const Offset(0, 4))],
       ),
       child: FittedBox(child: widget.child),

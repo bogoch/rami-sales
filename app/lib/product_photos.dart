@@ -41,6 +41,7 @@ List<PhotoSource> photoSources(String code) {
 }
 
 /// Whether [error] means "there is no such photo", rather than no reception or a server having a bad moment.
+/// 403 is what a missing file gets from some hosts, but also a phone that was blocked: see [ProductPhotos._missing].
 bool photoMissing(Object error) =>
     error is HttpExceptionWithStatus && const {403, 404, 410}.contains(error.statusCode);
 
@@ -50,6 +51,7 @@ class ProductPhotos {
   static const prefKey = 'photoSources';
   static const _maxKept = 1500;
   static const _maxDays = 14; // photos get added, so a "none" is asked again after two weeks
+  static const _maxRefused = 8;
 
   /// Code → how many of its addresses, from the first, are known to have nothing, and the day that was learned.
   static final _skip = <String, ({int count, int day})>{};
@@ -58,6 +60,9 @@ class ProductPhotos {
   /// out of reach.
   static final _found = <String, int>{};
   static final _noLarge = <String>{};
+
+  /// Host → the products it refused (403) since its last photo. Too many in a row is a block, not missing photos.
+  static final _refused = <String, Set<String>>{};
   static bool _dirty = false;
   static AppLifecycleListener? _leaving;
 
@@ -67,7 +72,16 @@ class ProductPhotos {
 
   static int _today() => DateTime.now().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
 
-  static int _first(String code) => _found[code] ?? _skip[code]?.count ?? 0;
+  static bool _stale(int day) => day > _today() || _today() - day >= _maxDays;
+
+  static int _first(String code) {
+    if (_found[code] case final i?) return i;
+    final skip = _skip[code];
+    if (skip == null) return 0;
+    if (!_stale(skip.day)) return skip.count;
+    _skip.remove(code); // the app can stay open for days
+    return 0;
+  }
 
   /// Every address was asked and none has a photo.
   static bool knownNone(String code) => _first(code) >= photoSources(code).length;
@@ -95,13 +109,28 @@ class ProductPhotos {
   static ImageProvider _sized(String url, Size box) => ResizeImage(open(url),
       width: box.width.ceil(), height: box.height.ceil(), policy: ResizeImagePolicy.fit);
 
-  static void _missing(String code, int i) {
+  static void _answered(String code, int i, String url) {
+    _found[code] = i;
+    _refused.remove(Uri.parse(url).host);
+  }
+
+  /// A 404 is remembered for [_maxDays]. A 403 only until tomorrow, and not at all while the host refuses everything.
+  static void _missing(String code, int i, String url, {required bool refused}) {
     if (_found[code] == i) _found.remove(code);
+    if (refused) {
+      final run = _refused.putIfAbsent(Uri.parse(url).host, () => {})..add(code);
+      if (run.length >= _maxRefused) {
+        for (final c in run) {
+          if (_skip.remove(c) != null) _dirty = true;
+        }
+        return;
+      }
+    }
     // only in order: an earlier address that didn't answer is still worth asking
     if (i != (_skip[code]?.count ?? 0)) return;
-    _skip
-      ..remove(code) // to the end: the oldest are dropped first
-      ..[code] = (count: i + 1, day: _today());
+    // the whole entry is as short-lived as its weakest answer
+    final day = refused ? _today() - _maxDays + 1 : _today(), before = _skip.remove(code)?.day ?? day;
+    _skip[code] = (count: i + 1, day: before < day ? before : day); // at the end: the oldest are dropped first
     if (_skip.length > _maxKept) _skip.remove(_skip.keys.first);
     _dirty = true;
   }
@@ -123,12 +152,11 @@ class ProductPhotos {
     _leaving ??= AppLifecycleListener(onHide: _save);
     try {
       final raw = (await SharedPreferences.getInstance()).getString(prefKey) ?? '';
-      final today = _today();
       loadOr(prefKey, null, () {
         for (final e in raw.split(';')) {
           final f = e.split(':');
           final count = f.length == 3 ? int.tryParse(f[1]) : null, day = f.length == 3 ? int.tryParse(f[2]) : null;
-          if (count == null || count < 1 || day == null || day > today || today - day >= _maxDays) continue;
+          if (count == null || count < 1 || day == null || _stale(day)) continue;
           _skip.putIfAbsent(f[0], () => (count: count, day: day));
         }
       });
@@ -142,6 +170,7 @@ class ProductPhotos {
     _skip.clear();
     _found.clear();
     _noLarge.clear();
+    _refused.clear();
     _dirty = false;
     _leaving?.dispose();
     _leaving = null;
@@ -159,8 +188,11 @@ class PhotoLoad {
   final void Function(ImageProvider photo, PhotoKind kind) onPhoto;
   final VoidCallback? onNone;
 
+  /// Where it is shown: while the list around it is flung past, nothing is asked. Owned and disposed by this.
+  final DisposableBuildContext? scrolling;
+
   PhotoLoad(this.code,
-      {required this.box, required this.config, required this.onPhoto, this.onNone, this.large = false}) {
+      {this.scrolling, required this.box, required this.config, required this.onPhoto, this.onNone, this.large = false}) {
     _try(ProductPhotos._first(code));
   }
 
@@ -170,6 +202,7 @@ class PhotoLoad {
 
   void cancel() {
     _over = true;
+    scrolling?.dispose();
     for (final release in _held) {
       release();
     }
@@ -181,11 +214,13 @@ class PhotoLoad {
     if (i >= sources.length) return onNone?.call();
     final (:kind, :url) = sources[i];
     _fetch(url, onPhoto: (p) {
-      ProductPhotos._found[code] = i;
+      ProductPhotos._answered(code, i, url);
       onPhoto(p, kind);
       if (large && kind == PhotoKind.small && !ProductPhotos._noLarge.contains(code)) _upgrade();
     }, onError: (e) {
-      if (photoMissing(e)) ProductPhotos._missing(code, i);
+      if (photoMissing(e)) {
+        ProductPhotos._missing(code, i, url, refused: (e as HttpExceptionWithStatus).statusCode == 403);
+      }
       _try(i + 1);
     });
   }
@@ -198,12 +233,17 @@ class PhotoLoad {
   void _fetch(String url, {required ValueChanged<ImageProvider> onPhoto, required ValueChanged<Object> onError}) {
     if (_over) return;
     final provider = ProductPhotos._sized(url, box);
-    final stream = provider.resolve(config);
+    final stream = (scrolling == null ? provider : ScrollAwareImageProvider(context: scrolling!, imageProvider: provider))
+        .resolve(config);
+    var shown = false;
     final listener = ImageStreamListener((info, _) {
       info.dispose();
-      if (!_over) onPhoto(provider);
+      if (_over || shown) return;
+      shown = true;
+      onPhoto(provider);
     }, onError: (e, _) {
-      if (!_over) onError(e);
+      // a photo kept on the phone is shown first and refreshed after: a refresh that fails takes nothing away
+      if (!_over && !shown) onError(e);
     });
     _held.add(() => stream.removeListener(listener));
     stream.addListener(listener);

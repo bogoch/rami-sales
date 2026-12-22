@@ -94,6 +94,10 @@ class CategoryStyles {
   static String? primaryCat(Deal d) => d.cats.isEmpty ? null : d.cats.first;
 }
 
+/// A category's hue, dark enough for the photo plate it is drawn on (3:1 at least, in both themes).
+Color iconOnPlate(BuildContext context, Color hue) =>
+    Color.lerp(hue, Colors.black, Theme.of(context).brightness == Brightness.dark ? 0.35 : 0.2)!;
+
 /// A product without a photo: the plate the photos sit on, with a duotone icon in the category hue.
 class CategoryTile extends StatelessWidget {
   final String icon;
@@ -116,8 +120,8 @@ class CategoryTile extends StatelessWidget {
         height: height ?? size,
         decoration: BoxDecoration(color: photoPlate(context), borderRadius: plateRadius(size)),
         alignment: Alignment.center,
-        // big tiles don't need an icon that shouts
-        child: PIcon(icon, size: size > 80 ? 44 : size * 0.54, color: Color.lerp(color, Colors.black, 0.2)!),
+        // big tiles don't need an icon that shouts; the dimmer plate of dark mode needs a darker one to be read
+        child: PIcon(icon, size: size > 80 ? 44 : size * 0.54, color: iconOnPlate(context, color)),
       );
 }
 

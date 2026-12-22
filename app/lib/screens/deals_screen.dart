@@ -659,7 +659,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final r = FlyToList.rectOf(card);
     if (r == null) return null;
     final rtl = Directionality.of(card) == TextDirection.rtl;
-    return Rect.fromLTWH(rtl ? r.right - 80 : r.left + 16, r.top + 20, 64, 64);
+    final p = cardPhoto(card);
+    return Rect.fromLTWH(rtl ? r.right - 16 - p : r.left + 16, r.top + 20, p, p);
   }
 
   Future<void> _addToList(Deal d, Rect? from) async {
@@ -669,7 +670,9 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     FlyToList.add(context,
         already: ShoppingList.instance.isOpen(it.name, it.code),
         from: from,
-        child: ProductImage(code: it.code, size: 64, fallback: CategoryTile.forDeal(d, size: 64)));
+        // the card's own size: that photo is decoded already
+        child: ProductImage(
+            code: it.code, size: cardPhoto(context), fallback: CategoryTile.forDeal(d, size: cardPhoto(context))));
     final grown = await ShoppingList.instance.addItem(it.name, code: it.code, qty: qty);
     var weighted = false;
     if (grown != null && it.unit == 'kg' && it.regPU == it.regular) {
