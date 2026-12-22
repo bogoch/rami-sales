@@ -23,3 +23,4 @@
 - 19:54 02+03 landed 15e30f3 (store route, photos in store mode) · 737 tests
 - 19:55 #12 · opus · built · build 238k · 727 tests pass, review running
 - 19:57 19:58 · Yonatan asked: add in store mode, add several in a row → task 13 (opus), ahead of 07/09. #12 review 144k: logic fix (403 remembered as none, request storm), back to builder
+- 20:03 20:06 · Yonatan: app feels crowded → task 14 (calm deals, opus) + 06d (calm list rows), held for his OK; 09 dropped
