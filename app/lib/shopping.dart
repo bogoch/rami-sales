@@ -745,6 +745,18 @@ class ShoppingList extends ChangeNotifier {
         }
       });
 
+  /// Fixes the text of a free-text row; everything else about the row stays. A product keeps its own name.
+  Future<void> rename(String id, String name) async {
+    final text = _cleanName(name.trim());
+    bool changes(ListItem x) => x.id == id && x.code == null && x.name != text;
+    if (text.isEmpty || !items.any(changes)) return;
+    await _apply((list) {
+      for (final x in list.where(changes)) {
+        x.name = text;
+      }
+    });
+  }
+
   Future<void> setNote(String id, String note) => _apply((list) {
         for (final x in list.where((x) => x.id == id)) {
           x.note = note.trim();

@@ -254,13 +254,20 @@ class _ListScreenState extends State<ListScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (_) => _TextItemSheet(
-        item: i,
-        deals: _textDeals(i),
-        catalog: _catalog,
-        dealsById: _dealsById,
-        skip: _skip,
-        storeName: widget.settings.storeName,
+      // follows the row: renaming it here (or on the other phone) brings the deals of the new name
+      builder: (_) => ListenableBuilder(
+        listenable: sl,
+        builder: (_, __) {
+          final now = sl.items.where((x) => x.id == i.id).firstOrNull ?? i;
+          return _TextItemSheet(
+            item: now,
+            deals: _textDeals(now),
+            catalog: _catalog,
+            dealsById: _dealsById,
+            skip: _skip,
+            storeName: widget.settings.storeName,
+          );
+        },
       ),
     );
   }
@@ -1546,6 +1553,31 @@ class _TextItemSheet extends StatelessWidget {
     required this.storeName,
   });
 
+  Future<void> _rename(BuildContext context) async {
+    var name = item.name;
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('שינוי השם'),
+        content: TextFormField(
+          initialValue: name,
+          autofocus: true,
+          textInputAction: TextInputAction.done,
+          onChanged: (s) => name = s,
+          onFieldSubmitted: (s) => Navigator.pop(ctx, s),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('ביטול')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, name), child: const Text('שמור')),
+        ],
+      ),
+    );
+    if (v == null) return;
+    Haptics.select();
+    await ShoppingList.instance.rename(item.id, v);
+  }
+
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
@@ -1571,6 +1603,12 @@ class _TextItemSheet extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(children: [
               Expanded(child: Text(item.name, style: display(context, 22, weight: FontWeight.w700))),
+              if (item.code == null)
+                IconButton(
+                  icon: const Icon(Icons.edit_outlined),
+                  tooltip: 'שינוי השם',
+                  onPressed: () => _rename(context),
+                ),
               ListenableBuilder(
                 listenable: sl,
                 builder: (_, __) {
