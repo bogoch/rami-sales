@@ -11,6 +11,7 @@ Discovery: ideas 10, design 10, outside 6. Skipped: security and bugs (no code c
 09 [v4 M med] "שווה עכשיו?": one-glance verdict on the product sheet. (ideas 6, outside 4)
 10 [v3 S-M] Empty list offers today's best deals. (design 10)
 11 [v3 S-M] Store mode: ticked row folds away. (design 2)
+12 [v5 M med] FROM YONATAN 19:17: photos for ~90% of products (today ~57%), incl. fruit and veg, and one plate so photo and icon look alike; every design judged with photos.
 M1 Moonshot: "הסל של השבוע בדקה", swipe through what you usually buy with a running total. Draft PR. (ideas 9)
 Later: ₪/kg strip against similar products (ideas 7, wrong matches risk); month recap cards (outside 3); usuals as photo grid (outside 5).
 
