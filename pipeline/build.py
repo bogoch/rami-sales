@@ -48,9 +48,9 @@ SCHEMA = 1
 # Measured on 64 stores (2026-12-21):
 #   products: a day never had under 99.8% of the day before (28 days of store 23), so half is far outside normal.
 #   promotions: 900-2,700 per store (none in the online warehouse, 39) and they end in big waves: 64% of store 23's
-#   deals end on 2027-01-02. If nothing replaced them, 148 of 1,305 (11%) would be left, so only under 5% is refused.
+#   deals end on 2027-01-02. If nothing replaced them, 148 of 2,664 (5.6%) would be left, so only under 3% is refused.
 MIN_ITEMS_KEPT = 0.5
-MIN_PROMOS_KEPT = 0.05
+MIN_PROMOS_KEPT = 0.03
 SMALL_COUNT = 100  # below this a share says little (the smallest real store has 2,685 products): only "none" counts
 # The history is saved only by a good build, so its last day tells how long the store has been refused. After this
 # many days the drop is taken as real and published. A file without any product is never published.

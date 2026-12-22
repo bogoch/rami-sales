@@ -296,10 +296,6 @@ def test_insurance_regex():
     for d in ["קופון חלב תנובה קרטון 1לי ב1שח", "שמן קנולה 1לי ב2.90-מצטרפים", "הטבת בשר טרי", "מארז שוקולד ב10ש-הטבת בית", "קופון ב5שח-הטבת"]:
         assert not INSURANCE_RE.search(d), d
 
-if __name__ == "__main__":
-    test_build(); test_new_products(); test_shrinkflation(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex(); print("ok")
-
-
 def test_unit_basis_size_in_litres_under_ml_unit():
     from deals import unit_basis
     from parse import Item
@@ -586,7 +582,7 @@ def test_empty_or_tiny_file_keeps_the_last_good_data():
     import pytest
     from portal import RemoteFile
     delta = [RemoteFile("dq", "promo", "23", "20261014120000", 1)]
-    for n_items, n_promos, files in ((0, 300, ()), (1, 300, ()), (140, 300, ()), (300, 0, ()), (300, 10, ()), (300, 0, delta)):
+    for n_items, n_promos, files in ((0, 300, ()), (1, 300, ()), (140, 300, ()), (300, 0, ()), (300, 5, ()), (300, 0, delta)):
         with tempfile.TemporaryDirectory() as d:
             run = _guard_store(d)
             run("20261013", 300, 300)
@@ -673,3 +669,8 @@ def test_empty_store_is_carried_and_the_run_succeeds():
     finally:
         sys.argv = argv
         portal.list_files, portal.Downloader, build.parse_stores, build.geocode.resolve, build._fetch, build.load_config = saved
+
+
+if __name__ == "__main__":  # CI runs this file directly, without pytest: only tests that don't import it
+    test_build(); test_new_products(); test_shrinkflation(); test_categories(); test_carry_over(); test_list_retry(); test_main_keeps_other_stores(); test_looks_like_xml(); test_file_names(); test_config(); test_insurance_regex()
+    test_num_treats_impossible_numbers_as_missing(); test_plausible_files_still_go_through(); test_empty_store_is_carried_and_the_run_succeeds(); print("ok")
