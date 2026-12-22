@@ -19,3 +19,4 @@
 - 19:43 01 · opus · receipt built 237k, in review
 - 19:50 02+03 · sonnet · logic fix once, then SHIP · build 179k then 198k, review 140k then ?
 - 19:50 01 · opus · small fix (own snackbar scope, over-budget bar) · review 166k
+- 19:54 app-build green on b0dae6f, released
