@@ -643,7 +643,10 @@ class ShoppingList extends ChangeNotifier {
         } else {
           x.qty = min(x.qty + l.qty, _maxQty);
         }
-        if (l.note.isNotEmpty && !x.note.contains(l.note)) x.note = x.note.isEmpty ? l.note : '${x.note}, ${l.note}';
+        if (l.note.isNotEmpty && !x.note.contains(l.note)) {
+          final own = clearNotOnShelf(x.note); // the "not on the shelf" mark stays last
+          x.note = joinNotes(own.isEmpty ? l.note : '$own, ${l.note}', x.note);
+        }
         x.ts = DateTime.now().millisecondsSinceEpoch;
         out.add((id: x.id, fresh: false, amount: l.kg ?? l.qty.toDouble(), noteWas: noteWas, note: x.note));
       }
@@ -929,6 +932,7 @@ class ShoppingList extends ChangeNotifier {
           if (weighted && (x.kg != null || same.kg != null)) same.kg = same.amount + x.amount;
           if (!weighted) same.kg = null; // left there by an older version: the row counts packs
           same.qty += x.qty;
+          same.note = joinNotes(same.note, clearNotOnShelf(x.note));
           same.ts = DateTime.now().millisecondsSinceEpoch;
           list.removeWhere((o) => o.id == id);
           return;

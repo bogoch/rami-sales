@@ -627,7 +627,7 @@ class _ListScreenState extends State<ListScreen> {
                         if (coupons.isNotEmpty) _couponBanner(coupons),
                         // when every row already shows its pill, the count banner repeats them; it also waits for the offer above
                         if (onDeal > 0 && onDeal < open.length && !_offerNotify) _dealBanner(onDeal),
-                        if (basketGoals.isNotEmpty && _catalog != null) _basketBanner(basketGoals, total + inCart),
+                        if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify) _basketBanner(basketGoals, total + inCart),
                         for (var k = 0; k < open.length; k++) ...[
                           if (byDept && (k == 0 || _dept(open[k]) != _dept(open[k - 1])))
                             _deptHeader(_dept(open[k]), first: k == 0 && (onDeal == 0 || onDeal == open.length), top: k == 0),
