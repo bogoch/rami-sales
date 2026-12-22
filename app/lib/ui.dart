@@ -19,6 +19,16 @@ final SpringDescription kSpring = SpringDescription.withDampingRatio(
 /// Press-in is faster than release (response ~0.16s): the finger should feel the press at once.
 final SpringDescription kPressSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 1500, ratio: 1.0);
 
+/// A product flying to the list tab: eases off the finger so the arc can be followed, settles gently.
+const kFlyDuration = Duration(milliseconds: 420);
+const kFlyCurve = Cubic(0.45, 0.15, 0.25, 1);
+
+/// One small bump of the list badge when something lands in it (a single visible overshoot).
+final SpringDescription kBumpSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 500, ratio: 0.55);
+
+/// The incoming bottom-bar tab: a short fade with a small rise.
+const kTabFade = Duration(milliseconds: 180);
+
 /// Shared app-wide scroll feel: soft rubber-band at the edges.
 const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 
@@ -32,12 +42,34 @@ const kTakeGreen = Color(0xFF2E7D32), kPassGrey = Color(0xFF5B6270);
 /// A soft shadow for cards that lie on each other.
 const kCardShadow = [BoxShadow(color: Color(0x14000000), blurRadius: 20, offset: Offset(0, 6))];
 
+/// A muted red for "dearer" (calmer than the brand red, which marks the strong deals).
+Color riseRed(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFE8A097) : const Color(0xFFAD3F32);
+
+/// The receipt's paper: warmer than the surface it lies on, and dim enough for the dark theme.
+Color receiptPaper(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFF2B2925) : const Color(0xFFFFFDF7);
+
 bool reduceMotion(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
 /// Whether a row still has room for side columns beside its text. Large system text on a narrow phone leaves a
 /// name a few letters wide: then pictures get smaller and buttons move under it. [need] is in points of normal text.
 bool roomyRow(BuildContext context, {double need = 260}) =>
     MediaQuery.sizeOf(context).width / MediaQuery.textScalerOf(context).scale(1) >= need;
+
+/// The plate every product picture sits on, photo or category icon: warm paper, a step off the cards and the page.
+/// It stays light in dark mode, dimmed so it doesn't glare: bottles and labels are often dark themselves.
+Color photoPlate(BuildContext context) =>
+    Theme.of(context).brightness == Brightness.dark ? const Color(0xFFC2BCB1) : const Color(0xFFECE8E0);
+
+/// The plate's corners: in proportion while it is small, then the corners of the cards.
+BorderRadius plateRadius(double side) => BorderRadius.circular((side * 0.24).clamp(0, 20));
+
+/// The photo at the top of a product's sheet; large text on a narrow phone needs the width for the name.
+double sheetPhoto(BuildContext context) => roomyRow(context) ? 116 : 72;
+
+/// The photo on a deal card: the narrowest phones keep the price's width.
+double cardPhoto(BuildContext context) => roomyRow(context, need: 340) ? 80 : 64;
 
 /// Haptics only for meaningful moments (selection change, commit).
 class Haptics {
@@ -241,6 +273,46 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// Softens the change of bottom-bar tab: [child] (the IndexedStack, whose tabs keep their state and are not
+/// rebuilt for this) fades and rises in whenever [index] changes. Taps work from the first frame.
+class TabFade extends StatefulWidget {
+  final int index;
+  final Widget child;
+  const TabFade({super.key, required this.index, required this.child});
+
+  @override
+  State<TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: kTabFade, value: 1);
+  late final Animation<double> _in = CurvedAnimation(parent: _c, curve: const Cubic(0.23, 1, 0.32, 1));
+
+  @override
+  void didUpdateWidget(TabFade old) {
+    super.didUpdateWidget(old);
+    if (old.index == widget.index) return;
+    reduceMotion(context) ? _c.value = 1 : _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _in,
+        alwaysIncludeSemantics: true,
+        child: AnimatedBuilder(
+          animation: _in,
+          builder: (_, child) => Transform.translate(offset: Offset(0, 8 * (1 - _in.value)), child: child),
+          child: widget.child,
+        ),
+      );
 }
 
 /// Knows when a finger is on the screen, so data that arrives by itself doesn't move things under it.

@@ -25,6 +25,7 @@ import 'compare_sheet.dart';
 import 'deal_card.dart';
 import 'household_sheet.dart';
 import 'prices_screen.dart';
+import 'receipt_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
 import '../voice.dart';
@@ -339,34 +340,31 @@ class _ListScreenState extends State<ListScreen> {
     if (ask == null || !mounted) return;
     if (from != null && from.isCurrent) Navigator.of(context).pop();
     final paid = ask.paid;
-    final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
-    final savedBefore = Budget.instance.savedTotal;
-    if (trip != null) await Budget.instance.addTrip(trip);
-    final milestone = crossedMilestone(savedBefore, Budget.instance.savedTotal);
+    final trip = Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines);
+    final unsaved = total <= 0 && paid == null; // nothing to count in the budget
+    if (!unsaved) await Budget.instance.addTrip(trip);
     // only what was in the cart when "סיימתי" was pressed: the partner may have ticked more since
     final cleared = await sl.removeDone([for (final i in done) i.id]);
     if (!mounted) return;
-    final b = Budget.instance;
-    final now = DateTime.now();
-    final left = b.monthly == null ? null : b.monthly! - b.spent(now);
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars() // store mode's waiting news too: the undo must be there at once
-      ..showSnackBar(SnackBar(persist: false, 
-        duration: Duration(seconds: milestone != null ? 6 : 4),
-        content: Text(trip == null
-            ? 'העגלה נוקתה. לא היה מחיר לפריטים, אז הקנייה לא נשמרה בתקציב'
-            : milestone != null
-                ? 'כל הכבוד! עברתם ₪$milestone של חיסכון במבצעים מאז שהתחלתם! הקנייה של ${nis(trip.spend)} נשמרה'
-                : 'נשמרה קנייה של ${nis(trip.spend)}${saved >= 1 ? ', חסכתם ${nis(saved)}' : ''}${left == null ? '' : left >= 0 ? ' · נשארו ${nis(left)} החודש' : ' · חריגה של ${nis(-left)}'}'),
-        action: SnackBarAction(
-          label: 'בטל',
-          onPressed: () {
-            if (trip != null) b.removeTripAt(trip.at);
-            for (final i in cleared) {
-              sl.restore(i);
-            }
-          },
-        ),
+    void undo() {
+      if (!unsaved) Budget.instance.removeTripAt(trip.at);
+      for (final i in cleared) {
+        sl.restore(i);
+      }
+    }
+
+    // store mode's waiting news too: the undo must be there at once
+    final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
+    final undone = await showNewReceipt(context,
+        trip: trip, storeName: widget.settings.storeName, onUndo: undo, unsaved: unsaved);
+    if (undone || !mounted) return;
+    // closed: the undo stays a moment longer, as the receipt may have been closed by mistake
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(SnackBar(
+        persist: false,
+        content: Text(unsaved ? 'העגלה נוקתה' : 'נשמרה קנייה של ${nis(trip.spend)}'),
+        action: SnackBarAction(label: 'בטל', onPressed: undo),
       ));
   }
 
@@ -379,8 +377,8 @@ class _ListScreenState extends State<ListScreen> {
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
         cost: (i) {
-          // the cart total counts deal groups among what is already in the cart
-          return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
+          // the cart total counts deal groups among what is in the cart, and the row asked about (just ticked)
+          return _basket(sl.items.where((x) => x.done || x.id == i.id))[i.id]?.cost;
         },
         onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList(), from: route),
         instead: (i, skip) {
@@ -590,7 +588,8 @@ class _ListScreenState extends State<ListScreen> {
               'finish' => _finishTrip(done),
               'share' => _shareText(open),
               'onTheWay' => _askMissing(open),
-              'budget' => showBudgetSheet(context, history: widget.api.history(widget.settings.storeId)),
+              'budget' => showBudgetSheet(context,
+                  history: widget.api.history(widget.settings.storeId), catalog: _catalog),
               'paste' => _pasteList(),
               'week' => _openWeek(),
               'claude' => _claudePrompt(open),

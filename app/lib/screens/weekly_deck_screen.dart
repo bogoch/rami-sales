@@ -60,35 +60,34 @@ Widget _photo(DeckCard c, double size) {
   return c.code == null ? tile : ProductImage(code: c.code!, size: size, fallback: tile);
 }
 
-/// The category tile at the size of the photo, for a product without one: a calm plate with a smaller icon. As it
-/// shrinks into the pile it turns into the small tile that lies there.
+/// The category tile at the size of the photo, for a product without one: the photos' plate with a larger icon. As it
+/// shrinks into the pile it turns into the small tile that lies there; [landed] is that tile, at the size of the photo.
 class _HeroTile extends StatelessWidget {
   final DeckCard card;
   final double size;
   final _Body? body;
-  const _HeroTile({required this.card, required this.size, required this.body});
+  final bool landed;
+  const _HeroTile({required this.card, required this.size, this.body, this.landed = false});
 
   @override
   Widget build(BuildContext context) {
-    final color = CategoryStyles.colorOfCat(card.cat);
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final ink = dark ? Color.lerp(color, Colors.white, 0.35)! : Color.lerp(color, Colors.black, 0.2)!;
+    final ink = iconOnPlate(context, CategoryStyles.colorOfCat(card.cat));
+    // the icon and corners of [CategoryTile] when small
     Widget tile(double small) => Container(
           width: size,
           height: size,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            // solid: on its way to the pile it passes over the buttons
-            color: Color.alphaBlend(color.withValues(alpha: dark ? 0.22 : 0.12), _cardColor(context)),
-            borderRadius: BorderRadius.circular(lerpDouble(20, size * 0.3, small)!),
+            color: photoPlate(context),
+            borderRadius: BorderRadius.lerp(plateRadius(size), plateRadius(_Pile.photo) * (size / _Pile.photo), small),
           ),
           child: Transform.scale(
-            scale: lerpDouble(1, 0.56 / 0.34, small)!,
+            scale: lerpDouble(1, 0.54 / 0.34, small)!,
             child: PIcon(CategoryStyles.iconOfCat(card.cat), size: size * 0.34, color: ink),
           ),
         );
     final b = body;
-    if (b == null) return tile(0);
+    if (b == null) return tile(landed ? 1 : 0);
     return AnimatedBuilder(
         animation: b, builder: (_, __) => tile(((1 - b.scale) / (1 - _Pile.photo / size)).clamp(0.0, 1.0)));
   }
@@ -1112,7 +1111,7 @@ class _Pile extends StatelessWidget {
                 height: photo,
                 margin: const EdgeInsets.only(left: _pad),
                 decoration:
-                    BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: BorderRadius.circular(photo * 0.3)),
+                    BoxDecoration(color: cs.surfaceContainerHigh, borderRadius: plateRadius(photo)),
                 child: Icon(Icons.shopping_basket_outlined, size: 22, color: cs.onSurfaceVariant),
               ),
             )
@@ -1129,12 +1128,12 @@ class _Pile extends StatelessWidget {
                     child: Container(
                       clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(photo * 0.3),
+                        borderRadius: plateRadius(photo),
                         color: _cardColor(context),
                       ),
                       // the edge keeps white photos apart from each other and from the bar
                       foregroundDecoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(photo * 0.3),
+                        borderRadius: plateRadius(photo),
                         border: Border.all(color: cs.outlineVariant),
                       ),
                       child: _tile(cards[k]),
@@ -1154,8 +1153,7 @@ class _Pile extends StatelessWidget {
                 code: c.code!,
                 size: heroSize,
                 large: true,
-                fallback: CategoryTile(
-                    icon: CategoryStyles.iconOfCat(c.cat), color: CategoryStyles.colorOfCat(c.cat), size: heroSize)),
+                fallback: _HeroTile(card: c, size: heroSize, landed: true)),
           ),
         );
 }
