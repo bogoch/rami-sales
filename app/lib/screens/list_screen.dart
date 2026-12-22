@@ -49,7 +49,7 @@ class ListScreen extends StatefulWidget {
   State<ListScreen> createState() => _ListScreenState();
 }
 
-class _ListScreenState extends State<ListScreen> {
+class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   final _ctl = TextEditingController();
   final _focus = FocusNode();
   Catalog? _catalog;
@@ -119,6 +119,7 @@ class _ListScreenState extends State<ListScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     sl.addListener(_changed);
     AisleOrder.instance.addListener(_changed);
     sl.pull(); // polling for household changes is started and stopped by the tab bar
@@ -132,8 +133,20 @@ class _ListScreenState extends State<ListScreen> {
     });
   }
 
+  bool _keyboard = false;
+
+  /// The keyboard was put away (Android's back): the field lets go too, or it would come up again on the way back
+  /// from the next screen.
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (_keyboard && !open && _focus.hasFocus) _focus.unfocus();
+    _keyboard = open;
+  }
+
   void _onScanRequest() {
-    if (!listScanRequested.value || !mounted) return;
+    if (!listScanRequested.value || !mounted || _scanning) return; // [_scan] looks again when the camera closes
     listScanRequested.value = false;
     _scan();
   }
@@ -229,6 +242,7 @@ class _ListScreenState extends State<ListScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     listScanRequested.removeListener(_onScanRequest);
     sharedListText.removeListener(_onSharedText);
     _dealsNow.dispose();
@@ -446,14 +460,17 @@ class _ListScreenState extends State<ListScreen> {
   Future<void> _scan() async {
     if (_scanning) return;
     _scanning = true;
+    final seen = <String>{}; // since the camera opened
     try {
-      await scanMany(context, countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: _onScanned);
+      await scanMany(context,
+          countText: (n) => n == 1 ? 'נוסף אחד' : 'נוספו $n', onCode: (code) => _onScanned(code, seen));
     } finally {
       _scanning = false;
     }
+    _onScanRequest();
   }
 
-  Future<QuickResult> _onScanned(String code) async {
+  Future<QuickResult> _onScanned(String code, Set<String> seen) async {
     final c = _catalog, p = c?.scanned(code);
     if (c == null || p == null) {
       return QuickResult(
@@ -462,9 +479,11 @@ class _ListScreenState extends State<ListScreen> {
         tone: QuickTone.miss,
       );
     }
+    final price = nis(effectivePrice(p, _dealsById, skipTags: _skip).price);
+    if (!seen.add(p.code)) return scannedAgain(p, price: price);
     final alt = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10).firstOrNull;
     return scanToList(p,
-        price: nis(effectivePrice(p, _dealsById, skipTags: _skip).price),
+        price: price,
         note: alt == null ? null : 'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(p.unit)}');
   }
 

@@ -72,7 +72,8 @@ class QuickResult {
 
 /// The cards on screen, newest first, and the running count.
 class QuickLog extends ChangeNotifier {
-  /// Only the newest card and the offers still waiting for an answer; otherwise everything stays.
+  /// Only the newest card, the offers still waiting for an answer, and the last thing done while nothing was done
+  /// since (its "בטל" must survive a misread); otherwise everything stays.
   final bool brief;
   QuickLog({this.brief = false});
 
@@ -82,8 +83,11 @@ class QuickLog extends ChangeNotifier {
   bool _closed = false;
 
   void add(QuickResult r) {
+    final changed = r.tone != QuickTone.miss && r.tone != QuickTone.same;
+    bool stays(QuickResult x) =>
+        x.tone == QuickTone.offer || !changed && (x.tone == QuickTone.done || x.tone == QuickTone.added);
     results.removeWhere((x) =>
-        (brief && x.tone != QuickTone.offer) || (x.tone == QuickTone.offer && x.code != null && x.code == r.code));
+        (brief && !stays(x)) || (x.tone == QuickTone.offer && x.code != null && x.code == r.code));
     results.insert(0, r);
     count += r.count;
     _tell();
@@ -118,18 +122,20 @@ class QuickLog extends ChangeNotifier {
 Future<({ListItem? row, Grown? grown, Future<void> Function() undo})> addOne(String name, {String? code}) async {
   final sl = ShoppingList.instance;
   final before = {for (final i in sl.items) i.id};
-  final grown = await sl.addItem(name, code: code);
+  final adding = sl.addItem(name, code: code);
+  // the row is there already, only the saving goes on: looked up now, before another add can come between
+  final fresh = sl.items.where((x) => !x.done && !before.contains(x.id) && x.code == code).lastOrNull;
+  final grown = await adding;
   if (grown != null) {
     final row = sl.items.where((x) => x.id == grown.id).firstOrNull;
     return (row: row, grown: grown, undo: () => sl.undoAdd(grown));
   }
-  final row = sl.items.where((x) => !x.done && !before.contains(x.id) && x.code == code).lastOrNull;
   return (
-    row: row,
+    row: sl.items.where((x) => x.id == fresh?.id).firstOrNull ?? fresh,
     grown: null,
     undo: () async {
       // by id only: after a sync the partner's own row may stand for the same product, and that one stays
-      final x = sl.items.where((x) => x.id == row?.id && !x.done).firstOrNull;
+      final x = sl.items.where((x) => x.id == fresh?.id && !x.done).firstOrNull;
       if (x == null) return;
       x.kg != null ? await sl.remove(x.id) : await sl.setQty(x.id, x.qty - 1);
     }
@@ -156,6 +162,21 @@ Future<QuickResult> scanToList(Product p, {String? price, String? note}) async {
         return r.undone();
       })
     ],
+  );
+}
+
+/// A product scanned again while the camera is still open. The camera may just have lost sight of it for a moment, so
+/// nothing changes without a tap.
+QuickResult scannedAgain(Product p, {String? price}) {
+  final row = ShoppingList.instance.items.where((x) => !x.done && x.code == p.code).firstOrNull;
+  return QuickResult(
+    name: p.name,
+    code: p.code,
+    price: price,
+    cat: p.cats.firstOrNull,
+    status: row == null ? 'לא ברשימה' : 'כבר ברשימה, ${amountText(row.qty, row.kg, weighted: p.weighted)}',
+    tone: QuickTone.same,
+    actions: [QuickAction(row == null ? 'הוסף' : 'עוד אחד', () => scanToList(p, price: price))],
   );
 }
 

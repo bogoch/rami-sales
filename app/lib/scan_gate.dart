@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 /// Decides which barcode sightings are a new scan. The camera reports a barcode again and again (about four times
@@ -21,14 +22,21 @@ class ScanGate {
 /// Product barcodes are digits only; anything else in view isn't one.
 bool isProductCode(String? v) => v != null && RegExp(r'^\d{6,14}$').hasMatch(v);
 
-/// The barcode the camera is aimed at when a few are in the same picture: the one nearest the middle of [frame].
+/// The barcode the camera is aimed at when a few are in the same picture: the one nearest [aim], a point in that picture.
 /// Without positions, the first.
-String? aimedAt(List<({String? code, List<Offset> corners})> seen, Size frame) {
+String? aimedAt(List<({String? code, List<Offset> corners})> seen, Offset? aim) {
   final codes = [for (final s in seen) if (isProductCode(s.code)) s];
-  if (codes.length > 1 && !frame.isEmpty && codes.every((s) => s.corners.isNotEmpty)) {
-    final middle = frame.center(Offset.zero);
-    double far(List<Offset> c) => (c.reduce((a, b) => a + b) / c.length.toDouble() - middle).distanceSquared;
+  if (codes.length > 1 && aim != null && codes.every((s) => s.corners.isNotEmpty)) {
+    double far(List<Offset> c) => (c.reduce((a, b) => a + b) / c.length.toDouble() - aim).distanceSquared;
     codes.sort((a, b) => far(a.corners).compareTo(far(b.corners)));
   }
   return codes.firstOrNull?.code;
+}
+
+/// Where the point [at] of the screen's camera [view] is in the camera's [picture], which fills the view and is cut
+/// at the sides or the ends. Null while either size isn't known.
+Offset? inPicture(Offset at, {required Size view, required Size picture}) {
+  if (view.isEmpty || picture.isEmpty) return null;
+  final scale = max(view.width / picture.width, view.height / picture.height);
+  return picture.center(Offset.zero) + (at - view.center(Offset.zero)) / scale;
 }

@@ -157,7 +157,7 @@ class _TestCamera implements ScanSource {
   @override
   Stream<String> get codes => _camera.stream;
   @override
-  Widget view(BuildContext context) => const ColoredBox(color: Colors.black);
+  Widget view(BuildContext context, Alignment frame) => const ColoredBox(color: Colors.black);
   @override
   void toggleTorch() {}
   @override

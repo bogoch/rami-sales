@@ -4,14 +4,19 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:rami_sales/aisle_order.dart';
 import 'package:rami_sales/alternatives.dart' show otherDepartment;
 import 'package:rami_sales/catalog.dart';
+import 'package:rami_sales/data.dart';
 import 'package:rami_sales/list_match.dart';
 import 'package:rami_sales/quick_add.dart';
 import 'package:rami_sales/scan_gate.dart';
+import 'package:rami_sales/screens/list_screen.dart';
 import 'package:rami_sales/screens/scan_screen.dart';
 import 'package:rami_sales/screens/store_mode_screen.dart';
+import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -23,7 +28,7 @@ class FakeScanner implements ScanSource {
   @override
   Stream<String> get codes => _codes.stream;
   @override
-  Widget view(BuildContext context) => const ColoredBox(color: Colors.black);
+  Widget view(BuildContext context, Alignment frame) => const ColoredBox(color: Colors.black);
   @override
   void toggleTorch() {}
   @override
@@ -96,10 +101,36 @@ void main() {
 
     test('of two in the picture, the one in the middle; only product codes count', () {
       const far = [Offset(0, 0), Offset(10, 10)], near = [Offset(45, 45), Offset(60, 55)];
-      expect(aimedAt([(code: '111111', corners: far), (code: '222222', corners: near)], const Size(100, 100)), '222222');
-      expect(aimedAt([(code: '111111', corners: const []), (code: '222222', corners: near)], const Size(100, 100)), '111111');
-      expect(aimedAt([(code: 'http://x', corners: near)], const Size(100, 100)), isNull);
+      expect(aimedAt([(code: '111111', corners: far), (code: '222222', corners: near)], const Offset(50, 50)), '222222');
+      expect(aimedAt([(code: '111111', corners: const []), (code: '222222', corners: near)], const Offset(50, 50)), '111111');
+      expect(aimedAt([(code: 'http://x', corners: near)], const Offset(50, 50)), isNull);
     });
+  });
+
+  test('the aim is the drawn frame, in a picture cut to fill the screen', () {
+    const view = Size(400, 800), frame = Alignment(0, -0.6);
+    final at = frameCentre(view, frame);
+    expect(at, const Offset(200, 205));
+    // 480×640 fills it at ×1.25: 80 are cut on each side, nothing at the ends
+    expect(inPicture(at, view: view, picture: const Size(480, 640)), const Offset(240, 164));
+    // a wide view: cut at the ends instead
+    expect(inPicture(const Offset(200, 0), view: const Size(400, 100), picture: const Size(200, 200)),
+        const Offset(100, 75));
+    expect(inPicture(at, view: view, picture: Size.zero), isNull);
+    // one pack in the frame, one in the middle of the screen
+    List<Offset> around(double y) => [Offset(230, y - 10), Offset(250, y + 10)];
+    expect(
+        aimedAt([(code: '111111', corners: around(320)), (code: '222222', corners: around(170))],
+            inPicture(at, view: view, picture: const Size(480, 640))),
+        '222222');
+  });
+
+  test('two written at the same moment each get their own row', () async {
+    await list([]);
+    final both = await Future.wait([addOne('לחם'), addOne('סוללות')]);
+    expect([for (final a in both) a.row?.name], ['לחם', 'סוללות']);
+    await both.first.undo();
+    expect(sl().items.single.name, 'סוללות');
   });
 
   group('the row a product means', () {
@@ -154,6 +185,26 @@ void main() {
       expect(find.text('נוספו 2'), findsOneWidget);
     });
 
+    testWidgets('a misread keeps the last card and its undo; the next product replaces both', (t) async {
+      await list([]);
+      await open(
+          t,
+          (c) async => catalog.scanned(c) == null
+              ? const QuickResult(name: 'המוצר לא נמצא', status: '', tone: QuickTone.miss)
+              : await toList(c));
+      cam.show(milkCode);
+      cam.show('999999');
+      cam.show('888888');
+      await settle(t);
+      expect(find.text('המוצר לא נמצא'), findsOneWidget);
+      await t.tap(find.text('בטל'));
+      await settle(t);
+      expect(sl().items, isEmpty);
+      cam.show(tomCode);
+      await settle(t);
+      expect(find.byType(QuickCard), findsOneWidget);
+    });
+
     testWidgets('undo of a new row removes it, and "סיימתי" closes the camera', (t) async {
       await list([]);
       await open(t, toList);
@@ -175,6 +226,104 @@ void main() {
       await settle(t);
       expect(t.takeException(), isStateError);
       expect(sl().items.single.code, tomCode);
+    });
+  });
+
+  group('from the list', () {
+    final nav = GlobalKey<NavigatorState>();
+    Future<void> settle(WidgetTester t) async {
+      for (var k = 0; k < 4; k++) {
+        await t.pump(const Duration(milliseconds: 300));
+      }
+    }
+
+    Future<void> open(WidgetTester t) async {
+      // the prices, kept in memory before the screen asks for them
+      forgetPrices();
+      addTearDown(forgetPrices);
+      final messenger = t.binding.defaultBinaryMessenger;
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(paths, null);
+      final settings = Settings();
+      await t.runAsync(() => http.runWithClient(
+          () => Api().catalog(settings.storeId),
+          () => MockClient((_) async => http.Response.bytes(
+              utf8.encode(jsonEncode({
+                'cols': ['code', 'name', 'manuf', 'price', 'unit', 'perUnit', 'cats', 'promoId'],
+                'rows': [
+                  for (final p in catalog.products) [p.code, p.name, '', p.price, 'l', p.price, p.cats, null]
+                ],
+              })),
+              200))));
+      messenger.setMockMethodCallHandler(paths, (_) => Completer<Object?>().future);
+      await t.pumpWidget(MaterialApp(navigatorKey: nav, home: ListScreen(settings: settings, api: Api(), file: null)));
+      for (var k = 0; k < 5; k++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      await settle(t);
+    }
+
+    testWidgets('a repeat changes nothing without a tap', (t) async {
+      await list([item('a', 'חלב תנובה 3%', code: milkCode)]);
+      await open(t);
+      await t.tap(find.byTooltip('סריקת ברקוד'));
+      await settle(t);
+      cam.show(milkCode); // was on the list before: one more, as always
+      await settle(t);
+      expect(sl().items.single.qty, 2);
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1600))); // out of view
+      cam.show(milkCode);
+      await settle(t);
+      expect(sl().items.single.qty, 2);
+      expect(find.textContaining('כבר ברשימה, \u2066×2\u2069'), findsOneWidget);
+      expect(find.text('בטל'), findsOneWidget); // of the first one
+      await t.tap(find.text('עוד אחד'));
+      await settle(t);
+      expect(sl().items.single.qty, 3);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('the app icon shortcut with the camera open: it opens again, once the old one is closed', (t) async {
+      await list([]);
+      await open(t);
+      await t.tap(find.byTooltip('סריקת ברקוד').first);
+      await settle(t);
+      final first = cam;
+      nav.currentState!.popUntil((r) => r.isFirst);
+      listScanRequested.value = true;
+      await settle(t);
+      await settle(t);
+      expect(first.closed, isTrue);
+      expect(identical(cam, first), isFalse);
+      expect(find.byType(ScanManyScreen), findsOneWidget);
+      expect(listScanRequested.value, isFalse);
+      await t.tap(find.text('סיימתי'));
+      await settle(t);
+      expect(find.byType(ScanManyScreen), findsNothing);
+    });
+
+    testWidgets('a keyboard that was put away stays away after another screen', (t) async {
+      await list([]);
+      await open(t);
+      addTearDown(t.view.reset);
+      await t.tap(find.byType(TextField));
+      t.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await t.pump();
+      await t.enterText(find.byType(TextField), 'לחם');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await settle(t);
+      final focus = t.widget<TextField>(find.byType(TextField)).focusNode!;
+      expect(focus.hasFocus, isTrue);
+      t.view.viewInsets = FakeViewPadding.zero; // back
+      await settle(t);
+      expect(focus.hasFocus, isFalse);
+      nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+      await settle(t);
+      nav.currentState!.pop();
+      await settle(t);
+      expect(focus.hasFocus, isFalse);
+      expect(t.testTextInput.isVisible, isFalse);
     });
   });
 

@@ -11,7 +11,9 @@ import '../ui.dart';
 abstract class ScanSource {
   /// Every sighting of a product barcode, again and again while it is in view.
   Stream<String> get codes;
-  Widget view(BuildContext context);
+
+  /// What is seen, with the frame to aim at drawn on it at [frame].
+  Widget view(BuildContext context, Alignment frame);
   void toggleTorch();
   void dispose();
 }
@@ -24,6 +26,10 @@ class _Camera implements ScanSource {
     formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8, BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.code128],
   );
   final _codes = StreamController<String>();
+
+  /// The view's size on the screen, and the middle of the frame in it.
+  Size _view = Size.zero;
+  Offset _aim = Offset.zero;
 
   @override
   Stream<String> get codes => _codes.stream;
@@ -38,28 +44,39 @@ class _Camera implements ScanSource {
   }
 
   void _onDetect(BarcodeCapture capture) {
-    final code = aimedAt([for (final b in capture.barcodes) (code: b.rawValue, corners: b.corners)], capture.size);
+    final code = aimedAt([for (final b in capture.barcodes) (code: b.rawValue, corners: b.corners)],
+        inPicture(_aim, view: _view, picture: capture.size));
     if (code != null && !_codes.isClosed) _codes.add(code);
   }
 
   @override
-  Widget view(BuildContext context) => MobileScanner(
-        controller: _ctl,
-        onDetect: _onDetect,
-        errorBuilder: (context, error) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Text(
-              error.errorCode == MobileScannerErrorCode.permissionDenied
-                  ? 'אין הרשאה למצלמה. אפשר לאשר אותה בהגדרות הטלפון.'
-                  : 'המצלמה לא זמינה כרגע.',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white),
+  Widget view(BuildContext context, Alignment frame) => LayoutBuilder(builder: (context, box) {
+        _view = box.biggest;
+        _aim = frameCentre(_view, frame);
+        return MobileScanner(
+          controller: _ctl,
+          fit: BoxFit.cover, // [inPicture] counts on it
+          onDetect: _onDetect,
+          errorBuilder: (context, error) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(
+                error.errorCode == MobileScannerErrorCode.permissionDenied
+                    ? 'אין הרשאה למצלמה. אפשר לאשר אותה בהגדרות הטלפון.'
+                    : 'המצלמה לא זמינה כרגע.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white),
+              ),
             ),
           ),
-        ),
-      );
+        );
+      });
 }
+
+const _frameSize = Size(260, 150);
+
+/// The middle of the frame that is drawn at [frame] in a [view] of this size.
+Offset frameCentre(Size view, Alignment frame) => frame.inscribe(_frameSize, Offset.zero & view).center;
 
 /// Full-screen camera that returns the first product barcode it reads (or null if closed).
 Future<String?> scanBarcode(BuildContext context) =>
@@ -67,10 +84,15 @@ Future<String?> scanBarcode(BuildContext context) =>
 
 /// The camera stays open for one product after another, until "סיימתי". [onCode] handles each new scan, one at a
 /// time and in order, and returns its card. [countText] is the running count, e.g. "נוספו 3".
+/// Returns once the camera is really closed, so that opening it again never meets the old one.
 Future<void> scanMany(BuildContext context,
-        {required Future<QuickResult> Function(String code) onCode, required String Function(int) countText}) =>
-    Navigator.of(context).push<void>(MaterialPageRoute(
-        builder: (_) => ScanManyScreen(onCode: onCode, countText: countText), fullscreenDialog: true));
+    {required Future<QuickResult> Function(String code) onCode, required String Function(int) countText}) async {
+  final route = MaterialPageRoute<void>(
+      builder: (_) => ScanManyScreen(onCode: onCode, countText: countText), fullscreenDialog: true);
+  Navigator.of(context).push(route);
+  await route.completed; // it slid away
+  await WidgetsBinding.instance.endOfFrame; // and was taken down
+}
 
 class _ScanScreen extends StatefulWidget {
   const _ScanScreen();
@@ -109,7 +131,7 @@ class _ScanScreenState extends State<_ScanScreen> {
         backgroundColor: Colors.black,
         appBar: _scanBar('סריקת ברקוד', _source),
         body: Stack(fit: StackFit.expand, children: [
-          _source.view(context),
+          _source.view(context, Alignment.center),
           const _Frame(),
           const Positioned(left: 24, right: 24, bottom: 48, child: _Hint()),
         ]),
@@ -138,8 +160,8 @@ class _Frame extends StatelessWidget {
         child: Align(
           alignment: alignment,
           child: Container(
-            width: 260,
-            height: 150,
+            width: _frameSize.width,
+            height: _frameSize.height,
             decoration: BoxDecoration(
               border: Border.all(color: Colors.white, width: 2.5),
               borderRadius: BorderRadius.circular(16),
@@ -173,6 +195,8 @@ class ScanManyScreen extends StatefulWidget {
 }
 
 class _ScanManyScreenState extends State<ScanManyScreen> {
+  /// Above the middle: the cards come up from below.
+  static const _frame = Alignment(0, -0.6);
   final _source = openScanSource();
   final _gate = ScanGate();
   final _log = QuickLog(brief: true);
@@ -225,9 +249,8 @@ class _ScanManyScreenState extends State<ScanManyScreen> {
         appBar: _scanBar('סריקת מוצרים', _source),
         body: LayoutBuilder(
           builder: (context, box) => Stack(fit: StackFit.expand, children: [
-            _source.view(context),
-            // above the middle: the cards come up from below
-            const _Frame(alignment: Alignment(0, -0.6)),
+            _source.view(context, _frame),
+            const _Frame(alignment: _frame),
             Align(
               alignment: Alignment.bottomCenter,
               child: ListenableBuilder(
