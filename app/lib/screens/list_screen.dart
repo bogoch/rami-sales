@@ -73,29 +73,15 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   late final _motion = RowMotion(_changed);
 
   // per-catalog caches, reset in _resetCaches()
-  final _altOf = <String, Alternative?>{};
   final _dealsForText = <String, List<Deal>>{};
   final _deptOf = <String, String>{};
   final _catOfText = <String, String?>{};
 
   void _resetCaches() {
     _catOfText.clear();
-    _altOf.clear();
     _dealsForText.clear();
     _deptOf.clear();
     _basketCache.clear();
-  }
-
-  /// The cheapest same-kind product (per kg / litre / unit) for a list item, if clearly cheaper.
-  Alternative? _alt(ListItem i) {
-    final c = _catalog, code = i.code;
-    if (c == null || code == null) return null;
-    return _altOf.putIfAbsent(code, () {
-      final p = c.byCode[code];
-      if (p == null) return null;
-      final a = cheaperAlternatives(p, c, _dealsById, skipTags: _skip, limit: 1, minPct: 10);
-      return a.isEmpty ? null : a.first;
-    });
   }
 
   /// Deals on a free-text item ("חלב"), so the list shows what is on sale even before picking a product.
@@ -300,6 +286,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           dealsById: _dealsById,
           catalog: _catalog,
           onReplace: (q) => sl.replaceItem(i.id, q.name, q.code, weighted: q.weighted),
+          controls: i.done ? null : _controls(i),
           footer: _NoteTile(item: i));
       return;
     }
@@ -320,10 +307,114 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
             dealsById: _dealsById,
             skip: _skip,
             storeName: widget.settings.storeName,
+            controls: i.done ? null : _controls(i),
           );
         },
       ),
     );
+  }
+
+  /// What the row leaves out, at the top of the item's sheet: how many, completing a deal, what changed, delete.
+  Widget _controls(ListItem item) => ListenableBuilder(
+        listenable: sl,
+        builder: (context, _) {
+          final i = sl.items.where((x) => x.id == item.id).firstOrNull;
+          if (i == null || i.done) return const SizedBox.shrink(); // the partner took it, or removed it
+          final cs = Theme.of(context).colorScheme;
+          final small = Theme.of(context).textTheme.bodyMedium;
+          final ep = _priceOf(i);
+          final need = _missingForDeal(i, ep);
+          final moved = _sinceAdded(i, ep);
+          final cap = _dealCap(i, ep);
+          final coupon = _couponText(i, ep);
+          final cost = _costOf(i)?.cost;
+          void delete() {
+            Navigator.of(context).pop();
+            _removeWithUndo(i);
+          }
+
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _qty(i),
+                  if (cost != null)
+                    Text('ברשימה: ${nis(cost)}', style: small?.copyWith(fontWeight: FontWeight.w700)),
+                  TextButton.icon(
+                    style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                    label: const Text('מחיקה'),
+                    onPressed: delete,
+                  ),
+                ],
+              ),
+              if (need > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 4),
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+                    onPressed: () {
+                      Haptics.commit();
+                      sl.setQty(i.id, i.qty + need);
+                    },
+                    child: Text('להוסיף $need ולקבל ${offerText(ep!.deal!)}', textAlign: TextAlign.center),
+                  ),
+                ),
+              if (cap != null && i.qty > cap)
+                Text('המבצע עד $cap יח׳, השאר במחיר מלא',
+                    style: small?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
+              if (coupon != null) Text(coupon, style: small?.copyWith(color: cs.primary)),
+              if (moved != null)
+                Text(moved.cheaper ? 'ירד מ־${nis(moved.then)} מאז שהוספת' : 'עלה מ־${nis(moved.then)} מאז שהוספת',
+                    style: small?.copyWith(color: moved.cheaper ? saveGreen(context) : cs.onSurfaceVariant)),
+              if (_byOther(i)) Text('הוסיף/ה: ${i.by}', style: small?.copyWith(color: cs.onSurfaceVariant)),
+            ]),
+          );
+        },
+      );
+
+  bool _byOther(ListItem i) => sl.household != null && i.by.isNotEmpty && i.by != sl.me;
+
+  /// How many units the deal covers at most; null when it has no limit.
+  int? _dealCap(ListItem i, ({double price, Deal? deal, DealItem? item})? ep) {
+    final d = ep?.deal;
+    return d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
+  }
+
+  /// The row's one line: the price with what it depends on, and the one more thing that matters most.
+  /// The rest is in the item's sheet.
+  ({String? price, String? more, bool deal, bool warn}) _rowInfo(ListItem i) {
+    final ep = _priceOf(i), c = _costOf(i), d = ep?.deal;
+    final onDeal = c != null && d != null && c.saved > 0;
+    // a price that needs something from the family is never written without it
+    final terms = [
+      if (d != null && d.tags.contains('club')) 'לחברי מועדון',
+      if (d != null && d.tags.contains('credit')) 'באשראי',
+      if (d?.minBasket != null) 'בקנייה מעל ${nis(d!.minBasket!)}' else if (d != null && d.tags.contains('minBasket')) 'מותנה בסכום קנייה',
+    ].join(', ');
+    final price = c == null ? null : [nis(c.cost), if (onDeal && terms.isNotEmpty) terms].join(' ');
+    if (i.done) return (price: price, more: null, deal: false, warn: false);
+    final cap = _dealCap(i, ep);
+    if (cap != null && i.qty > cap) {
+      return (price: price, more: 'המבצע עד $cap יח׳, השאר במחיר מלא', deal: true, warn: true);
+    }
+    final need = _missingForDeal(i, ep);
+    final text = _textDeals(i);
+    final more = _couponText(i, ep) ??
+        (need > 0
+            ? ['עוד $need ומקבלים ${offerText(d!)}', if (!onDeal && terms.isNotEmpty) terms].join(' ')
+            : onDeal
+                ? (d.buyQty > 1 ? offerText(d) : 'במבצע')
+                : text.isEmpty
+                    ? null
+                    : text.length == 1
+                        ? 'יש מבצע על זה'
+                        : '${text.length} מבצעים על זה');
+    // free text matches by the name only, so it doesn't get the colour of a sure deal
+    return (price: price, more: more, deal: text.isEmpty, warn: false);
   }
 
   /// "סיימתי": saves what is in the cart as a trip (for the monthly budget) and clears it, with undo.
@@ -572,7 +663,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         return r != 0 ? r : order[a.id]!.compareTo(order[b.id]!);
       });
     }
-    final onDeal = shown.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).length;
+    final onDeal = shown.where((i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty).toList();
     final done = sl.items.where((i) => i.done).toList()..sort((a, b) => b.ts.compareTo(a.ts));
     final shownCart = sl.items.where(_motion.shownDone).toList()
       ..sort((a, b) => _motion.shownTs(b).compareTo(_motion.shownTs(a)));
@@ -606,7 +697,9 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     }
     basketGoals.sort((a, b) => a.min.compareTo(b.min));
 
+    Widget inset(Widget w) => Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: w);
     return Scaffold(
+      backgroundColor: cs.surface, // one sheet: rows are told apart by a thin line, not by cards
       appBar: AppBar(
         title: const Text('רשימת קניות'),
         actions: [
@@ -713,21 +806,21 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
                   ? _empty(tt, cs)
                   : ListView(
                       physics: kScrollPhysics,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                      padding: const EdgeInsets.only(top: 4, bottom: 24),
                       children: [
-                        if (_offerNotify) NotifyOffer(onClose: () => setState(() => _offerNotify = false)),
-                        if (coupons.isNotEmpty) _couponBanner(coupons),
-                        // when every row already shows its pill, the count banner repeats them; it also waits for the offer above
-                        if (onDeal > 0 && onDeal < shown.length && !_offerNotify) _dealBanner(onDeal),
-                        if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify) _basketBanner(basketGoals, total + inCart),
+                        if (_offerNotify) inset(NotifyOffer(onClose: () => setState(() => _offerNotify = false))),
+                        // one line for deals and coupons; without a coupon to clip it waits for the offer above
+                        if (coupons.isNotEmpty || (onDeal.isNotEmpty && !_offerNotify)) _dealsLine(onDeal, coupons),
+                        if (basketGoals.isNotEmpty && _catalog != null && !_offerNotify)
+                          inset(_basketBanner(basketGoals, total + inCart)),
                         for (var k = 0; k < shown.length; k++) ...[
                           if (byDept && (k == 0 || _dept(shown[k]) != _dept(shown[k - 1])))
-                            _deptHeader(_dept(shown[k]), first: k == 0 && (onDeal == 0 || onDeal == shown.length), top: k == 0),
+                            inset(_deptHeader(_dept(shown[k]), first: k == 0, top: k == 0)),
                           _movingRow(shown[k]),
                         ],
                         if (done.isNotEmpty || shownCart.isNotEmpty)
                           Padding(
-                            padding: const EdgeInsetsDirectional.fromSTEB(8, 12, 0, 4),
+                            padding: const EdgeInsetsDirectional.fromSTEB(20, 16, 16, 4),
                             // large text on a narrow phone: the button goes under the sum
                             child: Wrap(
                               alignment: WrapAlignment.spaceBetween,
@@ -877,22 +970,15 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final p = i.code == null ? null : _catalog?.byCode[i.code];
-    final ep = _priceOf(i);
     final c = i.code != null
         ? ((p?.cats.isEmpty ?? true) ? null : p!.cats.first)
         // free text: the category of the best catalog match, for the row's icon
         : _catOfText.putIfAbsent(i.name, () => _catalog?.search(i.name, limit: 1).firstOrNull?.cats.firstOrNull);
-    final textDeals = i.done ? const <Deal>[] : _textDeals(i);
-    final alt = i.done ? null : _alt(i);
-    final need = _missingForDeal(i, ep);
-    final moved = _sinceAdded(i, ep);
-    final d = ep?.deal;
-    final cap = d == null || d.limit == null || i.kg != null ? null : dealUnits(d, 1 << 20);
-    final overLimit = !i.done && cap != null && i.qty > cap;
-    final coupon = _couponText(i, ep);
-    final byOther = sl.household != null && i.by.isNotEmpty && i.by != sl.me;
-    // the weight stepper is wider than the unit one, so it moves down sooner
-    final roomy = roomyRow(context, need: _weighted(i) ? 330 : 260);
+    final info = _rowInfo(i);
+    final amount = _weighted(i) || i.kg != null ? kgText(i.amount) : i.qty > 1 ? '×${i.qty}' : null;
+    // large text on a narrow phone: the amount joins the line under the name
+    final roomy = roomyRow(context);
+    final small = tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant);
     return Dismissible(
       key: ValueKey(i.id),
       // not while it folds away: a swipe then would dismiss a row that is already leaving this place
@@ -907,163 +993,121 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
       background: Container(
         alignment: AlignmentDirectional.centerStart,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(16)),
+        color: cs.errorContainer,
         child: Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
       ),
       secondaryBackground: Container(
         alignment: AlignmentDirectional.centerEnd,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(color: cs.errorContainer, borderRadius: BorderRadius.circular(16)),
+        color: cs.errorContainer,
         child: Icon(Icons.delete_outline_rounded, color: cs.onErrorContainer),
       ),
       onDismissed: (_) => _removeWithUndo(i),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
+      child: ColoredBox(
+        color: cs.surface, // covers the red behind it until it is swiped
         child: Pressable(
           pressedScale: 0.98,
-          checked: checked,
-          onTap: () {
-            Haptics.select();
-            final now = sl.items.where((x) => x.id == i.id).firstOrNull;
-            if (now == null) return;
-            if (!reduceMotion(context)) _motion.tick(now);
-            sl.setDone(i.id, !checked);
-          },
-          onLongPress: () => _openItem(i),
+          onTap: () => _openItem(i),
           child: AnimatedOpacity(
             duration: const Duration(milliseconds: 200),
             opacity: i.done ? 0.5 : 1,
-            child: Container(
-              padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 0, 8),
-              decoration: BoxDecoration(
-                color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
-                borderRadius: BorderRadius.circular(16),
-              ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
               child: Row(children: [
-                AnimatedSwitcher(
-                  duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 160),
-                  switchInCurve: Curves.easeOutCubic,
-                  transitionBuilder: (c, a) => ScaleTransition(
-                      scale: Tween(begin: 0.6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
-                  child: Icon(checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-                      key: ValueKey(checked), color: checked ? cs.primary : cs.outline),
-                ),
                 const SizedBox(width: 8),
+                // the circle ticks, the rest of the row opens the item
+                Pressable(
+                  key: ValueKey('tick-${i.id}'),
+                  checked: checked,
+                  onTap: () {
+                    Haptics.select();
+                    final now = sl.items.where((x) => x.id == i.id).firstOrNull;
+                    if (now == null) return;
+                    if (!reduceMotion(context)) _motion.tick(now);
+                    sl.setDone(i.id, !checked);
+                  },
+                  child: Semantics(
+                    label: i.name,
+                    child: SizedBox(
+                      width: 48,
+                      height: 56,
+                      child: AnimatedSwitcher(
+                        duration: reduceMotion(context) ? Duration.zero : const Duration(milliseconds: 160),
+                        switchInCurve: Curves.easeOutCubic,
+                        transitionBuilder: (c, a) => ScaleTransition(
+                            scale: Tween(begin: 0.6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
+                        child: Icon(checked ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                            size: 26, key: ValueKey(checked), color: checked ? cs.primary : cs.outline),
+                      ),
+                    ),
+                  ),
+                ),
                 // free-text items get a category tile too, so every name starts in the same column
                 if (i.code != null)
                   ProductImage(
                     code: i.code!,
-                    size: 40,
+                    size: 44,
                     fallback:
-                        CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
+                        CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
                   )
                 else
-                  CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
-                const SizedBox(width: 8),
+                  CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
+                const SizedBox(width: 12),
                 Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(i.name,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.bodyLarge?.copyWith(decoration: checked ? TextDecoration.lineThrough : null)),
-                    if (ep != null || byOther || textDeals.isNotEmpty)
-                      // the deal pill sits inside the price line, so the name gets the row's width;
-                      // who added it moves down as one piece when there is no room beside the price
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                          if (ep != null || textDeals.isNotEmpty)
-                            Text.rich(
-                              TextSpan(children: [
-                                if (!i.done && (ep?.item != null || textDeals.isNotEmpty))
-                                  WidgetSpan(
-                                    alignment: PlaceholderAlignment.middle,
-                                    child: ep?.item != null
-                                        ? DealPill(text: '−${pctText(ep!.item!.pct)}', ltr: true)
-                                        // free text matches by substring ("חלב" hits chocolate), so no % claim here
-                                        : const DealPill(text: 'מבצע'),
-                                  ),
-                                TextSpan(
-                                  text: [
-                                    if (ep != null) nis(_costOf(i)!.cost),
-                                    if (ep?.item != null && ep!.deal!.buyQty > 1) offerText(ep.deal!),
-                                    if (textDeals.isNotEmpty)
-                                      textDeals.length == 1 ? 'יש מבצע על זה' : '${textDeals.length} מבצעים על זה',
-                                  ].join(' · '),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 64),
+                    padding: const EdgeInsetsDirectional.fromSTEB(0, 8, 20, 8),
+                    decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cs.outlineVariant, width: 0.5))),
+                    child: Row(children: [
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(i.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: tt.bodyLarge?.copyWith(decoration: checked ? TextDecoration.lineThrough : null)),
+                              if (info.price != null || info.more != null || (!roomy && amount != null))
+                                // no maxLines: a cut price or condition would mislead
+                                Text.rich(
+                                  TextSpan(children: [
+                                    TextSpan(
+                                        text: [
+                                      if (!roomy && amount != null) amount,
+                                      if (info.price case final p?) p,
+                                    ].join(' · ')),
+                                    if (info.more case final m?) ...[
+                                      if (info.price != null || (!roomy && amount != null)) const TextSpan(text: ' · '),
+                                      TextSpan(
+                                          text: m,
+                                          style: info.warn
+                                              ? TextStyle(color: cs.error)
+                                              : info.deal
+                                                  ? TextStyle(color: cs.primary)
+                                                  : null),
+                                    ],
+                                  ]),
+                                  style: small,
                                 ),
-                              ]),
-                              // no maxLines: a cut price or deal would mislead, and the text is always short
-                              style: tt.bodySmall?.copyWith(
-                                  // brand red only for an exact deal price; "N מבצעים" on free text stays quiet
-                                  color: ep?.item != null ? cs.primary : cs.onSurfaceVariant),
-                            ),
-                          if (byOther) _AddedBy(i.by),
-                        ]),
+                              // a person wrote it for whoever shops: always on the row
+                              if (i.note.isNotEmpty)
+                                Text(i.note,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: small?.copyWith(color: cs.onSurface)),
+                            ]),
                       ),
-                    if (coupon != null)
-                      // its own line, never cut: without "עם קופון" it would read as the normal price
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(coupon, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-                      ),
-                    if (i.note.isNotEmpty)
-                      Text(i.note,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.bodySmall?.copyWith(color: cs.onSurface, fontStyle: FontStyle.italic)),
-                    if (alt != null && !i.done)
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque, // a near miss opens the alternative instead of ticking the row
-                        onTap: () => _openItem(i),
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 2, bottom: 8),
-                          child: Text(
-                            'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(alt.product.unit)} ‹',
-                            style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ),
-                    if (moved != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          moved.cheaper
-                              ? 'ירד מ־${nis(moved.then)} מאז שהוספת'
-                              : 'עלה מ־${nis(moved.then)} מאז שהוספת',
-                          style: tt.bodySmall?.copyWith(
-                              color: moved.cheaper ? saveGreen(context) : cs.onSurfaceVariant,
-                              fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    if (need > 0)
-                      // "2 ב־10" with one on the list pays full price: one tap completes the deal
-                      Semantics(
-                        button: true,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            Haptics.commit();
-                            sl.setQty(i.id, i.qty + need);
-                          },
-                          child: Padding(
-                            padding: const EdgeInsets.only(top: 2, bottom: 8),
-                            child: Text(
-                              'הוסיפו $need וקבלו ${offerText(d!)}\u00A0‹', // the chevron never wraps alone
-                              style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (overLimit)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text('המבצע עד $cap יח׳, השאר במחיר מלא',
-                            style: tt.bodySmall?.copyWith(color: cs.error, fontWeight: FontWeight.w600)),
-                      ),
-                    if (!i.done && !roomy) Align(alignment: AlignmentDirectional.centerEnd, child: _qty(i)),
-                  ]),
+                      if (roomy && amount != null) ...[
+                        const SizedBox(width: 12),
+                        Text(amount,
+                            textDirection: amount.startsWith('×') ? TextDirection.ltr : null, // "×2", as in store mode
+                            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      ],
+                    ]),
+                  ),
                 ),
-                if (!i.done && roomy) _qty(i),
               ]),
             ),
           ),
@@ -1101,47 +1145,71 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     return '$offer עם קופון';
   }
 
-  Widget _couponBanner(List<({ListItem item, Deal deal})> list) {
+  /// "5 מוצרים במבצע, 2 קופונים לגזור": opens what they are.
+  Widget _dealsLine(List<ListItem> onDeal, List<({ListItem item, Deal deal})> coupons) {
     final cs = Theme.of(context).colorScheme;
-    final save = list.fold<double>(0, (a, e) => a + e.deal.save * e.item.amount);
+    final n = onDeal.length;
+    final text = [
+      if (n > 0) n == 1 ? 'מוצר אחד במבצע' : '$n מוצרים במבצע',
+      if (coupons.isNotEmpty) coupons.length == 1 ? 'קופון אחד לגזור' : '${coupons.length} קופונים לגזור',
+    ].join(', ');
     return Pressable(
-      onTap: () => showModalBottomSheet(
-        context: context,
-        showDragHandle: true,
-        builder: (_) => SafeArea(
+      onTap: () => _dealsSheet(onDeal, coupons),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 48),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(children: [
+          Expanded(child: Text(text, style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600, fontSize: 15))),
+          Icon(Icons.chevron_left_rounded, color: cs.primary),
+        ]),
+      ),
+    );
+  }
+
+  void _dealsSheet(List<ListItem> onDeal, List<({ListItem item, Deal deal})> coupons) {
+    Haptics.select();
+    final save = coupons.fold<double>(0, (a, e) => a + e.deal.save * e.item.amount);
+    final tt = Theme.of(context).textTheme;
+    Widget head(String t) =>
+        Padding(padding: const EdgeInsets.fromLTRB(20, 8, 20, 4), child: Text(t, style: tt.titleMedium));
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(sheet).height * 0.8),
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Text('לגזור לפני הקופה, באפליקציה של רמי לוי או בכרטיס המועדון'),
-            ),
-            for (final e in list)
-              ListTile(
-                title: Text(e.item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text(e.deal.desc, maxLines: 2, overflow: TextOverflow.ellipsis),
-                onTap: () => showDealSheet(context, e.deal, widget.settings.storeName),
+            if (coupons.isNotEmpty) ...[
+              head('לגזור לפני הקנייה${save >= 1 ? ' · ${nis(save)}' : ''}'),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Text('באפליקציה של רמי לוי או בכרטיס המועדון'),
               ),
+              for (final e in coupons)
+                ListTile(
+                  title: Text(e.item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(e.deal.desc, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  onTap: () => showDealSheet(context, e.deal, widget.settings.storeName),
+                ),
+            ],
+            if (onDeal.isNotEmpty) ...[
+              head('ברשימה ובמבצע'),
+              for (final i in onDeal)
+                ListTile(
+                  title: Text(i.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text([
+                    if (_priceOf(i)?.deal case final d?) ...[offerText(d), '${pctText(_priceOf(i)!.item!.pct)} הנחה']
+                    else 'יש מבצע על זה',
+                  ].join(' · ')),
+                  onTap: () {
+                    Navigator.of(sheet).pop();
+                    _openItem(i);
+                  },
+                ),
+            ],
           ]),
         ),
-      ),
-      child: Container(
-        margin: const EdgeInsets.fromLTRB(2, 2, 2, 8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-            color: cs.brightness == Brightness.dark ? cs.surfaceContainerHigh : cs.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          Icon(Icons.content_cut_rounded, size: 18, color: cs.primary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              list.length == 1
-                  ? 'יש קופון ל${list.first.item.name}${save >= 1 ? ' (${nis(save)})' : ''}. לגזור לפני הקנייה'
-                  : '${list.length} קופונים לגזור לפני הקנייה${save >= 1 ? ' · ${nis(save)}' : ''}',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
-            ),
-          ),
-          Icon(Icons.chevron_left_rounded, color: cs.onSurfaceVariant),
-        ]),
       ),
     );
   }
@@ -1255,37 +1323,12 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _dealBanner(int n) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(0, 2, 0, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      // quiet frame, not a pink slab: the rows' pills already carry the red
-      decoration: BoxDecoration(
-          border: Border.all(color: cs.outlineVariant), borderRadius: BorderRadius.circular(14)),
-      child: Row(children: [
-        Icon(Icons.local_offer_outlined, size: 18, color: cs.primary),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(
-              n == 1 ? 'פריט אחד ברשימה במבצע עכשיו' : '$n פריטים ברשימה במבצע עכשיו',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
-            ),
-            Text('לחיצה ארוכה על פריט מראה את המבצע וחלופות זולות',
-                style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12)),
-          ]),
-        ),
-      ]),
-    );
-  }
-
   /// [top]: the list's first heading, which also says when the order was learned from the family's trips.
   Widget _deptHeader(String dept, {bool first = false, bool top = false}) {
     final g = CategoryStyles.group(dept);
     final tt = Theme.of(context).textTheme;
     return Padding(
-      padding: EdgeInsets.fromLTRB(8, first ? 4 : 14, 8, 4),
+      padding: EdgeInsets.fromLTRB(4, first ? 4 : 16, 4, 4),
       child: Row(children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: g.color, shape: BoxShape.circle)),
         const SizedBox(width: 8),
@@ -1359,7 +1402,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// Deletes an item and offers "בטל" (swipe, or minus at quantity 1).
+  /// Deletes an item and offers "בטל" (swipe, or from the item's sheet).
   void _removeWithUndo(ListItem row) {
     Haptics.commit();
     // a row on its way to the cart is drawn from a copy: undo must bring back what the list really holds
@@ -1387,10 +1430,9 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         constraints: const BoxConstraints(minWidth: 44, minHeight: 48),
         padding: EdgeInsets.zero,
         style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.padded, visualDensity: VisualDensity.standard),
-        tooltip: kg <= 0.25 ? 'מחק' : 'פחות',
-        icon: Icon(kg <= 0.25 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
-        onPressed: () {
-          if (kg <= 0.25) return _removeWithUndo(i);
+        tooltip: 'פחות',
+        icon: const Icon(Icons.remove_rounded, size: 20),
+        onPressed: kg <= 0.25 ? null : () {
           Haptics.select();
           sl.setKg(i.id, kg - step(false));
         },
@@ -1414,22 +1456,26 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     ]);
   }
 
+  /// Minus stops at the smallest amount: deleting has its own button beside it.
   Widget _qty(ListItem i) => _weighted(i) ? _kgStepper(i) : Row(mainAxisSize: MainAxisSize.min, children: [
         IconButton(
-          constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: EdgeInsets.zero,
           style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.padded, visualDensity: VisualDensity.standard),
-          tooltip: i.qty <= 1 ? 'מחק' : 'פחות',
-          icon: Icon(i.qty <= 1 ? Icons.delete_outline_rounded : Icons.remove_rounded, size: 20),
-          onPressed: () {
-            if (i.qty <= 1) return _removeWithUndo(i);
+          tooltip: 'פחות',
+          icon: const Icon(Icons.remove_rounded, size: 20),
+          onPressed: i.qty <= 1 ? null : () {
             Haptics.select();
             sl.setQty(i.id, i.qty - 1);
           },
         ),
-        Text('${i.qty}', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+        ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 32),
+          child: Text('${i.qty}',
+              textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20)),
+        ),
         IconButton(
-          constraints: const BoxConstraints(minWidth: 40, minHeight: 48),
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           padding: EdgeInsets.zero,
           style: IconButton.styleFrom(tapTargetSize: MaterialTapTargetSize.padded, visualDensity: VisualDensity.standard),
           tooltip: 'עוד אחד',
@@ -1450,59 +1496,44 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
             maxLines: 1)
           ..layout())
         .width;
-    var buttons = widget.settings.myStores.length > 1 ? 48.0 : 0.0;
+    var buttons = 0.0;
     // the store-mode button: its words, plus the icon and padding around them
     if (count >= 2) buttons += measure('אני בסופר', Theme.of(context).textTheme.labelLarge) + 68;
-    return measure(head, display(context, 20, weight: FontWeight.w700)) <= width - buttons;
+    return measure(head, display(context, 24, weight: FontWeight.w700)) <= width - buttons;
   }
 
   Widget _totalBar(double total, double saved, int unpriced, int count, double inCart) {
     final cs = Theme.of(context).colorScheme;
     final lines = totalBarLines(
         total: total, saved: saved, unpriced: unpriced, count: count, inCart: inCart, loading: _catalog == null && _loadingCatalog);
-    final sum = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      // shrinks rather than cuts: a sum without its last digits is a wrong sum
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: AlignmentDirectional.centerStart,
-        child: lines.sum == null
-            ? Text(lines.head, maxLines: 1, style: display(context, 20, weight: FontWeight.w700))
-            : RollingNis(lines.sum!, prefix: 'הערכה: ', style: display(context, 20, weight: FontWeight.w700)),
-      ),
-      const SizedBox(height: 2),
-      // large text on a narrow phone: one line, or the bar leaves no list (the cart's sum is in its header)
-      if (!roomyRow(context) && lines.sum != null)
-        Text([lines.items, if (lines.missing != null) lines.missing!].join(' · '),
-            style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant))
-      else ...[
-        // never cut: the lines wrap when they must
-        Text(lines.sub, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-        if (lines.savings != null || lines.missing != null)
-          Wrap(spacing: 8, children: [
-            if (lines.savings case final s?)
-              Text(s, style: TextStyle(fontSize: 13, color: saveGreen(context), fontWeight: FontWeight.w600)),
-            if (lines.missing case final m?) Text(m, style: TextStyle(fontSize: 13, color: cs.onSurfaceVariant)),
-          ]),
-      ],
-    ]);
+    final head = lines.sum == null ? lines.head : nis(lines.sum!);
+    final style = display(context, 24, weight: FontWeight.w700);
+    // one sum; what it is made of opens on a tap
+    final sum = Pressable(
+      key: const ValueKey('total'),
+      onTap: () => _totalSheet(lines, inCart),
+      child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 48), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        // shrinks rather than cuts: a sum without its last digits is a wrong sum
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: lines.sum == null ? Text(head, maxLines: 1, style: style) : RollingNis(lines.sum!, style: style),
+        ),
+        // a sum that leaves something out says so
+        Text(lines.sum == null ? lines.sub : ['משוער', if (lines.missing != null) lines.missing!].join(' · '),
+            style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
+      ])),
+    );
     final buttons = [
       if (_catalog == null)
         Semantics(
           label: 'טוען מחירים',
           child: const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-        )
-      else if (widget.settings.myStores.length > 1)
-        IconButton(
-          tooltip: 'השווה סניפים',
-          icon: const Icon(Icons.compare_arrows_rounded),
-          onPressed: () {
-            Haptics.select();
-            showCompareSheet(context, widget.settings, widget.api, _skip);
-          },
         ),
       if (count >= 2) ...[
         const SizedBox(width: 6),
-        FilledButton.tonalIcon(
+        FilledButton.icon(
+          style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
           icon: const Icon(Icons.shopping_cart_checkout_rounded, size: 18),
           label: const Text('אני בסופר'),
           onPressed: _storeMode,
@@ -1516,7 +1547,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
           // large text on a narrow phone, or a long sum: the buttons go under the total, so it is read whole
           child: LayoutBuilder(
-            builder: (context, box) => roomyRow(context) && _sumFits(lines.head, box.maxWidth, count)
+            builder: (context, box) => roomyRow(context) && _sumFits(head, box.maxWidth, count)
                 ? Row(children: [Expanded(child: sum), ...buttons])
                 : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     sum,
@@ -1525,6 +1556,46 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           ),
         ),
       ),
+    );
+  }
+
+  void _totalSheet(({String head, double? sum, String items, String sub, String? savings, String? missing}) lines, double inCart) {
+    Haptics.select();
+    showModalBottomSheet(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) {
+        final cs = Theme.of(sheet).colorScheme;
+        final tt = Theme.of(sheet).textTheme;
+        Widget line(String t, {Color? color}) =>
+            Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(t, style: tt.bodyLarge?.copyWith(color: color)));
+        return SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(lines.head, style: display(sheet, 24, weight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              line('${lines.items} שעוד לא בעגלה'),
+              if (inCart > 0) line('${nis(inCart)} כבר בעגלה'),
+              if (lines.savings case final s?) line('$s במבצעים', color: saveGreen(sheet)),
+              if (lines.missing case final m?) line('$m, ולא נכנס לסכום', color: cs.onSurfaceVariant),
+              if (_catalog != null && widget.settings.myStores.length > 1) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                  icon: const Icon(Icons.compare_arrows_rounded),
+                  label: const Text('השוואת סניפים'),
+                  onPressed: () {
+                    Navigator.of(sheet).pop();
+                    showCompareSheet(context, widget.settings, widget.api, _skip);
+                  },
+                ),
+              ],
+            ]),
+          ),
+        );
+      },
     );
   }
 }
@@ -1596,31 +1667,6 @@ class _Pill extends StatelessWidget {
     savings: saved > 0.5 ? 'חוסכים ${nis(saved)}' : null,
     missing: unpriced == 0 ? null : (unpriced == 1 ? 'אחד בלי מחיר' : '$unpriced בלי מחיר'),
   );
-}
-
-/// Who else put this on the shared list: quiet, one line, a long name is cut.
-class _AddedBy extends StatelessWidget {
-  final String name;
-  const _AddedBy(this.name);
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Semantics(
-      label: 'הוסיף/ה: $name',
-      excludeSemantics: true,
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.person_outline_rounded, size: 14, color: cs.onSurfaceVariant),
-        const SizedBox(width: 2),
-        Flexible(
-          child: Text(name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-        ),
-      ]),
-    );
-  }
 }
 
 /// Manage regular products: pinned ones, often-bought suggestions, and items on the list now.
@@ -1702,6 +1748,7 @@ class _TextItemSheet extends StatelessWidget {
   final Map<String, Deal> dealsById;
   final Set<String> skip;
   final String storeName;
+  final Widget? controls;
   const _TextItemSheet({
     required this.item,
     required this.deals,
@@ -1709,6 +1756,7 @@ class _TextItemSheet extends StatelessWidget {
     required this.dealsById,
     required this.skip,
     required this.storeName,
+    this.controls,
   });
 
   Future<void> _rename(BuildContext context) async {
@@ -1783,6 +1831,7 @@ class _TextItemSheet extends StatelessWidget {
               ),
             ]),
           ),
+          if (controls != null) Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: controls),
           _NoteTile(item: item),
           if (deals.isNotEmpty) ...[
             Padding(

@@ -481,6 +481,7 @@ void showProductSheet(
   required Map<String, Deal> dealsById,
   Catalog? catalog,
   void Function(Product)? onReplace,
+  Widget? controls,
   Widget? footer,
 }) {
   Haptics.select();
@@ -495,6 +496,7 @@ void showProductSheet(
         dealsById: dealsById,
         catalog: catalog,
         onReplace: onReplace,
+        controls: controls,
         footer: footer),
   );
 }
@@ -507,6 +509,9 @@ class ProductSheet extends StatefulWidget {
   final Catalog? catalog;
   final void Function(Product)? onReplace;
 
+  /// For a product opened from its row on the list: how many, delete. Replaces the add button.
+  final Widget? controls;
+
   /// Extra controls at the bottom (the shopping list puts the item's note there).
   final Widget? footer;
   const ProductSheet(
@@ -517,6 +522,7 @@ class ProductSheet extends StatefulWidget {
       required this.dealsById,
       this.catalog,
       this.onReplace,
+      this.controls,
       this.footer});
 
   @override
@@ -687,6 +693,7 @@ class _ProductSheetState extends State<ProductSheet> {
               ]),
             ),
           ]),
+          if (widget.controls != null) widget.controls!,
           const SizedBox(height: 16),
           _line('מחיר רגיל', '${nis(p.price)}'),
           // the long memory of what this family paid at best (bought or followed products only)
@@ -759,7 +766,7 @@ class _ProductSheetState extends State<ProductSheet> {
           const SizedBox(height: 16),
           Row(children: [
             Expanded(
-              child: Builder(builder: (context) {
+              child: widget.controls != null ? const SizedBox.shrink() : Builder(builder: (context) {
                 // already on the list: say so, and the tap adds one more instead of looking like a duplicate
                 final onList =
                     ShoppingList.instance.items.where((i) => !i.done && i.code == p.code).firstOrNull;
