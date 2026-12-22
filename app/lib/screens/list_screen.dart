@@ -249,7 +249,8 @@ class _ListScreenState extends State<ListScreen> {
   }
 
   /// "סיימתי": saves what is in the cart as a trip (for the monthly budget) and clears it, with undo.
-  Future<void> _finishTrip(List<ListItem> done) async {
+  /// [from]: store mode, when finishing there; it closes once the question is answered, and stays on "not yet".
+  Future<void> _finishTrip(List<ListItem> done, {Route<void>? from}) async {
     if (_finishing) return; // a second tap while the first is still saving would count the trip twice
     if (_catalog == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('המחירים עוד נטענים, נסה שוב בעוד רגע')));
@@ -257,13 +258,13 @@ class _ListScreenState extends State<ListScreen> {
     }
     _finishing = true;
     try {
-      await _saveTrip(done);
+      await _saveTrip(done, from);
     } finally {
       _finishing = false;
     }
   }
 
-  Future<void> _saveTrip(List<ListItem> done) async {
+  Future<void> _saveTrip(List<ListItem> done, Route<void>? from) async {
     Haptics.commit();
     var total = 0.0, saved = 0.0, unpriced = 0;
     final lines = <TripLine>[]; // kept with the trip, to put it back on the list later
@@ -285,6 +286,7 @@ class _ListScreenState extends State<ListScreen> {
     final ask = await askPaid(context, estimate: total, unpriced: unpriced, finishing: true);
     // closed without a button (back, or a notification tap that pops to the first route): cancel, the cart stays
     if (ask == null || !mounted) return;
+    if (from != null && from.isCurrent) Navigator.of(context).pop();
     final paid = ask.paid;
     final trip = total > 0 || paid != null ? Trip(DateTime.now(), total, saved, done.length, paid: paid, lines: lines) : null;
     final savedBefore = Budget.instance.savedTotal;
@@ -297,7 +299,7 @@ class _ListScreenState extends State<ListScreen> {
     final now = DateTime.now();
     final left = b.monthly == null ? null : b.monthly! - b.spent(now);
     ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
+      ..clearSnackBars() // store mode's waiting news too: the undo must be there at once
       ..showSnackBar(SnackBar(persist: false, 
         duration: Duration(seconds: milestone != null ? 6 : 4),
         content: Text(trip == null
@@ -319,7 +321,8 @@ class _ListScreenState extends State<ListScreen> {
 
   void _storeMode() {
     Haptics.select();
-    Navigator.of(context).push(FluidRoute(
+    late final FluidRoute<void> route;
+    route = FluidRoute(
       builder: (_) => StoreModeScreen(
         department: _dept,
         lookup: (code) => _catalog?.scanned(code),
@@ -327,7 +330,7 @@ class _ListScreenState extends State<ListScreen> {
           // the cart total counts deal groups among what is already in the cart
           return _basket(sl.items.where((x) => x.done))[i.id]?.cost;
         },
-        onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList()),
+        onFinish: () => _finishTrip(sl.items.where((i) => i.done).toList(), from: route),
         onDeal: (i) => _priceOf(i)?.item != null || _textDeals(i).isNotEmpty,
         priceText: (i) {
           final p = _priceOf(i);
@@ -336,7 +339,8 @@ class _ListScreenState extends State<ListScreen> {
           return '${nis(c.cost)}${c.saved > 0 ? ' · במבצע' : p.item != null ? ' · קנו ${p.deal!.buyQty.round()} למבצע' : ''}';
         },
       ),
-    ));
+    );
+    Navigator.of(context).push(route);
   }
 
   /// The open list as WhatsApp text, in store order, with prices where known.

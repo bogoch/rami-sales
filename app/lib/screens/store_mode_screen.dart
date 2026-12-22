@@ -70,7 +70,8 @@ class StoreModeScreen extends StatefulWidget {
   final String Function(ListItem) department;
   final String? Function(ListItem) priceText; // e.g. "₪12.90 · במבצע"
   final bool Function(ListItem) onDeal;
-  /// "סיימתי": save what is in the cart as a trip and clear it (runs after this screen closes).
+  /// "סיימתי": save what is in the cart as a trip and clear it. It closes this screen once the trip is really
+  /// finished; until then the shopping goes on here.
   final VoidCallback? onFinish;
   /// Estimated cost of one list line, for the running cart total; null when unknown.
   final double? Function(ListItem)? cost;
@@ -181,7 +182,6 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
 
   void _finish() {
     _flushLeaving();
-    Navigator.of(context).pop();
     widget.onFinish?.call();
   }
 
