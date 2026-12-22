@@ -1,7 +1,7 @@
-## עכשיו (01:58)
-רץ: 01 שני אנשים יחד · 02, 07 בסקירה · 15 חיפוש
-נכנסו: 2 · נכשלו: 0 · מחכים לך: 0
-אחרון שנכנס: 14 שורות רגועות ברשימה
+## עכשיו (02:01)
+רץ: 02 בסקירה · 07 סבב תיקון · 15 חיפוש · 08 עדכון חי במצב סופר
+נכנסו: 3 · נכשלו: 0 · מחכים לך: 0
+אחרון שנכנס: 01 שני אנשים מסמנים ומסיימים יחד
 בריאות: טסטים pass (216 app, 24 pipeline) · analyze 0 errors
 הבא בתור: 04 קליטה חלשה · 06 פריט שהולך לאיבוד · 08 עדכון חי במצב סופר
 לעצירה: לסגור את ה־PR הזה או להוסיף תווית stop
@@ -13,3 +13,4 @@
 - 01:48 03 · opus · pipeline: NaN prices, download cap → main 6987ba9 (review SHIP; replayed on 12,902 live items, identical output)
 - 01:50 discovery: design (sonnet) 9, user test (sonnet, one persona) 5/5 tasks done, no sync loss; blocker: search for חלב/ביצים shows no milk/eggs → 15
 - 01:58 14 · sonnet · calmer list rows, 'לא ידוע' hidden → main (review SHIP)
+- 02:01 01 · opus · two people ticking/finishing → main (review SHIP)
