@@ -242,7 +242,13 @@ void main() {
             for (var k = 0; k < 3; k++)
               if (rnd.nextInt(3) == 0) change(ListItem.fromJson(_row('$name$k', '$k'))),
           ];
-      final local = side('l'), remote = side('t');
+      final local = side('l');
+      final remote = [
+        ...side('t'),
+        // what was missing of a row bought meanwhile, already sent
+        for (var k = 0; k < 4; k++)
+          if (rnd.nextInt(3) == 0) change(ListItem.fromJson(_row('r$k-x', '${k % 3}'))),
+      ];
       final once = mergeLists(base, local, remote);
       final again = mergeLists(base, local, [for (final i in once) ListItem.fromJson(i.toJson())]);
       expect(jsonEncode(again), jsonEncode(once), reason: 'seed $seed');

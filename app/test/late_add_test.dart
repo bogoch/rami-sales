@@ -130,4 +130,51 @@ void main() {
     final out = mergeLists(sent, [_i('m', qty: 3, ts: 6000)], merged, onTop: true);
     expect(_show(out), ['1✓', '2']);
   });
+
+  group('raised again here, after the buyer took part of what was already sent', () {
+    final synced = [_i('m', qty: 5, ts: 5000)];
+    // the buyer never saw the 5 and bought 1: an open row of 4 is left
+    List<ListItem> shop() => mergeLists(base, [_i('m', done: true, ts: 6000)], _copy(synced));
+    final nine = [_i('m', qty: 9, ts: 7000)];
+
+    test('all that is missing is open', () {
+      expect(_show(shop()), ['1✓', '4']);
+      expect(_show(_merge(synced, nine, shop())), ['1✓', '8']);
+    });
+
+    test('part of it bought too: not asked for again', () {
+      final more = shop()..last.done = true;
+      expect(_show(_merge(synced, nine, more)), ['1✓', '4✓', '4']);
+      more.add(_i('m-x-7', qty: 2)); // and a third phone's open row of the same request
+      expect(_show(_merge(synced, nine, more)), ['1✓', '4✓', '4']);
+    });
+
+    test('the open row is already larger: it stays', () {
+      expect(_show(_merge(synced, nine, shop()..last.qty = 12)), ['1✓', '12']);
+    });
+
+    test('a row someone added on its own is one more request, not a part of this one', () {
+      expect(_show(_merge(synced, nine, [_i('m', done: true), _i('n', qty: 4)])), ['1✓', '4']);
+    });
+
+    test('weighed products are left as they were', () {
+      final kg = [_i('m', kg: 1, qty: 5)];
+      final out = _merge(kg, [_i('m', kg: 1, qty: 9)], [_i('m', kg: 1, done: true), _i('m-x-5', qty: 4)]);
+      expect(_show(out), ['1.0✓', '4']);
+    });
+
+    test('any amounts: nothing lost, nothing extra, and a repeat changes nothing', () {
+      for (var sent = 2; sent <= 6; sent++) {
+        for (var took = 1; took <= sent; took++) {
+          for (var want = sent + 1; want <= 10; want++) {
+            final was = [_i('m', qty: took)], had = [_i('m', qty: sent, ts: 5000)];
+            final there = mergeLists(was, [_i('m', qty: took, done: true, ts: 6000)], _copy(had));
+            final out = _merge(had, [_i('m', qty: want, ts: 7000)], there);
+            final open = out.where((i) => !i.done).fold(0, (n, i) => n + i.qty);
+            expect(open, want - took, reason: 'sent $sent, took $took, want $want');
+          }
+        }
+      }
+    });
+  });
 }

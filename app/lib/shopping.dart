@@ -163,6 +163,7 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
   final out = <ListItem>[];
   final theirs = <ListItem>[]; // rows someone else added since [base]
   final needed = <ListItem>[]; // asked for here, on rows bought or removed there
+  final boughtThere = <ListItem, (ListItem asked, ListItem got)>{}; // of [needed]: what each one came from
   void addTheirs(ListItem more) {
     if (there.contains(more.id)) return;
     out.add(more);
@@ -199,7 +200,10 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
       final had = b.toJson(), now = l.toJson(), row = r.toJson();
       final mineMore = r.done && !b.done ? _stillNeeded(l, b, r) : null;
       final theirMore = l.done && !b.done ? _stillNeeded(r, b, l) : null;
-      if (mineMore != null) needed.add(mineMore);
+      if (mineMore != null) {
+        needed.add(mineMore);
+        boughtThere[mineMore] = (l, r);
+      }
       for (final k in {...had.keys, ...now.keys}) {
         if (k == 'qty' || k == 'kg') {
           // the row in the cart says what was bought
@@ -245,6 +249,15 @@ List<ListItem> mergeLists(List<ListItem> base, List<ListItem> local, List<ListIt
       out.add(ListItem.fromJson(l.toJson()));
     } else {
       same.qty = raised && onTop ? same.qty + l.qty : max(same.qty, l.qty);
+      if (!onTop) {
+        if (boughtThere[l] case (final asked, final got)
+            when asked.kg == null && got.kg == null && same.id.startsWith('${got.id}-')) {
+          // both are what was missing of one row, and [same] may be the part this phone already knew about:
+          // what is open is all that was asked for, less all that was bought of it
+          final bought = out.where((o) => o.done && o.id.startsWith('${got.id}-')).fold(got.qty, (n, o) => n + o.qty);
+          same.qty = max(same.qty, _cleanQty(asked.qty) - bought);
+        }
+      }
       if (same.note.isEmpty) same.note = l.note;
       _fillExtra(same, l);
     }
