@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rami_sales/list_changes.dart';
+import 'package:rami_sales/not_on_shelf.dart';
 import 'package:rami_sales/shopping.dart';
 
 ListItem _i(String id, {String? name, bool done = false, int qty = 1, double? kg, String by = 'אמא', String note = ''}) =>
@@ -43,6 +44,38 @@ void main() {
   test('a changed quantity or weight says the new one', () {
     expect(_say([_i('1', name: 'חלב')], [_i('1', name: 'חלב', qty: 3)]), 'עודכן ברשימה: חלב \u2066×3\u2069');
     expect(_say([_i('1', name: 'בצל', kg: 1)], [_i('1', name: 'בצל', kg: 1.5)]), 'עודכן ברשימה: בצל, 1.5 ק״ג');
+  });
+
+  group('not on the shelf', () {
+    final mark = markNotOnShelf('', DateTime.now());
+
+    test('is said as it is: one named, several counted', () {
+      expect(_say([_i('1', name: 'לחם')], [_i('1', name: 'לחם', note: mark)]), 'לא היה על המדף: לחם');
+      expect(_say([_i('1'), _i('2')], [_i('1', note: mark), _i('2', note: mark)]), '2 פריטים לא היו על המדף');
+      expect(_say([_i('1', name: 'לחם', note: 'פרוס')], [_i('1', name: 'לחם', note: markNotOnShelf('פרוס', DateTime.now()))]),
+          'לא היה על המדף: לחם');
+    });
+
+    test('another change to a row marked earlier, or a mark of another day, is an ordinary update', () {
+      expect(_say([_i('1', name: 'לחם', note: mark)], [_i('1', name: 'לחם', note: mark, qty: 2)]),
+          'עודכן ברשימה: לחם \u2066×2\u2069');
+      final old = markNotOnShelf('', DateTime.now().subtract(const Duration(days: 3)));
+      expect(_say([_i('1', name: 'לחם')], [_i('1', name: 'לחם', note: old)]), 'עודכן ברשימה: לחם');
+      expect(_say([_i('1', name: 'לחם', note: mark)], [_i('1', name: 'לחם')]), 'עודכן ברשימה: לחם'); // taken back
+    });
+
+    test('still said when more changed before anyone was told, unless the mark was taken back', () {
+      final a = [_i('1', name: 'לחם')], b = [_i('1', name: 'לחם', note: mark)];
+      String? told(ListItem last) => changesText(joinChanges(listChanges(a, b), listChanges(b, [last])));
+      expect(told(_i('1', name: 'לחם', note: mark, qty: 2)), 'לא היה על המדף: לחם');
+      expect(told(_i('1', name: 'לחם')), 'עודכן ברשימה: לחם');
+      expect(told(_i('1', name: 'לחם', done: true)), 'סומן בטלפון אחר: לחם');
+    });
+
+    test('counts as one of many changes', () {
+      expect(_say([_i('1'), _i('2'), _i('3')], [_i('1', done: true), _i('2', note: mark), _i('4')]),
+          '4 שינויים ברשימה מטלפון אחר');
+    });
   });
 
   test('taken back out of the cart, and removed', () {

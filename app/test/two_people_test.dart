@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:rami_sales/aisle_order.dart';
 import 'package:rami_sales/budget.dart';
 import 'package:rami_sales/data.dart';
+import 'package:rami_sales/not_on_shelf.dart';
 import 'package:rami_sales/screens/list_screen.dart';
 import 'package:rami_sales/screens/store_mode_screen.dart';
 import 'package:rami_sales/settings.dart';
@@ -108,6 +109,14 @@ void main() {
       expect(done('1'), isTrue);
       expect(remote('1')['done'], isTrue);
       await t.pumpAndSettle(const Duration(seconds: 4));
+    });
+
+    onServer('the partner found a shelf empty: the message says so', (t) async {
+      await start(t, [_row('1'), _row('2')], store());
+      await partner(() => remote('1')['note'] = markNotOnShelf('', DateTime.now()));
+      await t.pump();
+      expect(find.text('לא היה על המדף: מוצר 1'), findsOneWidget);
+      await t.pumpAndSettle(const Duration(seconds: 5));
     });
 
     onServer('leaving the screen within the delay keeps the row the partner ticked', (t) async {

@@ -328,6 +328,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         ListChanges(
           added: still(c.added),
           updated: still(c.updated),
+          missing: still(c.missing),
           returned: still(c.returned),
           // ticked on both phones within the same moment: this one already said it
           ticked: [for (final i in c.ticked) if (!open.contains(i.id) && !_mine(i.id)) i],
