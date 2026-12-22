@@ -38,3 +38,4 @@
 - 20:27 M1 c0a64f7 + main merged dc63069 (814 tests) → draft PR
 - 20:28 #08 verified on main (792 tests), waits for the running build · #06 · sonnet · built 718 tests, review running
 - 20:29 #13 fixed 2956505 (818 tests with main), re-review; waiting for Yonatan's answer on shipping the scanner · #06 build 241k
+- 20:30 #13 · build 260k then 283k, review 171k then ? · ship (reviewer: worst case harmless)
