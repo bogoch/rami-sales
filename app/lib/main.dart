@@ -8,6 +8,7 @@ import 'app_state.dart';
 import 'background.dart';
 import 'data.dart';
 import 'product_photos.dart';
+import 'home_widget.dart';
 import 'screens/deals_screen.dart';
 import 'settings.dart';
 import 'updater.dart';
@@ -21,6 +22,7 @@ Future<void> main() async {
     try {
       await initNotifications(foreground: true);
       await initBackground();
+      await openDealsFromWidget();
     } catch (_) {
       // notifications/background are best-effort; the app works without them
     }

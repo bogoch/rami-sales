@@ -118,11 +118,15 @@ class _WatchScreenState extends State<WatchScreen> {
     final matches = file == null ? <Deal>[] : wl.matches(liveDeals(file.deals), hiddenTags: widget.settings.hiddenTags);
 
     return Scaffold(
+      backgroundColor: cs.surface,
       appBar: AppBar(title: const Text('מעקב')),
       body: ListView(
         physics: kScrollPhysics,
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
             child: Text('אני עוקב אחרי', style: display(context, 19, weight: FontWeight.w700)),
@@ -233,9 +237,11 @@ class _WatchScreenState extends State<WatchScreen> {
                 const NotifyBlockedLine('אין אישור להתראות בטלפון, אז הן לא יגיעו.'),
             ]),
           ),
+            ]),
+          ),
           if (wl.items.isNotEmpty) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 20, 4, 4),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 4),
               child: Text(
                 matches.isEmpty ? 'שום דבר מהרשימה לא במבצע כרגע' : 'במבצע עכשיו · ${matches.length}',
                 style: display(context, 19, weight: FontWeight.w700),

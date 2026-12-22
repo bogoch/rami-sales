@@ -1,9 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:home_widget/home_widget.dart' as hw;
 
+import 'background.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'settings.dart';
+
+/// A tap on the home-screen widget opens the deals it shows (the app itself opens on the list).
+Future<void> openDealsFromWidget() async {
+  hw.HomeWidget.widgetClicked.listen((_) => notificationTabRequested.value = 0, onError: (_) {});
+  if (await hw.HomeWidget.initiallyLaunchedFromHomeWidget() != null) notificationTabRequested.value = 0;
+}
 
 const _provider = 'com.bogoch.rami_sales.DealsWidgetProvider';
 

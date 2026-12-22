@@ -29,7 +29,16 @@ class PricesScreen extends StatefulWidget {
   final Api api;
   final DealsFile? file;
   final int loads; // goes up each time the deals came from the network
-  const PricesScreen({super.key, required this.settings, required this.api, required this.file, this.loads = 0});
+  final int watchCount; // followed things on sale now
+  final VoidCallback? onWatch; // "מעקב" lives here
+  const PricesScreen(
+      {super.key,
+      required this.settings,
+      required this.api,
+      required this.file,
+      this.loads = 0,
+      this.watchCount = 0,
+      this.onWatch});
 
   @override
   State<PricesScreen> createState() => _PricesScreenState();
@@ -190,7 +199,20 @@ class _PricesScreenState extends State<PricesScreen> {
                     limit: 80, onPromoOnly: _promoOnly, dealsById: _dealsById, skipTags: widget.settings.hiddenTags,
                     bought: ShoppingList.instance.boughtCodes);
     return Scaffold(
-      appBar: AppBar(title: Text('מחירים · ${widget.settings.storeName}')),
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      appBar: AppBar(title: Text('מחירים · ${widget.settings.storeName}'), actions: [
+        if (widget.onWatch != null)
+          TextButton.icon(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            icon: Badge(
+                isLabelVisible: widget.watchCount > 0,
+                label: Text('${widget.watchCount}'),
+                child: const Icon(Icons.notifications_none_rounded)),
+            label: const Text('מעקב'),
+            onPressed: widget.onWatch,
+          ),
+        const SizedBox(width: 4),
+      ]),
       body: Column(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),

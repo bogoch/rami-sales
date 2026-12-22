@@ -236,6 +236,8 @@ void main() {
           await t.runAsync(() => Api().catalog(settings.storeId));
           t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) => Completer<Object?>().future);
           await t.pumpWidget(MaterialApp(home: DealsScreen(settings: settings, api: _DealApi(), updater: Updater())));
+          await t.pump();
+          await t.tap(find.text('מבצעים').last); // the app opens on the list
           for (var k = 0; k < 8; k++) {
             await t.pump(const Duration(milliseconds: 100));
           }

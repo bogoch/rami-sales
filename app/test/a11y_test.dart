@@ -235,8 +235,9 @@ const _sign = {
 
 /// Screen name → how to get there from the first screen.
 final _screens = <String, Future<void> Function(WidgetTester)>{
-  'deals': (t) async {},
+  'deals': (t) => _tab(t, 'מבצעים'),
   'deal sheet': (t) async {
+    await _tab(t, 'מבצעים');
     await _tap(t, find.text(_long)); // the first of the big cards at the top
   },
   'prices': (t) async {
@@ -295,9 +296,16 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
     await _tab(t, 'רשימה');
     await _tap(t, find.byTooltip('שיתוף עם הבית'));
   },
-  'watch': (t) => _tab(t, 'מעקב'),
-  'deals filter': (t) => _tap(t, find.byTooltip('סינון ומיון')),
+  'watch': (t) async {
+    await _tab(t, 'מחירים');
+    await _tap(t, find.text('מעקב'));
+  },
+  'deals filter': (t) async {
+    await _tab(t, 'מבצעים');
+    await _tap(t, find.byTooltip('סינון ומיון'));
+  },
   'settings': (t) async {
+    await _tab(t, 'מבצעים');
     await _tap(t, find.byTooltip('סינון ומיון'));
     await _tap(t, find.text('כל ההגדרות'));
   },
@@ -419,7 +427,7 @@ void main() {
                   MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: scaler), child: app!),
               child: RamiSalesApp(settings: settings, api: Api(), updater: Updater()),
             ));
-            await _settle(t, shows: _sign['deals']);
+            await _settle(t, shows: _sign['list']); // the app opens on the list
             await _screens[screen]!(t);
             await _settle(t, shows: _sign[screen]);
             await checks(t);

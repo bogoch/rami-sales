@@ -43,6 +43,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   DateTime _shownAt = DateTime.now(); // when _file was put on screen
   List<ProductCategory> _cats = [];
   bool _loading = true;
+  double? _chosenPct; // the first-run threshold, until the deals are on screen to say it on
   /// The first-run threshold notice, so the swipe tip waits for it instead of queueing behind it.
   ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? _thresholdSnack;
   bool _tipPending = false;
@@ -79,8 +80,13 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   late String _loadedStore;
   final _heroCtl = PageController(viewportFraction: 0.84); // kept across rebuilds so the carousel doesn't jump back
   final _dealsScroll = ScrollController();
-  int _tab = 0; // bottom bar: 0 deals, 1 prices, 2 list, 3 watch
-  final _visited = <int>{0}; // tabs are built on first visit, then kept alive
+  // the tabs' numbers are older than their order on the bar, and notifications and shortcuts use them:
+  // 0 deals, 1 prices, 2 list; 3 is "מעקב", which opens over the prices
+  int _tab = 2;
+  static const _bar = [2, 0, 1];
+  final _visited = <int>{0, 2}; // tabs are built on first visit, then kept alive; the deals load for all of them
+  final _fresh = ValueNotifier(0); // new deals or categories, for "מעקב" when it is open
+  bool _updateLater = false; // the update line was closed, until the app starts again
 
   Settings get s => widget.settings;
 
@@ -94,6 +100,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     Watchlist.instance.addListener(_onSettings);
     ShoppingList.instance.addListener(_onList);
     _load();
+    ShoppingList.instance.pull(); // the app opens on the list
+    ShoppingList.instance.startPolling();
     widget.updater.check();
     WidgetsBinding.instance.addObserver(this);
     notificationTabRequested.addListener(_onNotificationTap); // a cold-start tap is handled when the first load finishes
@@ -143,6 +151,11 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   }
 
   void _goTab(int i) {
+    if (i == 3) {
+      _goTab(1);
+      _openWatch();
+      return;
+    }
     if (i == _tab) {
       // tapping the current tab again scrolls the deals back to the top
       if (i == 0 && _dealsScroll.hasClients) {
@@ -166,6 +179,20 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       _tab = i;
       _visited.add(i);
     });
+    if (i == 0 && _file != null) {
+      _sayThreshold();
+      _maybeTip();
+    }
+  }
+
+  /// What the family follows, over the prices.
+  void _openWatch() {
+    Navigator.of(context).push(FluidRoute(
+      builder: (_) => ValueListenableBuilder(
+        valueListenable: _fresh,
+        builder: (_, __, ___) => WatchScreen(settings: s, file: _file, categories: _cats),
+      ),
+    ));
   }
 
   @override
@@ -199,6 +226,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     notificationTabRequested.removeListener(_onNotificationTap);
     sharedListText.removeListener(_onSharedText);
     _heroCtl.dispose();
+    _fresh.dispose();
     _dealsScroll.dispose();
     s.removeListener(_onSettings);
     widget.updater.removeListener(_onSettings);
@@ -250,6 +278,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
           _shownAt = DateTime.now();
           if (cats != null) _cats = cats;
         });
+        _fresh.value++;
         _onNotificationTap();
       }
     }
@@ -282,6 +311,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         _cats = cats;
         _loading = false;
       });
+      _fresh.value++;
       _maybeSmartThreshold(r.data);
       _maybeTip();
       // hidden ids are one set for all stores: only prune when there is one store to compare with
@@ -312,6 +342,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       CategoryStyles.load(cats);
       setState(() => _cats = cats);
+      _fresh.value++;
     } catch (_) {
       _catsChecked = false; // next load
     }
@@ -323,11 +354,19 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     final x = suggestMinPct(f.deals, s);
     s.setThresholds(pct: x); // saves, so this happens once
     if (x == 30) return;
+    _chosenPct = x;
+    if (_tab == 0) _sayThreshold();
+  }
+
+  void _sayThreshold() {
+    final x = _chosenPct;
+    if (x == null) return;
+    _chosenPct = null;
     _thresholdSnack = ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       persist: false,
       duration: const Duration(seconds: 6),
       content: Text('בחרתי סף של ${x.round()}% הנחה, כדי שיוצגו המבצעים הכי טובים בסניף'),
-      action: SnackBarAction(label: 'שינוי', onPressed: _openSettings),
+      action: SnackBarAction(label: 'שינוי', onPressed: _openFilter),
     ));
   }
 
@@ -463,14 +502,6 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
                   onAction: () => setState(() => _segment = 0),
                 ),
               ),
-            if (widget.updater.available != null)
-              SliverToBoxAdapter(
-                child: _Notice(
-                  text: 'גרסה חדשה ${widget.updater.available!.name} זמינה',
-                  action: 'עדכן',
-                  onAction: () => showUpdateSheet(context, widget.updater.available!),
-                ),
-              ),
             if (file != null && DateTime.now().difference(file.generated).inHours >= 30)
               SliverToBoxAdapter(
                 child: _Notice(
@@ -549,50 +580,52 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     Widget tab(int i, Widget Function() build) => _visited.contains(i) ? build() : const SizedBox.shrink();
 
     return PopScope(
-      canPop: _tab == 0 && !_searching, // Android back from another tab goes to the deals first, and closes a search
+      canPop: _tab == 2, // Android back from another tab goes to the list first, and closes a search
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        _tab == 0 ? _closeSearch() : _goTab(0);
+        _tab == 0 && _searching ? _closeSearch() : _goTab(2);
       },
       child: Scaffold(
         body: TabFade(
           index: _tab,
           child: IndexedStack(index: _tab, children: [
             deals,
-            tab(1, () => PricesScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+            tab(1, () => PricesScreen(
+                settings: s, api: widget.api, file: file, loads: _loads, watchCount: watchCount, onWatch: _openWatch)),
             tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
-            tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
           ]),
         ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: _goTab,
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.local_offer_outlined),
-              selectedIcon: Icon(Icons.local_offer_rounded),
-              label: 'מבצעים',
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (widget.updater.available case final update? when !_updateLater)
+            _UpdateLine(
+              name: update.name,
+              onUpdate: () => showUpdateSheet(context, update),
+              onLater: () => setState(() => _updateLater = true),
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.manage_search_rounded),
-              label: 'מחירים',
-            ),
-            NavigationDestination(
-              // one key for both: only one of them is on screen, and flights aim at it
-              icon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_outlined),
-              selectedIcon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_rounded),
-              label: 'רשימה',
-            ),
-            NavigationDestination(
-              icon: Badge(
-                  isLabelVisible: watchCount > 0, label: Text('$watchCount'), child: const Icon(Icons.notifications_none_rounded)),
-              selectedIcon: Badge(
-                  isLabelVisible: watchCount > 0, label: Text('$watchCount'), child: const Icon(Icons.notifications_rounded)),
-              label: 'מעקב',
-            ),
-          ],
-        ),
+          NavigationBar(
+            selectedIndex: _bar.indexOf(_tab),
+            onDestinationSelected: (i) => _goTab(_bar[i]),
+            labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+            destinations: [
+              NavigationDestination(
+                // one key for both: only one of them is on screen, and flights aim at it
+                icon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_outlined),
+                selectedIcon: ListBadge(key: FlyToList.target, count: listCount, icon: Icons.shopping_cart_rounded),
+                label: 'רשימה',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.local_offer_outlined),
+                selectedIcon: Icon(Icons.local_offer_rounded),
+                label: 'מבצעים',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                    isLabelVisible: watchCount > 0, label: Text('$watchCount'), child: const Icon(Icons.manage_search_rounded)),
+                label: 'מחירים',
+              ),
+            ],
+          ),
+        ]),
       ),
     );
   }
@@ -965,6 +998,29 @@ class _HeaderDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   bool shouldRebuild(_HeaderDelegate old) => true;
+}
+
+/// A new version, on every tab until it is installed or put off: the app no longer opens on the deals.
+class _UpdateLine extends StatelessWidget {
+  final String name;
+  final VoidCallback onUpdate, onLater;
+  const _UpdateLine({required this.name, required this.onUpdate, required this.onLater});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: cs.surfaceContainerHigh,
+      child: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 20, end: 4),
+        child: Row(children: [
+          Expanded(child: Text('גרסה חדשה $name זמינה', style: TextStyle(color: cs.onSurface))),
+          TextButton(style: TextButton.styleFrom(minimumSize: const Size(48, 48)), onPressed: onUpdate, child: const Text('עדכן')),
+          IconButton(tooltip: 'אחר כך', icon: const Icon(Icons.close_rounded, size: 20), onPressed: onLater),
+        ]),
+      ),
+    );
+  }
 }
 
 class _EmptyView extends StatelessWidget {

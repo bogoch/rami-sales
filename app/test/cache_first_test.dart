@@ -180,6 +180,8 @@ void main() {
     await t.pumpWidget(MaterialApp(
         home: Directionality(
             textDirection: TextDirection.rtl, child: DealsScreen(settings: settings, api: Api(), updater: Updater()))));
+    await t.pump();
+    await t.tap(find.text('מבצעים').last); // the app opens on the list
     await shows(t, first);
   }
 
