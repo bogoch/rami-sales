@@ -12,6 +12,7 @@ import '../club_card.dart';
 import '../list_changes.dart';
 import '../logic.dart';
 import '../not_on_shelf.dart';
+import '../product_image.dart';
 import '../quick_add.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
@@ -429,23 +430,33 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   QuickResult? _byBarcode(String code) =>
       switch (scanAction(code, sl.items, leaving: _leaving.keys.toSet(), lookup: widget.lookup)) {
         ScanTick(:final item) => _tickCard(item),
-        ScanAlreadyInCart(:final item) => _inCartCard(item),
+        ScanAlreadyInCart(:final item) => _inCartCard(item, more: _oneMore(item.name, widget.lookup?.call(code))),
         _ => null,
       };
 
-  QuickResult _inCartCard(ListItem i, {List<QuickAction> actions = const []}) => QuickResult(
+  QuickResult _inCartCard(ListItem i, {QuickAction? more}) => QuickResult(
       name: i.name,
       code: i.code,
       price: widget.priceText(i),
       cat: _catOf(i),
       status: 'כבר בעגלה',
       tone: QuickTone.same,
-      actions: actions);
+      actions: [if (more != null) more]);
+
+  /// A second pack of what is in the cart. Null for a barcode the catalog doesn't know (yet).
+  QuickAction? _oneMore(String name, Product? p) =>
+      p == null ? null : QuickAction('עוד אחד', () => _addToCart(name, product: p));
 
   String? _catOf(ListItem i) => i.code == null ? null : widget.lookup?.call(i.code!)?.cats.firstOrNull;
 
-  /// Ticks a row that was on the list. [scanned]: another product than the row says, which was found to be it.
+  /// Ticks a row that was on the list. [scanned]: another product than the row says, which was found to be it: the
+  /// row becomes that product (its amount and note stay), so the receipt and the budget know what was bought.
   QuickResult _tickCard(ListItem i, {Product? scanned}) {
+    final before = ListItem.fromJson(i.toJson());
+    // a row of its own for this product (the partner's, a moment ago) would swallow this one
+    final swap = scanned != null && !sl.isOpen(scanned.name, scanned.code);
+    if (swap) sl.replaceItem(i.id, scanned.name, scanned.code, weighted: scanned.weighted);
+    final after = ListItem.fromJson(i.toJson()); // replaced already, only the saving goes on
     final undo = _putInCart(i);
     final inCart = sl.items.where((x) => x.done || _leaving.containsKey(x.id)).length;
     late final QuickResult r;
@@ -453,14 +464,15 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       name: scanned?.name ?? i.name,
       code: scanned?.code ?? i.code,
       cat: scanned?.cats.firstOrNull ?? _catOf(i),
-      price: scanned == null ? widget.priceText(i) : null,
-      note: scanned == null ? null : 'זה ה״${i.name}״ מהרשימה',
+      price: scanned == null || swap ? widget.priceText(i) : null,
+      note: scanned == null ? null : 'זה ה״${before.name}״ מהרשימה',
       status: 'סומן, $inCart מתוך ${sl.items.length}',
       tone: QuickTone.done,
       count: 1,
       actions: [
         QuickAction('בטל', () async {
           await undo();
+          if (swap) await sl.undoReplace(before, after);
           return r.undone();
         })
       ],
@@ -529,7 +541,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final open = rows.where((i) => !i.done && !_leaving.containsKey(i.id)).firstOrNull;
     if (open != null) return _tickCard(open);
     return _inCartCard(rows.first,
-        actions: [QuickAction('עוד אחד', () => _addToCart(name, product: p, typed: true))]);
+        more: QuickAction('עוד אחד', () => _addToCart(name, product: p, typed: true)));
   }
 
   /// A new row, straight into the cart. [typed]: it may also have been meant only for the list.
@@ -799,6 +811,13 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     );
   }
 
+  /// The small picture of a row at the end of the list. Without one the name has the width, as in [_row].
+  Widget? _smallPhoto(String? code, ({String icon, Color color}) tile) {
+    if (!roomyRow(context)) return null;
+    final fallback = CategoryTile(icon: tile.icon, color: tile.color, size: 44);
+    return code == null ? fallback : ProductImage(code: code, size: 44, fallback: fallback);
+  }
+
   /// Still to buy, but out of the way: one tap brings it back, another takes something similar instead.
   List<Widget> _missingRow(ListItem i) {
     final cs = Theme.of(context).colorScheme;
@@ -809,7 +828,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       ListTile(
         key: ValueKey('missing-${i.id}'),
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        leading: Icon(Icons.remove_shopping_cart_outlined, color: cs.onSurfaceVariant),
+        leading: _smallPhoto(i.code, _tile(i)),
         title: Text('${i.name}${i.kg != null ? ', ${kgText(i.kg!)}' : i.qty > 1 ? ' \u2066×${i.qty}\u2069' : ''}'),
         subtitle: own.isEmpty ? null : Text(own),
         trailing: action('החזר'),
@@ -821,7 +840,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       if (other != null)
         ListTile(
           key: ValueKey('instead-${i.id}'),
-          contentPadding: const EdgeInsetsDirectional.only(start: 48, end: 8),
+          contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 8),
+          leading: _smallPhoto(other.code, _tile(ListItem(id: '', name: other.name, code: other.code))),
           title: Text('יש דומה: ${other.name}, ${other.price}', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
           trailing: action('החלף'),
           onTap: () => _replace(i, other, ScaffoldMessenger.of(context)),

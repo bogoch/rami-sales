@@ -527,8 +527,9 @@ void main() {
         expect(ids(), isEmpty);
         expect(find.byType(StoreModeScreen, skipOffstage: false), findsNothing); // closed under the receipt
         await undo(t);
-        expect(find.byType(ListScreen), findsOneWidget);
+        expect(find.byType(StoreModeScreen), findsOneWidget); // where it was finished
         expect(ids(), unorderedEquals(['1', '2']));
+        expect(done('1') && done('2'), isTrue);
       });
 
       onServer('a notification tap leaves both the question and store mode, and saves nothing', (t) async {
@@ -578,8 +579,10 @@ void main() {
         }
       }
       await t.tap(find.text('עוד לא סיימנו, להחזיר לעגלה'));
-      await settle(t); // the news may be told on the list now
+      await settle(t);
       expect(find.byType(ReceiptScreen), findsNothing);
+      expect(find.byType(StoreModeScreen), findsOneWidget); // back to the shopping, as it was
+      expect(find.text('בעגלה · 1'), findsWidgets);
       expect(ids(), unorderedEquals(['1', '2', '8']));
       await t.pump(const Duration(seconds: 5));
     });
