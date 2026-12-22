@@ -26,6 +26,9 @@ const kFlyCurve = Cubic(0.45, 0.15, 0.25, 1);
 /// One small bump of the list badge when something lands in it (a single visible overshoot).
 final SpringDescription kBumpSpring = SpringDescription.withDampingRatio(mass: 1, stiffness: 500, ratio: 0.55);
 
+/// The incoming bottom-bar tab: a short fade with a small rise.
+const kTabFade = Duration(milliseconds: 180);
+
 /// Shared app-wide scroll feel: soft rubber-band at the edges.
 const kScrollPhysics = BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics());
 
@@ -246,6 +249,46 @@ class _AppearState extends State<Appear> with SingleTickerProviderStateMixin {
       ),
     );
   }
+}
+
+/// Softens the change of bottom-bar tab: [child] (the IndexedStack, whose tabs keep their state and are not
+/// rebuilt for this) fades and rises in whenever [index] changes. Taps work from the first frame.
+class TabFade extends StatefulWidget {
+  final int index;
+  final Widget child;
+  const TabFade({super.key, required this.index, required this.child});
+
+  @override
+  State<TabFade> createState() => _TabFadeState();
+}
+
+class _TabFadeState extends State<TabFade> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: kTabFade, value: 1);
+  late final Animation<double> _in = CurvedAnimation(parent: _c, curve: const Cubic(0.23, 1, 0.32, 1));
+
+  @override
+  void didUpdateWidget(TabFade old) {
+    super.didUpdateWidget(old);
+    if (old.index == widget.index) return;
+    reduceMotion(context) ? _c.value = 1 : _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _in,
+        alwaysIncludeSemantics: true,
+        child: AnimatedBuilder(
+          animation: _in,
+          builder: (_, child) => Transform.translate(offset: Offset(0, 8 * (1 - _in.value)), child: child),
+          child: widget.child,
+        ),
+      );
 }
 
 /// Knows when a finger is on the screen, so data that arrives by itself doesn't move things under it.

@@ -576,12 +576,15 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
         if (!didPop) _goTab(0);
       },
       child: Scaffold(
-        body: IndexedStack(index: _tab, children: [
-          deals,
-          tab(1, () => PricesScreen(settings: s, api: widget.api, file: file, loads: _loads)),
-          tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
-          tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
-        ]),
+        body: TabFade(
+          index: _tab,
+          child: IndexedStack(index: _tab, children: [
+            deals,
+            tab(1, () => PricesScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+            tab(2, () => ListScreen(settings: s, api: widget.api, file: file, loads: _loads)),
+            tab(3, () => WatchScreen(settings: s, file: file, categories: _cats)),
+          ]),
+        ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
           onDestinationSelected: _goTab,
