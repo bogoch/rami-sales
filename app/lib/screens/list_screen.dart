@@ -34,6 +34,8 @@ import 'store_mode_screen.dart';
 import '../voice.dart';
 import '../shared_text.dart';
 import 'paste_sheet.dart';
+import '../weekly_deck.dart';
+import 'weekly_deck_screen.dart';
 
 /// Set by the "סריקה לרשימה" app shortcut; the list screen opens the scanner and clears it.
 final listScanRequested = ValueNotifier<bool>(false);
@@ -587,6 +589,17 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         note: alt == null ? null : 'יש דומה זול ב־${pctText(alt.pctCheaper)} ${perUnitLabel(p.unit)}');
   }
 
+  /// "הסל של השבוע", when there is enough to build one from.
+  WeeklyDeck? _week() => WeeklyDecks.instance
+      .offer(catalog: _catalog, deals: _dealsById, list: sl, trips: Budget.instance.trips, skipTags: _skip);
+
+  Future<void> _openWeek() async {
+    final deck = _week();
+    if (deck == null) return;
+    await openWeeklyDeck(context, deck);
+    if (mounted) setState(() {}); // the invitation says how far they got
+  }
+
   /// The line's real cost: full price for a single unit of a "2 ב־10" deal, or for units past the limit.
   ({double cost, double saved})? _costOf(ListItem i) {
     final b = _basket()[i.id];
@@ -734,6 +747,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
                         settings: widget.settings, api: widget.api, dealsById: _dealsById, catalog: _catalog);
                   }),
               'paste' => _pasteList(),
+              'week' => _openWeek(),
               'claude' => _claudePrompt(open),
               _ => showRecipesSheet(context, catalog: _catalog, dealsById: _dealsById, skip: _skip),
             },
@@ -746,6 +760,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               // the button beside "בעגלה" is below all the open rows
               if (done.isNotEmpty)
                 const PopupMenuItem(value: 'finish', child: ListTile(leading: Icon(Icons.check_rounded), title: Text('סיימתי'))),
+              if (_week() != null)
+                const PopupMenuItem(value: 'week', child: ListTile(leading: Icon(Icons.style_outlined), title: Text('הסל של השבוע'))),
               const PopupMenuItem(
                   value: 'onTheWay',
                   child: ListTile(leading: Icon(Icons.directions_walk_rounded), title: Text('אני בדרך, חסר משהו?'))),
@@ -855,16 +871,29 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.shopping_basket_outlined, size: 52, color: cs.outline),
-            const SizedBox(height: 12),
-            Text('הרשימה ריקה', style: tt.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'כתבו מוצר למעלה או הוסיפו מהמבצעים',
-              textAlign: TextAlign.center,
-              style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
-            ),
+            if (_week() case final week?) ...[
+              WeeklyDeckOffer(deck: week, onOpen: _openWeek),
+            ] else ...[
+              Icon(Icons.shopping_basket_outlined, size: 52, color: cs.outline),
+              const SizedBox(height: 12),
+              Text('הרשימה ריקה', style: tt.titleMedium),
+              const SizedBox(height: 6),
+              Text(
+                'כתבו מוצר למעלה או הוסיפו מהמבצעים',
+                textAlign: TextAlign.center,
+                style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+              ),
+            ],
             const SizedBox(height: 20),
+            // the deck is the one main action then, and the scanner is in the field above
+            if (_week() != null)
+              TextButton.icon(
+                style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                icon: const Icon(Icons.content_paste_rounded, size: 18),
+                label: const Text('הדבקה מוואטסאפ'),
+                onPressed: _pasteList,
+              )
+            else
             // the fastest ways to fill an empty list, right where the eye is; one width, so stacked on a
             // phone they read as a pair, side by side when there is room
             Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 8, children: [

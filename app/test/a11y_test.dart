@@ -18,6 +18,7 @@ import 'package:rami_sales/screens/receipt_screen.dart';
 import 'package:rami_sales/settings.dart';
 import 'package:rami_sales/shopping.dart';
 import 'package:rami_sales/updater.dart';
+import 'package:rami_sales/weekly_deck.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Older eyes and screen readers: every screen with large system text on a narrow phone, and Flutter's
@@ -227,10 +228,29 @@ const _sign = {
   'settings': 'הסניפים שלי',
   'budget sheet': 'שנו תקציב',
   'recipes sheet': 'מתכון חדש',
+  'weekly basket': 'לוקחים',
+  'weekly basket summary': 'הסל מוכן',
   'trip sheet': 'לעדכן כמה שילמתם',
   'old receipt': 'שילמתם בקופה',
   'receipt': 'חסכתם',
 };
+
+/// A family that buys all of this regularly, with nothing on the list now, opens the deck of the week.
+Future<void> _weeklyDeck(WidgetTester t) async {
+  final sl = ShoppingList.instance;
+  await sl.leaveHousehold();
+  await _tab(t, 'רשימה');
+  WeeklyDecks.instance.forget();
+  final now = DateTime.now().millisecondsSinceEpoch;
+  sl.bought = {
+    for (final (code, name) in [('a0', _long), ('b0', 'קפה נמס'), ('w0', 'עגבניות שרי'), ('z0', 'גבינה'), (null, 'נרות יום הולדת')])
+      Staple.keyOf(name, code): Staple(name, code, 5, now - 8 * Duration.millisecondsPerDay, 6),
+  };
+  await sl.removeAll([for (final i in sl.items) i.id]);
+  await _settle(t);
+  await t.ensureVisible(find.text('מתחילים'));
+  await _tap(t, find.text('מתחילים'));
+}
 
 /// Screen name → how to get there from the first screen.
 final _screens = <String, Future<void> Function(WidgetTester)>{
@@ -303,6 +323,13 @@ final _screens = <String, Future<void> Function(WidgetTester)>{
   'recipes sheet': (t) async {
     await _tab(t, 'רשימה');
     await _menu(t, 'מתכונים');
+  },
+  'weekly basket': _weeklyDeck,
+  'weekly basket summary': (t) async {
+    await _weeklyDeck(t);
+    for (var i = 0; i < 5; i++) {
+      await _tap(t, find.widgetWithText(FilledButton, 'לוקחים'));
+    }
   },
   'trip sheet': _openTrip,
   'old receipt': (t) async {
