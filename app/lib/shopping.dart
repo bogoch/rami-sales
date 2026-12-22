@@ -308,7 +308,9 @@ typedef _Moved = ({String from, String to, ListItem asked, ListItem? theirs});
     final s = was[m.from], l = mine[m.from], row = there[m.to];
     if (s == null || row == null || (l != null && _json(l) == _json(s))) continue;
     if (moved.where((o) => o.to == m.to).length > 1) continue; // two rows here became one: not clear whose it is
-    final theirs = m.theirs;
+    // what was left open of this same request: all of it is ours, and the row says how much
+    final part = m.to.startsWith('${m.from}-');
+    final theirs = part ? null : m.theirs, asked = part ? row.qty : m.asked.qty;
     // the row that was bought there keeps its id; only the missing part moved
     if (l != null) there.containsKey(m.from) ? mine[m.from] = s : mine.remove(m.from);
     if (l == null) {
@@ -321,9 +323,9 @@ typedef _Moved = ({String from, String to, ListItem asked, ListItem? theirs});
       continue;
     }
     final had = ListItem.fromJson({...s.toJson(), 'id': m.to}), next = ListItem.fromJson({...l.toJson(), 'id': m.to});
-    final qty = m.asked.qty + l.qty - s.qty;
+    final qty = asked + l.qty - s.qty;
     var left = max(theirs?.qty ?? 0, qty);
-    final (askedKg, sKg, lKg) = (m.asked.kg, s.kg, l.kg);
+    final (askedKg, sKg, lKg) = (part ? row.kg : m.asked.kg, s.kg, l.kg);
     if (askedKg != null && sKg != null && lKg != null) {
       final kg = ((askedKg + lKg - sKg) * 1000).round() / 1000;
       had.kg = row.kg;
@@ -335,7 +337,7 @@ typedef _Moved = ({String from, String to, ListItem asked, ListItem? theirs});
       continue;
     }
     // in the cart the row says what was bought, and what they asked for is compared with it
-    had.qty = l.done ? m.asked.qty : row.qty;
+    had.qty = l.done ? asked : row.qty;
     next.qty = l.done ? max(1, qty) : left;
     had.note = row.note;
     final note = mergeNotes(s.note, l.note, row.note), own = clearNotOnShelf(row.note);

@@ -157,6 +157,22 @@ void main() {
         expect(await more((sl) => sl.setQty('a', 1), theirs: bought), ['1✓']);
       });
 
+      test('more again of a row the partner bought a part of', () async {
+        // 4 were synced, the partner took 1 and the other 3 stay open; 6 are asked for here, so 5 are missing
+        Future<List<String>> again(Future<void> Function(ShoppingList sl) change) async => amounts((await play(
+                base: [_row('a', qty: 4)],
+                mine: [_row('a', qty: 6)],
+                theirs: [_row('a', done: true), _row('a-x-4', qty: 3)],
+                change: change,
+                lost: lost))
+            .$1);
+        expect(await again((sl) => sl.setNote('a', 'תנובה')), ['1✓', '5']);
+        expect(await again((sl) => sl.setQty('a', 8)), ['1✓', '7']);
+        expect(await again((sl) => sl.setQty('a', 5)), ['1✓', '4']);
+        expect(await again((sl) => sl.setDone('a', true)), ['1✓', '5✓']);
+        expect(await again((sl) => sl.remove('a')), isEmpty);
+      });
+
       test('more of a weighed row the partner removed', () async {
         expect(await more((sl) => sl.setDone('a', true), had: 1, want: 1.5), ['0.5✓']);
         expect(await more((sl) => sl.setKg('a', 2), had: 1, want: 1.5), ['1.0']);
