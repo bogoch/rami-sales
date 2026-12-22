@@ -169,6 +169,31 @@ void main() {
       expect(inList('₪8'), findsOneWidget);
     });
 
+    testWidgets('a scan that moves the rows under the finger: that tap undoes nothing', (t) async {
+      // short enough for two rows to fill the list: a third pushes them down
+      t.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(400, 400);
+      addTearDown(t.view.reset);
+      await list([]);
+      await open(t);
+      await show(t, [milk, tom]);
+      await t.tap(find.text('נוספו 2'));
+      await settle(t);
+      final aim = t.getCenter(inList('בטל').first); // the tomato's
+      cam.show(choc);
+      await t.pump();
+      await t.pump();
+      expect(inList('שוקולד חלב'), findsOneWidget);
+      await t.tapAt(aim); // by now the chocolate's
+      await settle(t);
+      expect(sl().items, hasLength(3));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.tapAt(aim);
+      await settle(t);
+      expect([for (final i in sl().items) i.code], unorderedEquals([milk, tom]));
+    });
+
     testWidgets('back, the button and a pull down close the list and not the camera', (t) async {
       await list([]);
       await open(t);

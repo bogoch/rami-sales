@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../already_on_list.dart';
@@ -8,14 +11,50 @@ import '../quick_add.dart';
 import '../ui.dart';
 
 /// Everything scanned since the camera opened: a row per product, the last one first.
-class ScanList extends StatelessWidget {
+class ScanList extends StatefulWidget {
   final QuickLog log;
   final ScanCosts? costs;
   final ScrollController controller;
   const ScanList({super.key, required this.log, this.costs, required this.controller});
 
   @override
+  State<ScanList> createState() => _ScanListState();
+}
+
+class _ScanListState extends State<ScanList> {
+  /// The camera keeps scanning while the list is open, and a scan moves the rows down. A tap aimed a moment
+  /// before would undo the wrong product, so a touch that starts right after a move does nothing.
+  static const _hold = Duration(milliseconds: 400);
+  late List<String> _order;
+  Timer? _moved;
+
+  List<String> _keys() => [for (final p in widget.log.products) p.key];
+
+  @override
+  void initState() {
+    super.initState();
+    _order = _keys();
+  }
+
+  @override
+  void didUpdateWidget(ScanList old) {
+    super.didUpdateWidget(old);
+    final order = _keys();
+    if (listEquals(order, _order)) return;
+    _order = order;
+    _moved?.cancel();
+    _moved = Timer(_hold, () => setState(() => _moved = null));
+  }
+
+  @override
+  void dispose() {
+    _moved?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final log = widget.log, costs = widget.costs;
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final taken = [for (final p in log.products) if (p.taken.isNotEmpty && p.last.code != null) p];
@@ -36,16 +75,19 @@ class ScanList extends StatelessWidget {
         ]),
       ),
       Flexible(
-        child: ListView(
-          controller: controller,
-          // pulling down past the top closes the list, see [ScanManyScreen]
-          physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
-          shrinkWrap: true,
-          padding: const EdgeInsets.only(bottom: 8),
-          children: [
-            for (final (i, p) in log.products.indexed)
-              _Row(key: ValueKey(p.key), log: log, product: p, cost: cost[p], newest: i == 0),
-          ],
+        child: AbsorbPointer(
+          absorbing: _moved != null,
+          child: ListView(
+            controller: widget.controller,
+            // pulling down past the top closes the list, see [ScanManyScreen]
+            physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 8),
+            children: [
+              for (final (i, p) in log.products.indexed)
+                _Row(key: ValueKey(p.key), log: log, product: p, cost: cost[p], newest: i == 0),
+            ],
+          ),
         ),
       ),
     ]);
