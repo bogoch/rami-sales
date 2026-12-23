@@ -6,6 +6,7 @@ import 'budget.dart';
 import 'recipes.dart';
 import 'settings.dart';
 import 'shopping.dart';
+import 'swap_locks.dart';
 import 'watch.dart';
 
 /// Loads every model that keeps stored state in memory: at startup, and again after a backup is restored.
@@ -20,6 +21,7 @@ Future<void> loadAll(Settings settings, {bool notify = false}) async {
     ('shopping list', ShoppingList.instance, ShoppingList.instance.load),
     ('budget', Budget.instance, Budget.instance.load),
     ('recipes', Recipes.instance, Recipes.instance.load),
+    ('swap locks', swapLocks, loadSwapLocks),
     ('aisle order', AisleOrder.instance, AisleOrder.instance.load),
     ('best seen', bestSeenMemory, loadBestSeen),
   ];

@@ -19,7 +19,9 @@ import '../product_image.dart';
 import '../quick_add.dart';
 import '../settings.dart';
 import '../shopping.dart';
+import '../swap_locks.dart';
 import '../sync_strip.dart';
+import '../total_path.dart';
 import '../ui.dart';
 import '../budget.dart';
 import 'budget_recipes.dart';
@@ -31,6 +33,7 @@ import 'row_motion.dart';
 import 'receipt_screen.dart';
 import 'scan_screen.dart';
 import 'store_mode_screen.dart';
+import 'total_sheet.dart';
 import '../voice.dart';
 import '../shared_text.dart';
 import 'paste_sheet.dart';
@@ -662,6 +665,29 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     if (_basketCache.length > 8) _basketCache.clear();
     return _basketCache[key] = {for (var k = 0; k < items.length; k++) items[k].id: priced[k]};
   }
+
+  final _leastCache = <String, double?>{};
+
+  /// The lowest sum the draggable total can reach, null while there are no prices. Worked out once per basket.
+  double? _leastTotal() {
+    final c = _catalog;
+    if (c == null) return null;
+    final lines = _pathLines(c);
+    final key = '${identityHashCode(c)}|${identityHashCode(_dealsById)}|$_skipKey|${swapLocks.value.join(',')}|'
+        '${lines.map((l) => '${l.id}:${l.p.code}:${l.amount}').join(',')}';
+    if (_leastCache.containsKey(key)) return _leastCache[key];
+    if (_leastCache.length > 8) _leastCache.clear();
+    return _leastCache[key] =
+        totalPath(lines, c, _dealsById, skipTags: _skip, bought: _timesBought, locked: swapLocks.value).least;
+  }
+
+  Map<String, int> get _timesBought => {for (final b in sl.bought.values) if (b.code case final code?) code: b.count};
+
+  List<PathLine> _pathLines(Catalog c) => [
+        for (final i in sl.items)
+          if (!i.done)
+            if (c.byCode[i.code] case final p?) (id: i.id, p: p, amount: i.amount, byWeight: i.kg != null),
+      ];
 
   List<Product> _search(String q) =>
       _catalog?.search(q, dealsById: _dealsById, skipTags: _skip, bought: sl.boughtCodes) ?? const [];
@@ -1568,7 +1594,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           child: lines.sum == null ? Text(head, maxLines: 1, style: style) : RollingNis(lines.sum!, style: style),
         ),
         // a sum that leaves something out says so
-        Text(lines.sum == null ? lines.sub : ['משוער', if (lines.missing != null) lines.missing!].join(' · '),
+        Text(lines.sum == null ? lines.sub : totalHint(lines.missing, total, _leastTotal()),
             style: TextStyle(fontSize: 14, color: cs.onSurfaceVariant)),
       ])),
     );
@@ -1607,45 +1633,90 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _totalSheet(({String head, double? sum, String items, String sub, String? savings, String? missing}) lines, double inCart) {
+  Future<void> _totalSheet(({String head, double? sum, String items, String sub, String? savings, String? missing}) lines, double inCart) async {
     Haptics.select();
-    showModalBottomSheet(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheet) {
-        final cs = Theme.of(sheet).colorScheme;
-        final tt = Theme.of(sheet).textTheme;
-        Widget line(String t, {Color? color}) =>
-            Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text(t, style: tt.bodyLarge?.copyWith(color: color)));
-        return SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(lines.head, style: display(sheet, 24, weight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              line('${lines.items} שעוד לא בעגלה'),
-              if (inCart > 0) line('${nis(inCart)} כבר בעגלה'),
-              if (lines.savings case final s?) line('$s במבצעים', color: saveGreen(sheet)),
-              if (lines.missing case final m?) line('$m, ולא נכנס לסכום', color: cs.onSurfaceVariant),
-              if (_catalog != null && widget.settings.myStores.length > 1) ...[
-                const SizedBox(height: 8),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
-                  icon: const Icon(Icons.compare_arrows_rounded),
-                  label: const Text('השוואת סניפים'),
-                  onPressed: () {
-                    Navigator.of(sheet).pop();
-                    showCompareSheet(context, widget.settings, widget.api, _skip);
-                  },
-                ),
-              ],
-            ]),
-          ),
-        );
-      },
-    );
+    final c = _catalog;
+    Widget line(String t, {Color? color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(t, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: color)));
+    final details = [
+      line('${lines.items} שעוד לא בעגלה'),
+      if (inCart > 0) line('${nis(inCart)} כבר בעגלה'),
+      if (lines.savings case final s?) line('$s במבצעים', color: saveGreen(context)),
+      if (lines.missing case final m?) line('$m, ולא נכנס לסכום', color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ];
+    final compare = c != null && widget.settings.myStores.length > 1
+        ? Builder(
+            builder: (sheet) => Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                    icon: const Icon(Icons.compare_arrows_rounded),
+                    label: const Text('השוואת סניפים'),
+                    onPressed: () {
+                      Navigator.of(sheet).pop();
+                      showCompareSheet(context, widget.settings, widget.api, _skip);
+                    },
+                  ),
+                ))
+        : null;
+    if (c != null) {
+      final picked = await showTotalSheet(
+        context,
+        lines: _pathLines(c),
+        catalog: c,
+        dealsById: _dealsById,
+        skipTags: _skip,
+        bought: _timesBought,
+        head: lines.head,
+        details: details,
+        after: compare,
+      );
+      if (!mounted) return;
+      setState(() {}); // a product may have been locked: the line under the sum follows
+      if (picked != null && picked.isNotEmpty) await _swapAll(picked);
+      return;
+    }
+    if (!mounted) return;
+    await showPlainTotal(context, lines.head, details);
   }
+
+  /// What was picked in the draggable total goes on the list in one change, with one undo.
+  Future<void> _swapAll(List<({PathLine line, Product to})> picked) async {
+    ListItem? row(String id, String code) => sl.items.where((x) => x.id == id && !x.done && x.code == code).firstOrNull;
+    final before = [
+      for (final s in picked)
+        if (row(s.line.id, s.line.p.code) case final r?) (to: s.to, was: ListItem.fromJson(r.toJson()))
+    ];
+    if (before.isEmpty) return; // the partner got them all meanwhile
+    Haptics.commit();
+    final messenger = ScaffoldMessenger.of(context);
+    final saving = sl.replaceItems([
+      for (final b in before)
+        (id: b.was.id, from: b.was.code!, name: b.to.name, code: b.to.code, weighted: b.to.weighted),
+    ]);
+    // replaced already, only the saving goes on
+    final done = [
+      for (final b in before)
+        if (row(b.was.id, b.to.code) case final r?) (before: b.was, after: ListItem.fromJson(r.toJson()))
+    ];
+    messenger.showSnackBar(SnackBar(
+      persist: false,
+      content: Text(done.length == 1 ? 'מוצר אחד הוחלף' : '${done.length} מוצרים הוחלפו'),
+      duration: const Duration(seconds: 6),
+      action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoReplaces(done)),
+    ));
+    await saving;
+  }
+}
+
+/// The line under the sum. When the draggable total can take off a real amount it says so there, so the slider is
+/// found without another button ([least] is the lowest sum; under ₪10 it isn't worth the words).
+@visibleForTesting
+String totalHint(String? missing, double total, double? least) {
+  final less = least != null && total - least >= 10 ? 'אפשר גם ${nis(least.roundToDouble())}' : null;
+  if (less == null) return ['משוער', if (missing != null) missing].join(' · ');
+  return [missing ?? 'משוער', less].join(' · ');
 }
 
 /// Compact tappable pill for the regular-products row (sized to its text; chips clip Hebrew labels on web).

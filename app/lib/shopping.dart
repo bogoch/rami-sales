@@ -920,46 +920,69 @@ class ShoppingList extends ChangeNotifier {
   /// Replaces an item with another product (a cheaper alternative, or a deal for free text), keeping its quantity.
   /// When that product is already open on the list, the quantities are merged into one row.
   /// A weight carries over only to a product that is also sold by weight ([weighted]).
-  Future<void> replaceItem(String id, String name, String code, {required bool weighted}) => _apply((list) {
-        final x = list.where((x) => x.id == id).firstOrNull;
-        if (x == null) return;
-        if (!weighted && x.kg != null) {
-          x.kg = null;
-          x.qty = 1; // the weight stood instead of a count: one pack
+  Future<void> replaceItem(String id, String name, String code, {required bool weighted}) =>
+      _apply((list) => _replaceIn(list, id, name, code, weighted));
+
+  /// Several products replaced in one change (the draggable total). A row whose product changed since [from] was
+  /// read (the partner replaced it) or that is already in the cart stays as it is.
+  Future<void> replaceItems(List<({String id, String from, String name, String code, bool weighted})> all) =>
+      _apply((list) {
+        for (final r in all) {
+          if (list.any((x) => x.id == r.id && !x.done && x.code == r.from)) {
+            _replaceIn(list, r.id, r.name, r.code, r.weighted);
+          }
         }
-        final same = list.where((o) => o.id != id && !o.done && o.code == code).firstOrNull;
-        if (same != null && !x.done) {
-          if (weighted && (x.kg != null || same.kg != null)) same.kg = same.amount + x.amount;
-          if (!weighted) same.kg = null; // left there by an older version: the row counts packs
-          same.qty += x.qty;
-          same.note = joinNotes(same.note, clearNotOnShelf(x.note));
-          same.ts = DateTime.now().millisecondsSinceEpoch;
-          list.removeWhere((o) => o.id == id);
-          return;
-        }
-        x.name = name;
-        x.code = code;
-        x.note = clearNotOnShelf(x.note); // that was the other product
-        x.ts = DateTime.now().millisecondsSinceEpoch;
-        x.added = x.ts; // another product: its own "since added" starts now
       });
+
+  static void _replaceIn(List<ListItem> list, String id, String name, String code, bool weighted) {
+    final x = list.where((x) => x.id == id).firstOrNull;
+    if (x == null) return;
+    if (!weighted && x.kg != null) {
+      x.kg = null;
+      x.qty = 1; // the weight stood instead of a count: one pack
+    }
+    final same = list.where((o) => o.id != id && !o.done && o.code == code).firstOrNull;
+    if (same != null && !x.done) {
+      if (weighted && (x.kg != null || same.kg != null)) same.kg = same.amount + x.amount;
+      if (!weighted) same.kg = null; // left there by an older version: the row counts packs
+      same.qty += x.qty;
+      same.note = joinNotes(same.note, clearNotOnShelf(x.note));
+      same.ts = DateTime.now().millisecondsSinceEpoch;
+      list.removeWhere((o) => o.id == id);
+      return;
+    }
+    x.name = name;
+    x.code = code;
+    x.note = clearNotOnShelf(x.note); // that was the other product
+    x.ts = DateTime.now().millisecondsSinceEpoch;
+    x.added = x.ts; // another product: its own "since added" starts now
+  }
 
   /// Undo of [replaceItem]: the product [before] it is back, unless the row was bought, removed or replaced again
   /// since. [after] is the row as it was right after the swap: an amount or a note changed since then (the partner
   /// may have) stays.
-  Future<void> undoReplace(ListItem before, ListItem after) => _apply((list) {
-        final x = list.where((x) => x.id == before.id && !x.done && x.code == after.code).firstOrNull;
-        if (x == null) return;
-        x.name = before.name;
-        x.code = before.code;
-        x.added = before.added;
-        if (x.qty == after.qty && x.kg == after.kg) {
-          x.qty = before.qty; // together: a weight put back would hide a new count
-          x.kg = before.kg;
+  Future<void> undoReplace(ListItem before, ListItem after) => undoReplaces([(before: before, after: after)]);
+
+  /// Undo of [replaceItems], in one change.
+  Future<void> undoReplaces(List<({ListItem before, ListItem after})> all) => _apply((list) {
+        for (final r in all) {
+          _undoReplaceIn(list, r.before, r.after);
         }
-        if (x.note == after.note) x.note = before.note;
-        x.ts = DateTime.now().millisecondsSinceEpoch;
       });
+
+  static void _undoReplaceIn(List<ListItem> list, ListItem before, ListItem after) {
+    final x = list.where((x) => x.id == before.id && !x.done && x.code == after.code).firstOrNull;
+    if (x == null) return;
+    x.name = before.name;
+    x.code = before.code;
+    x.added = before.added;
+    if (x.qty == after.qty && x.kg == after.kg) {
+      x.qty = before.qty; // together: a weight put back would hide a new count
+      x.kg = before.kg;
+    }
+    if (x.note == after.note) x.note = before.note;
+    x.ts = DateTime.now().millisecondsSinceEpoch;
+  }
 
   // ------------------------------------------------------------------ household
   String _docUrl(String code) {

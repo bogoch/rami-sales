@@ -11,6 +11,7 @@ import 'product_photos.dart';
 import 'recipes.dart';
 import 'settings.dart';
 import 'shopping.dart';
+import 'swap_locks.dart';
 import 'watch.dart';
 
 /// Backup of everything the app keeps on the phone (settings, my stores, watch list, shopping list,
@@ -57,6 +58,7 @@ final Map<String, (_Kind, void Function(String)?)> _knownKeys = {
   'hiddenTags': (_Kind.textList, null),
   'hiddenCats': (_Kind.textList, null),
   'hiddenDeals': (_Kind.textList, null),
+  swapLocksKey: (_Kind.textList, null),
   'minPct': (_Kind.decimal, null),
   'minSave': (_Kind.decimal, null),
   'monthlyBudget': (_Kind.decimal, null),
