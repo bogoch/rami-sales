@@ -12,7 +12,7 @@ import '../ui.dart';
 
 /// What the total is made of, and the total itself on a slider: dragging it down swaps products for cheaper makes
 /// of the same thing in front of the eyes. Nothing changes on the list before "להחליף".
-Future<List<({PathLine line, Product to})>?> showTotalSheet(
+Future<List<({PathLine line, Product to, double amount})>?> showTotalSheet(
   BuildContext context, {
   required List<PathLine> lines,
   required Catalog catalog,
@@ -27,7 +27,7 @@ Future<List<({PathLine line, Product to})>?> showTotalSheet(
     await showPlainTotal(context, head, [...details, if (after != null) after]); // nothing to swap: only what the sum is made of
     return null;
   }
-  return showModalBottomSheet<List<({PathLine line, Product to})>>(
+  return showModalBottomSheet<List<({PathLine line, Product to, double amount})>>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -185,7 +185,7 @@ class _TotalSheetState extends State<TotalSheet> with SingleTickerProviderStateM
         onPressed: _k == 0
             ? null
             : () => Navigator.of(context).pop([
-                  for (final s in _path.steps.take(_k)) (line: _path.lines[s.line], to: s.to),
+                  for (final s in _path.steps.take(_k)) (line: _path.lines[s.line], to: s.to, amount: s.amount),
                 ]),
         child: Text(_k == 0 ? 'להחליף ברשימה' : _countText(_k)),
       ),
@@ -236,10 +236,12 @@ class _TotalSheetState extends State<TotalSheet> with SingleTickerProviderStateM
     final locked = _locked.contains(l.p.code);
     final p = step?.to ?? l.p;
     final cat = p.cats.firstOrNull;
+    final packs = step != null && step.amount != l.amount;
+    String count(double n) => n > 1 ? ' \u2066×${n.round()}\u2069' : '';
     final under = locked
         ? 'נעול'
         : step != null
-            ? '${step.near ? 'דומה, ' : ''}במקום ${l.p.name}'
+            ? '${step.near ? 'דומה, ' : packs ? 'אותה כמות, ' : ''}במקום ${l.p.name}${packs ? count(l.amount) : ''}'
             : null;
     final content = Row(
       key: ValueKey(p.code),
@@ -252,7 +254,7 @@ class _TotalSheetState extends State<TotalSheet> with SingleTickerProviderStateM
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(p.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+            Text('${p.name}${packs ? count(step.amount) : ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
             if (under != null)
               Text(under, style: TextStyle(fontSize: 14, color: step == null ? cs.onSurfaceVariant : saveGreen(context))),
           ]),

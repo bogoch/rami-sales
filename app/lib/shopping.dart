@@ -924,19 +924,21 @@ class ShoppingList extends ChangeNotifier {
       _apply((list) => _replaceIn(list, id, name, code, weighted));
 
   /// Several products replaced in one change (the draggable total). A row whose product changed since [from] was
-  /// read (the partner replaced it) or that is already in the cart stays as it is.
-  Future<void> replaceItems(List<({String id, String from, String name, String code, bool weighted})> all) =>
+  /// read (the partner replaced it) or that is already in the cart stays as it is. [qty]: the new count, when the
+  /// same quantity comes in other packs.
+  Future<void> replaceItems(List<({String id, String from, String name, String code, bool weighted, int? qty})> all) =>
       _apply((list) {
         for (final r in all) {
           if (list.any((x) => x.id == r.id && !x.done && x.code == r.from)) {
-            _replaceIn(list, r.id, r.name, r.code, r.weighted);
+            _replaceIn(list, r.id, r.name, r.code, r.weighted, r.qty);
           }
         }
       });
 
-  static void _replaceIn(List<ListItem> list, String id, String name, String code, bool weighted) {
+  static void _replaceIn(List<ListItem> list, String id, String name, String code, bool weighted, [int? qty]) {
     final x = list.where((x) => x.id == id).firstOrNull;
     if (x == null) return;
+    if (qty != null) x.qty = qty;
     if (!weighted && x.kg != null) {
       x.kg = null;
       x.qty = 1; // the weight stood instead of a count: one pack

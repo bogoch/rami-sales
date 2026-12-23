@@ -137,6 +137,59 @@ void main() {
     });
   });
 
+  group('other packs of the same thing', () {
+    Product milk(String c, String n, double price, double pu) => p(c, n, 'תנובה', price, pu, 'milk', unit: 'l');
+    final two = milk('m2', 'חלב תנובה 3% שומן 2', 14.4, 7.2), one = milk('m1', 'חלב תנובה 3% שומן 1', 6.3, 6.3);
+    List<(String, double)> of(Product a, double n, List<Product> others, [Map<String, Deal> deals = const {}]) =>
+        [for (final o in otherPacks(a, n, Catalog([a, ...others]), deals)) (o.p.code, o.amount)];
+
+    test('two cartons of a litre for one of two', () {
+      expect(of(two, 1, [one]), [('m1', 2.0)]);
+      expect(of(two, 2, [one]), [('m1', 4.0)]);
+      final s = totalPath([line(two)], Catalog([two, one]), const {}).steps.single;
+      expect((s.to.code, s.amount, s.near, s.saves.toStringAsFixed(2)), ('m1', 2.0, false, '1.80'));
+    });
+
+    test('one big for two small, never when a pack would be left over', () {
+      final big = milk('m3', 'חלב תנובה 3% שומן 2', 11, 5.5);
+      expect(of(one, 2, [big]), [('m3', 1.0)]);
+      expect(of(one, 1, [big]), isEmpty);
+      expect(of(one, 3, [big]), isEmpty);
+    });
+
+    test('not another milk, not another quantity, not for agorot', () {
+      expect(of(two, 1, [milk('x', 'חלב תנובה 1% 1 לי', 6, 6)]), isEmpty);
+      expect(of(milk('m15', 'חלב תנובה 3% שומן 1.', 10.8, 7.2), 1, [one]), isEmpty);
+      expect(of(two, 1, [milk('x', 'חלב תנובה 3% שומן 1', 7, 7)]), isEmpty);
+    });
+
+    test('small bottles are not one big bottle, and nobody carries twelve bags', () {
+      Product x(String c, String n, double price, double pu, String cat) => p(c, n, 'לא ידוע', price, pu, cat);
+      expect(of(x('a', 'פפסי 500 מל', 3.8, 7.6, 'soft_drinks'), 3, [x('b', 'פפסי 1.5 ליטר', 6.2, 4.13, 'soft_drinks')]), isEmpty);
+      expect(of(x('a', 'אבקת סוכר 1 קג', 30, 30, 'baking'), 1, [x('b', 'אבקת סוכר 100 גר', 1.8, 18, 'baking')]), isEmpty);
+    });
+
+    test('a deal on two small ones counts', () {
+      final dear = milk('m4', 'חלב תנובה 3% שומן 1', 7.2, 7.2);
+      expect(of(two, 1, [dear]), isEmpty);
+      expect(of(two, 1, [dear], {'d': deal('d', 'm4', 7.2, 5, buy: 2)}), [('m4', 2.0)]);
+    });
+  });
+
+  test('other packs change the count, and undo brings it back', () async {
+    SharedPreferences.setMockInitialValues({});
+    final sl = ShoppingList.instance;
+    await sl.load();
+    sl.items.clear();
+    await sl.addItem('חלב 2 ליטר', code: 'm2');
+    ListItem copy(ListItem i) => ListItem.fromJson(i.toJson());
+    final before = copy(sl.items.single);
+    await sl.replaceItems([(id: before.id, from: 'm2', name: 'חלב 1 ליטר', code: 'm1', weighted: false, qty: 2)]);
+    expect((sl.items.single.code, sl.items.single.qty), ('m1', 2));
+    await sl.undoReplaces([(before: before, after: copy(sl.items.single))]);
+    expect((sl.items.single.code, sl.items.single.qty), ('m2', 1));
+  });
+
   test('the line under the sum says how low it can go, when that is worth it', () {
     expect(totalHint(null, 100, 95), 'משוער');
     expect(totalHint(null, 100, 80.4), 'משוער · אפשר גם ₪80');
@@ -154,8 +207,8 @@ void main() {
     ListItem copy(ListItem i) => ListItem.fromJson(i.toJson());
     final before = [for (final i in sl.items) copy(i)];
     await sl.replaceItems([
-      (id: before[0].id, from: 'b1', name: butter2.name, code: 'b2', weighted: false),
-      (id: before[1].id, from: 'other', name: coffee2.name, code: 'c2', weighted: false), // changed by the partner
+      (id: before[0].id, from: 'b1', name: butter2.name, code: 'b2', weighted: false, qty: null),
+      (id: before[1].id, from: 'other', name: coffee2.name, code: 'c2', weighted: false, qty: null), // changed by the partner
     ]);
     expect(sl.items.map((i) => (i.code, i.qty)), [('b2', 2), ('c1', 1)]);
     await sl.undoReplaces([(before: before[0], after: copy(sl.items[0]))]);
@@ -168,7 +221,7 @@ void main() {
       t.view.devicePixelRatio = 1;
       t.view.physicalSize = size;
       addTearDown(t.view.reset);
-      List<({PathLine line, Product to})>? picked;
+      List<({PathLine line, Product to, double amount})>? picked;
       await t.pumpWidget(MaterialApp(
         builder: (context, child) =>
             MediaQuery(data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)), child: child!),

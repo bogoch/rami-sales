@@ -1682,18 +1682,21 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   }
 
   /// What was picked in the draggable total goes on the list in one change, with one undo.
-  Future<void> _swapAll(List<({PathLine line, Product to})> picked) async {
+  Future<void> _swapAll(List<({PathLine line, Product to, double amount})> picked) async {
     ListItem? row(String id, String code) => sl.items.where((x) => x.id == id && !x.done && x.code == code).firstOrNull;
     final before = [
       for (final s in picked)
-        if (row(s.line.id, s.line.p.code) case final r?) (to: s.to, was: ListItem.fromJson(r.toJson()))
+        if (row(s.line.id, s.line.p.code) case final r?)
+          // other packs fit only the count they were worked out for (the partner may have changed it meanwhile)
+          if (s.amount == s.line.amount || r.amount == s.line.amount)
+            (to: s.to, qty: s.amount == s.line.amount ? null : s.amount.round(), was: ListItem.fromJson(r.toJson()))
     ];
     if (before.isEmpty) return; // the partner got them all meanwhile
     Haptics.commit();
     final messenger = ScaffoldMessenger.of(context);
     final saving = sl.replaceItems([
       for (final b in before)
-        (id: b.was.id, from: b.was.code!, name: b.to.name, code: b.to.code, weighted: b.to.weighted),
+        (id: b.was.id, from: b.was.code!, name: b.to.name, code: b.to.code, weighted: b.to.weighted, qty: b.qty),
     ]);
     // replaced already, only the saving goes on
     final done = [

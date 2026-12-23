@@ -202,3 +202,34 @@ List<Product> safeSwaps(Product p, Catalog c, Map<String, Deal> dealsById,
   out.sort((a, b) => a.price.compareTo(b.price));
   return [for (final o in out) o.p];
 }
+
+/// Small packs that are bought because they are small (a bottle or a bag for each child): no family pack instead.
+const _portions = {'soft_drinks', 'snacks', 'yogurt'};
+
+/// The same thing in other packs that add up to the same quantity: two 1 litre cartons for one of 2 litres, or one
+/// family pack for three small ones. Cheapest first, each with how many to take instead of [amount].
+List<({Product p, double amount})> otherPacks(Product p, double amount, Catalog c, Map<String, Deal> dealsById,
+    {Set<String> skipTags = const {}, Set<String> skip = const {}}) {
+  final kind = kindWord(p.name);
+  if (p.weighted || amount < 1 || amount != amount.roundToDouble()) return const [];
+  if (p.perUnit == null || p.perUnit! <= 0 || kind == null || _neverKinds.contains(kind)) return const [];
+  if (p.cats.isEmpty || p.cats.any(_neverSwap.contains)) return const [];
+  double size(Product x) => x.price / x.perUnit!;
+  double cost(Product x, double n) => lineCost(effectivePrice(x, dealsById, skipTags: skipTags, qty: n), n).cost;
+  final now = cost(p, amount), want = size(p) * amount;
+  final out = <({Product p, double amount, double price})>[];
+  for (final q in _kindIndex(c)[kind] ?? const <Product>[]) {
+    if (q.code == p.code || q.unit != p.unit || q.weighted || skip.contains(q.code)) continue;
+    if (!q.cats.any(p.cats.contains) || q.perUnit! < p.perUnit! * 0.4) continue;
+    final n = (want / size(q)).roundToDouble();
+    // six at most: more is a load to carry, and often a wrong size in the file
+    if (n < 1 || n == amount || (n > amount && n > 6) || (n * size(q) / want - 1).abs() > 0.03) continue;
+    if (n < amount && p.cats.any(_portions.contains)) continue;
+    final price = cost(q, n);
+    // every pack more to carry has to be worth a shekel
+    if (price > now - (n > amount ? n - amount : 1) || !sameThing(p, q, c)) continue;
+    out.add((p: q, amount: n, price: price));
+  }
+  out.sort((a, b) => a.price.compareTo(b.price));
+  return [for (final o in out) (p: o.p, amount: o.amount)];
+}
