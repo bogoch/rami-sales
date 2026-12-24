@@ -2,11 +2,14 @@
 
 usage: python pipeline/ai/full.py clean catalog.json out-dir
        python pipeline/ai/full.py groups answers.sql out-dir
+       python pipeline/ai/full.py publish answers.sql out-dir
 clean writes products.json (the snapshot that ids point into) and clean.sql. Phase 1 is a mix of everyday categories, to
 check before the rest is let go (UPDATE jobs SET go = 1). groups reads an export of the answered jobs and writes
-cleaned.json and groups.sql: look-alikes by our category and the first word of the tidy type.
+cleaned.json and groups.sql: look-alikes by our category and the first word of the tidy type. publish
+writes pipeline/data/products.json, which build.py puts on the site as products.json for the app.
 """
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -117,5 +120,60 @@ def groups_main(src: str, out: Path) -> None:
     print(len(cleaned), "of", len(ps), "tidy;", len(ts), "requests over", sum(len(t["ids"]) for t in ts), "products")
 
 
+# Read by eye and dropped: with and without MSG, clear and creamy, or whole and white flour in one group
+DROPPED = {"קמח חיטה 80%", "מרק בצל", "מרק פטריות", "אבקת מרק בטעם עוף", "מרק עוף אמיתי"}
+MEAT = {"chicken", "beef", "deli"}
+# "מה" and "בד" only at the end, where the file cuts names
+KASHRUT = {"מהדרין": r"מהד(?:ר|רי|רין)?(?![א-ת])|(?<![א-ת])מה$", "בדץ": r"(?<![א-ת])בד[\"״']*ץ|(?<![א-ת])בד$",
+           "מחפוד": r"(?<![א-ת])מחפ(?:ו|וד)?(?![א-ת])", "לפסח": r"לפסח|נטול חמץ"}
+
+
+def kashrut(p: dict) -> frozenset:
+    """The supervision the file's own words name. Only for keeping products apart, never to say anything about it."""
+    text = f"{p['maker'] or ''} {p['name']}"
+    found = {k for k, r in KASHRUT.items() if re.search(r, text)}
+    if MEAT & set(p["cats"]) and re.search(r"(?<![א-ת])(?:חלק|גלאט)(?![א-ת])", text):
+        found.add("חלק")
+    return frozenset(found)
+
+
+def swap_groups(ps: list[dict], groups: list[dict]) -> list[list[int]]:
+    out = []
+    for g in groups:
+        if g["label"] in DROPPED:
+            continue
+        parts: dict[frozenset, list[int]] = {}
+        for i in g["ids"]:
+            parts.setdefault(kashrut(ps[i]), []).append(i)
+        out += [ids for ids in parts.values() if len(ids) > 1]
+    return out
+
+
+def published(ps: list[dict], cleaned: list[dict], groups: list[list[int]]) -> dict:
+    """Rows of code, name to show, brand, group. No name when a cut word hides something that matters: there the
+    file's own name says more, since the tidy one drops the cut part."""
+    group = {i: n for n, ids in enumerate(groups) for i in ids}
+    rows = []
+    for i, (p, c) in enumerate(zip(ps, cleaned)):
+        name = c["name"].strip()
+        size = (c["size"] or "").strip()
+        shown = None if c["unsure"] or not name else name if not size or size in name else f"{name}, {size}"
+        rows.append([p["code"], shown, c["brand"], group.get(i)])
+    return {"schema": 1, "cols": ["code", "name", "brand", "group"], "rows": sorted(rows, key=lambda r: r[0])}
+
+
+def publish_main(src: str, out: Path) -> None:
+    ps, cleaned = (json.loads((out / n).read_text(encoding="utf-8")) for n in ("products.json", "cleaned.json"))
+    export = Path(src).read_text(encoding="utf-8")
+    groups = swap_groups(ps, [g for a in answers(export, "groups") for g in a["groups"]])
+    data = published(ps, cleaned, groups)
+    # one product a line, so a later run shows in git what changed
+    body = ",\n".join(json.dumps(r, ensure_ascii=False, separators=(",", ":")) for r in data["rows"])
+    head = json.dumps({k: v for k, v in data.items() if k != "rows"}, ensure_ascii=False)[:-1]
+    (trial.HERE.parent / "data" / "products.json").write_text(f'{head}, "rows": [\n{body}\n]}}\n', encoding="utf-8")
+    print(len(ps), "products,", sum(r[1] is not None for r in data["rows"]), "names,", len(groups), "groups over",
+          sum(map(len, groups)))
+
+
 if __name__ == "__main__":
-    {"clean": clean_main, "groups": groups_main}[sys.argv[1]](sys.argv[2], Path(sys.argv[3]))
+    {"clean": clean_main, "groups": groups_main, "publish": publish_main}[sys.argv[1]](sys.argv[2], Path(sys.argv[3]))

@@ -1,6 +1,7 @@
 import 'alternatives.dart' show effectivePerUnit, kindWord;
 import 'catalog.dart';
 import 'models.dart';
+import 'tidy.dart';
 
 /// Swaps that are safe to offer without the person asking: the same product in another make.
 ///
@@ -65,8 +66,8 @@ Set<String> _brands(Catalog c) => _brandsOf[c] ??= () {
       return {
         ..._extraBrands,
         for (final p in c.products)
-          if (p.brand.isNotEmpty)
-            for (final w in _words(p.brand))
+          if (p.maker.isNotEmpty)
+            for (final w in _words(p.maker))
               // a brand sits on one or two makers' products; a word many makers use is a plain word
               if (w.length >= 3 && !_notBrands.contains(w) && (first[w] ?? 0) < 3 && (anywhere[w]?.length ?? 0) <= 4) w,
       };
@@ -176,11 +177,15 @@ bool standsIn(Product a, Product b, Catalog c) {
 }
 
 /// Cheaper makes of [p] to put in its place, cheapest pack first. [skip]: barcodes that are on the list already.
-/// [near] looks for what isn't quite the same ([standsIn]) instead of the same thing in another make.
+/// [near] looks for what isn't quite the same ([standsIn], or the same group in products.json) instead of the same
+/// thing in another make.
 List<Product> safeSwaps(Product p, Catalog c, Map<String, Deal> dealsById,
     {double amount = 1, Set<String> skipTags = const {}, Set<String> skip = const {}, bool near = false}) {
   final base = effectivePerUnit(p, dealsById, skipTags: skipTags), kind = kindWord(p.name);
-  if (base == null || base <= 0 || !base.isFinite || kind == null || _neverKinds.contains(kind) || p.cats.isEmpty) return const [];
+  if (base == null || base <= 0 || !base.isFinite || p.cats.isEmpty) return const [];
+  final group = near ? {...tidyProducts.standIns(p.code)} : const <String>{};
+  final byName = kind != null && !_neverKinds.contains(kind);
+  if (!byName && group.isEmpty) return const [];
   if (p.cats.any(_neverSwap.contains)) return const [];
   double size(Product x) => x.price / x.perUnit!;
   // what this many cost at the till: "3 ב־10" is no price for one
@@ -188,7 +193,12 @@ List<Product> safeSwaps(Product p, Catalog c, Map<String, Deal> dealsById,
       lineCost(effectivePrice(x, dealsById, skipTags: skipTags, qty: x.weighted ? null : amount), amount, byWeight: x.weighted).cost;
   final now = cost(p);
   final out = <({Product p, double price})>[];
-  for (final q in _kindIndex(c)[kind] ?? const <Product>[]) {
+  final candidates = {
+    if (byName) ...?_kindIndex(c)[kind],
+    for (final code in group)
+      if (c.byCode[code] case final q? when q.perUnit != null && q.perUnit! > 0) q,
+  };
+  for (final q in candidates) {
     if (q.code == p.code || q.unit != p.unit || q.weighted != p.weighted || skip.contains(q.code)) continue;
     if (!q.cats.any(p.cats.contains)) continue;
     final pu = effectivePerUnit(q, dealsById, skipTags: skipTags);
@@ -196,7 +206,7 @@ List<Product> safeSwaps(Product p, Catalog c, Map<String, Deal> dealsById,
     if (pu == null || pu > base * 0.97 || q.perUnit! < p.perUnit! * (near ? 0.3 : 0.4)) continue;
     if (!p.weighted && (size(q) < size(p) * 0.9 || size(q) > size(p) * 2)) continue; // a smaller pack isn't a saving
     final price = cost(q);
-    if (price > now - 0.3 || !(near ? standsIn(p, q, c) : sameThing(p, q, c))) continue;
+    if (price > now - 0.3 || !(near ? group.contains(q.code) || (byName && standsIn(p, q, c)) : sameThing(p, q, c))) continue;
     out.add((p: q, price: price));
   }
   out.sort((a, b) => a.price.compareTo(b.price));

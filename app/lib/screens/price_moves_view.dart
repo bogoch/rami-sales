@@ -187,7 +187,7 @@ class _MoveRow extends StatelessWidget {
           style: TextStyle(color: color, fontSize: 15, fontWeight: FontWeight.w700, fontFeatures: figures)),
     ]);
     final text = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: tt.bodyLarge),
+      Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: tt.bodyLarge),
       const SizedBox(height: 2),
       Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 6, children: [
         Text(nis(move.from), style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant, fontFeatures: figures)),
@@ -201,7 +201,7 @@ class _MoveRow extends StatelessWidget {
     return Semantics(
       button: true,
       onTap: onTap,
-      label: '${p.name}. ${move.down ? 'הוזל' : 'התייקר'} ב־${pctText(move.pct)}, מ־${nis(move.from)} '
+      label: '${p.title}. ${move.down ? 'הוזל' : 'התייקר'} ב־${pctText(move.pct)}, מ־${nis(move.from)} '
           'ל־${nis(move.to)}${p.weighted ? ' לק״ג' : ''}, מ־$since'
           '${dealPrice == null ? '' : '. במבצע ${nis(dealPrice!)}'}',
       excludeSemantics: true,

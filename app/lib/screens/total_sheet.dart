@@ -241,7 +241,7 @@ class _TotalSheetState extends State<TotalSheet> with SingleTickerProviderStateM
     final under = locked
         ? 'נעול'
         : step != null
-            ? '${step.near ? 'דומה, ' : packs ? 'אותה כמות, ' : ''}במקום ${l.p.name}${packs ? count(l.amount) : ''}'
+            ? '${step.near ? 'דומה, ' : packs ? 'אותה כמות, ' : ''}במקום ${l.p.title}${packs ? count(l.amount) : ''}'
             : null;
     final content = Row(
       key: ValueKey(p.code),
@@ -254,7 +254,7 @@ class _TotalSheetState extends State<TotalSheet> with SingleTickerProviderStateM
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${p.name}${packs ? count(step.amount) : ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
+            Text('${p.title}${packs ? count(step.amount) : ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500)),
             if (under != null)
               Text(under, style: TextStyle(fontSize: 14, color: step == null ? cs.onSurfaceVariant : saveGreen(context))),
           ]),

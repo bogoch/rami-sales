@@ -1,3 +1,5 @@
+import 'tidy.dart';
+
 // Data models matching the JSON produced by pipeline/build.py.
 
 double _d(dynamic v) => v == null ? 0 : (v as num).toDouble();
@@ -15,6 +17,9 @@ class DealItem {
   final double? promoPU;
   final double? min30;
   final bool complex;
+
+  /// The name to show; [name] is what is saved and compared.
+  String get title => shownName(code, name);
 
   DealItem.fromJson(Map<String, dynamic> j)
       : code = j['code'] as String,
@@ -84,6 +89,10 @@ class Deal {
   /// Text used for free-text search.
   late final String searchText =
       ('$desc ${items.map((e) => e.name).join(' ')}').toLowerCase();
+
+  /// The same with the tidy names, where cut words are whole. Alerts keep to [searchText].
+  late final String searchable =
+      '$searchText ${items.map((e) => e.title).join(' ')}'.toLowerCase();
 }
 
 const inflatedBelowPct = 10.0;

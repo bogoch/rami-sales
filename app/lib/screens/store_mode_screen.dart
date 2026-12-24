@@ -16,6 +16,7 @@ import '../product_image.dart';
 import '../quick_add.dart';
 import '../shopping.dart';
 import '../sync_strip.dart';
+import '../tidy.dart';
 import '../ui.dart';
 import 'scan_screen.dart';
 import 'store_add_sheet.dart';
@@ -155,7 +156,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
   void _showPhoto(ListItem i) {
     Haptics.select();
     final t = _tile(i);
-    showPhoto(context, code: i.code!, name: i.name, price: widget.priceText(i), icon: t.icon, color: t.color);
+    showPhoto(context, code: i.code!, name: i.title, price: widget.priceText(i), icon: t.icon, color: t.color);
   }
 
   /// Club number from settings, for the till; null when not set.
@@ -252,7 +253,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     Haptics.commit();
     final undo = _putInCart(i);
     _showOwn(SnackBar(persist: false, 
-      content: Text('${i.name} בעגלה'),
+      content: Text('${i.title} בעגלה'),
       duration: const Duration(seconds: 3),
       action: SnackBarAction(label: 'בטל', onPressed: undo),
     ));
@@ -310,8 +311,8 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       content: Row(children: [
         Expanded(
           child: Text(other == null
-              ? '${i.name} הועבר לסוף הרשימה'
-              : 'הועבר לסוף. יש דומה:\n${other.name}, ${other.price}'),
+              ? '${i.title} הועבר לסוף הרשימה'
+              : 'הועבר לסוף. יש דומה:\n${shownName(other.code, other.name)}, ${other.price}'),
         ),
         if (other != null) button('החלף', () => _replace(i, other, messenger)),
         button('בטל', () => _backOnShelf(i)),
@@ -331,7 +332,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     if (row == null) return; // the partner got it meanwhile
     void show(SnackBar bar) => mounted ? _showOwn(bar) : messenger.showSnackBar(bar);
     if (sl.isOpen(other.name, other.code)) {
-      show(SnackBar(persist: false, content: Text('${other.name} כבר ברשימה'), duration: const Duration(seconds: 3)));
+      show(SnackBar(persist: false, content: Text('${shownName(other.code, other.name)} כבר ברשימה'), duration: const Duration(seconds: 3)));
       return;
     }
     Haptics.commit();
@@ -341,7 +342,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     if (mounted) _outline([row.id], const Duration(seconds: 2));
     show(SnackBar(
       persist: false,
-      content: Text('במקומו ברשימה: ${other.name}'),
+      content: Text('במקומו ברשימה: ${shownName(other.code, other.name)}'),
       duration: const Duration(seconds: 4),
       action: SnackBarAction(label: 'בטל', onPressed: () => sl.undoReplace(before, after)),
     ));
@@ -438,7 +439,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
       };
 
   QuickResult _inCartCard(ListItem i, {QuickAction? more}) => QuickResult(
-      name: i.name,
+      name: i.title,
       code: i.code,
       price: widget.priceText(i),
       cat: _catOf(i),
@@ -464,11 +465,11 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final inCart = sl.items.where((x) => x.done || _leaving.containsKey(x.id)).length;
     late final QuickResult r;
     return r = QuickResult(
-      name: scanned?.name ?? i.name,
+      name: scanned?.title ?? i.title,
       code: scanned?.code ?? i.code,
       cat: scanned?.cats.firstOrNull ?? _catOf(i),
       price: scanned == null || swap ? widget.priceText(i) : null,
-      note: scanned == null ? null : 'זה ה״${before.name}״ מהרשימה',
+      note: scanned == null ? null : 'זה ה״${before.title}״ מהרשימה',
       status: 'סומן, $inCart מתוך ${sl.items.length}',
       short: 'סומן',
       qty: i.qty,
@@ -495,12 +496,12 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
     final add = QuickAction(row == null ? 'הוסף וסמן' : 'מוצר חדש: הוסף וסמן',
         () async => _byBarcode(p.code) ?? await _addToCart(p.name, product: p));
     return QuickResult(
-      name: p.name,
+      name: p.title,
       code: p.code,
       cat: p.cats.firstOrNull,
       price: row == null ? price : null,
       note: row == null ? null : price,
-      status: row == null ? 'לא ברשימה' : 'זה ה״${row.name}״ שברשימה?',
+      status: row == null ? 'לא ברשימה' : 'זה ה״${row.title}״ שברשימה?',
       tone: QuickTone.offer,
       actions: [
         if (row != null)
@@ -525,7 +526,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         context,
         prices: widget.prices,
         search: widget.search ?? (_) => const [],
-        tile: widget.suggestion ?? (p, onTap) => ListTile(title: Text(p.name), onTap: onTap),
+        tile: widget.suggestion ?? (p, onTap) => ListTile(title: Text(p.title), onTap: onTap),
         onProduct: (p) async {
           final open = [for (final i in sl.items) if (!i.done && !_leaving.containsKey(i.id)) i];
           return _onListAlready((i) => i.code != null && sameBarcode(i.code!, p.code), p.name, p) ??
@@ -746,7 +747,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
                       ListTile(
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                         leading: Icon(Icons.check_circle_rounded, color: cs.primary),
-                        title: Text(i.name,
+                        title: Text(i.title,
                             style: TextStyle(color: cs.onSurfaceVariant, decoration: TextDecoration.lineThrough)),
                         trailing: Text('החזר', style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
                         onTap: () {
@@ -838,7 +839,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         key: ValueKey('missing-${i.id}'),
         contentPadding: const EdgeInsets.symmetric(horizontal: 8),
         leading: _smallPhoto(i.code, _tile(i)),
-        title: Text('${i.name}${i.kg != null ? ', ${kgText(i.kg!)}' : i.qty > 1 ? ' \u2066×${i.qty}\u2069' : ''}'),
+        title: Text('${i.title}${i.kg != null ? ', ${kgText(i.kg!)}' : i.qty > 1 ? ' \u2066×${i.qty}\u2069' : ''}'),
         subtitle: own.isEmpty ? null : Text(own),
         trailing: action('החזר'),
         onTap: () {
@@ -851,7 +852,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
           key: ValueKey('instead-${i.id}'),
           contentPadding: const EdgeInsetsDirectional.only(start: 32, end: 8),
           leading: _smallPhoto(other.code, _tile(ListItem(id: '', name: other.name, code: other.code))),
-          title: Text('יש דומה: ${other.name}, ${other.price}', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
+          title: Text('יש דומה: ${shownName(other.code, other.name)}, ${other.price}', style: TextStyle(fontSize: 15, color: cs.onSurfaceVariant)),
           trailing: action('החלף'),
           onTap: () => _replace(i, other, ScaffoldMessenger.of(context)),
         ),
@@ -884,7 +885,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
         button: true,
         checked: leaving,
         label: [
-          i.name,
+          i.title,
           if (i.kg != null) kgText(i.kg!) else if (i.qty > 1) 'כמות ${i.qty}', // how many to take
           if (price != null) price,
           if (i.note.isNotEmpty) i.note,
@@ -940,7 +941,7 @@ class _StoreModeScreenState extends State<StoreModeScreen> {
             ],
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(i.name,
+                Text(i.title,
                     style: display(context, 21, weight: FontWeight.w600)
                         .copyWith(decoration: leaving ? TextDecoration.lineThrough : null)),
                 // the quantity sits with the price: beside the picture, a column of its own left the name too narrow

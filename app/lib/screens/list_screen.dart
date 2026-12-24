@@ -549,7 +549,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
       }
       final p = _priceOf(i);
       if (p != null) total += _costOf(i)!.cost;
-      b.write('• ${i.name}${i.kg != null ? ' ${_kgText(i.kg!)}' : i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
+      b.write('• ${i.title}${i.kg != null ? ' ${_kgText(i.kg!)}' : i.qty > 1 ? ' ×${i.qty}' : ''}${p?.item != null ? ' (במבצע)' : ''}${i.note.isEmpty ? '' : ' – ${i.note}'}\n');
     }
     if (total > 0) b.write('\nהערכה: ${nis(total)}');
     launchUrl(Uri.parse('https://wa.me/?text=${Uri.encodeComponent(b.toString().trim())}'),
@@ -745,8 +745,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     final basketGoals = <({String name, double min})>[];
     for (final i in shown) {
       final mb = _priceOf(i)?.deal?.minBasket;
-      if (mb != null && mb > total + inCart && !basketGoals.any((g) => g.min == mb && g.name == i.name)) {
-        basketGoals.add((name: i.name, min: mb));
+      if (mb != null && mb > total + inCart && !basketGoals.any((g) => g.min == mb && g.name == i.title)) {
+        basketGoals.add((name: i.title, min: mb));
       }
     }
     basketGoals.sort((a, b) => a.min.compareTo(b.min));
@@ -1011,7 +1011,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
             size: 44,
             fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
           ),
-          title: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          title: Text(p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text([
             '${nis(ep.price)}',
             if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',
@@ -1100,7 +1100,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
                     sl.setDone(i.id, !checked);
                   },
                   child: Semantics(
-                    label: i.name,
+                    label: i.title,
                     child: SizedBox(
                       width: 48,
                       height: 56,
@@ -1138,7 +1138,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
                             mainAxisAlignment: MainAxisAlignment.center,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(i.name,
+                              Text(i.title,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: tt.bodyLarge?.copyWith(decoration: checked ? TextDecoration.lineThrough : null)),
@@ -1265,7 +1265,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               ),
               for (final e in coupons)
                 ListTile(
-                  title: Text(e.item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title: Text(e.item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text(e.deal.desc, maxLines: 2, overflow: TextOverflow.ellipsis),
                   onTap: () => showDealSheet(context, e.deal, widget.settings.storeName),
                 ),
@@ -1274,7 +1274,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
               head('ברשימה ובמבצע'),
               for (final i in onDeal)
                 ListTile(
-                  title: Text(i.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  title: Text(i.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Text([
                     if (_priceOf(i)?.deal case final d?) ...[offerText(d), '${pctText(_priceOf(i)!.item!.pct)} הנחה']
                     else 'יש מבצע על זה',
@@ -1300,7 +1300,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
       ..writeln('תן רשימת קניות עם מחיר משוער לכל מוצר וסכום כולל, וסמן מה במבצע.')
       ..writeln('מבצע טוב בעיניי: לפחות ${s.minPct.round()}% הנחה.');
     if (open.isNotEmpty) {
-      b.writeln('כבר ברשימה שלי: ${open.map((i) => i.name).join(', ')}. אל תוסיף אותם שוב.');
+      b.writeln('כבר ברשימה שלי: ${open.map((i) => i.title).join(', ')}. אל תוסיף אותם שוב.');
     }
     await Clipboard.setData(ClipboardData(text: b.toString().trim()));
     Haptics.commit();
@@ -1448,11 +1448,11 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
           // bought regularly and the usual gap has passed: probably running out
           for (final s in due) ...[
             const SizedBox(width: 6),
-            _Pill(icon: Icons.history_rounded, label: 'נגמר? ${_short(s.name)}', onTap: () => _add(s.name, code: s.code)),
+            _Pill(icon: Icons.history_rounded, label: 'נגמר? ${_short(s.title)}', onTap: () => _add(s.name, code: s.code)),
           ],
           for (final s in [...pinned, ...freq]) ...[
             const SizedBox(width: 6),
-            _Pill(icon: Icons.add_rounded, label: _short(s.name), onTap: () => _add(s.name, code: s.code)),
+            _Pill(icon: Icons.add_rounded, label: _short(s.title), onTap: () => _add(s.name, code: s.code)),
           ],
           const SizedBox(width: 6),
           _Pill(icon: Icons.tune_rounded, label: 'עריכה', onTap: _staplesSheet),
@@ -1462,8 +1462,8 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
   }
 
   static String _short(String name) {
-    final w = name.split(RegExp(r'\s+'));
-    return w.length <= 3 ? name : w.take(3).join(' ');
+    final w = name.split(',').first.split(RegExp(r'\s+')); // without the size
+    return w.take(3).join(' ');
   }
 
   void _staplesSheet() {
@@ -1486,7 +1486,7 @@ class _ListScreenState extends State<ListScreen> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(persist: false, 
-        content: Text('"${i.name}" נמחק'),
+        content: Text('"${i.title}" נמחק'),
         action: SnackBarAction(label: 'בטל', onPressed: () => sl.restore(copy)),
       ));
   }
@@ -1810,7 +1810,7 @@ class _StaplesSheet extends StatelessWidget {
         ];
         Widget tile(Staple s, bool pinned) => ListTile(
               dense: true,
-              title: Text(s.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: s.count > 0 ? Text('נקנה ${s.count} פעמים') : null,
               trailing: IconButton(
                 icon: Icon(pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
@@ -1930,7 +1930,7 @@ class _TextItemSheet extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(children: [
-              Expanded(child: Text(item.name, style: display(context, 22, weight: FontWeight.w700))),
+              Expanded(child: Text(item.title, style: display(context, 22, weight: FontWeight.w700))),
               if (item.code == null)
                 IconButton(
                   icon: const Icon(Icons.edit_outlined),
@@ -1982,7 +1982,7 @@ class _TextItemSheet extends StatelessWidget {
                 child: Text('הכי זול ${perUnitLabel(cheapest.first.p.unit)}', style: tt.titleSmall)),
             for (final e in cheapest)
               ListTile(
-                title: Text(e.p.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Text(e.p.title, maxLines: 1, overflow: TextOverflow.ellipsis),
                 subtitle: Text('${nis(e.pu)} ${perUnitLabel(e.p.unit)}'),
                 trailing: TextButton(
                   onPressed: () {
@@ -2024,7 +2024,7 @@ class _NoteTile extends StatelessWidget {
             final v = await showDialog<String>(
               context: context,
               builder: (ctx) => AlertDialog(
-                title: Text('הערה ל${item.name}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                title: Text('הערה ל${item.title}', maxLines: 2, overflow: TextOverflow.ellipsis),
                 content: TextField(
                   controller: ctl,
                   autofocus: true,

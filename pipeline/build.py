@@ -3,6 +3,7 @@
 Output (in --out):
   meta.json                 generation info
   categories.json           category list for the app
+  products.json             tidy names, brands and groups of substitutes by barcode (made by pipeline/ai/full.py)
   stores.json               all stores with coordinates and deal counts
   deals/<storeId>.json      ranked deals (>= MIN_EXPORT_PCT) for one store
   catalog/<storeId>.json    every product in the store (compact rows) for search / tracking / barcode
@@ -21,6 +22,7 @@ import argparse
 import gzip
 import json
 import math
+import shutil
 import sys
 import time
 import traceback
@@ -568,6 +570,7 @@ def main() -> int:
         "stores": store_rows,
     })
     dump(out / "categories.json", {"schema": SCHEMA, "categories": cat.public()})
+    shutil.copyfile(Path(__file__).parent / "data" / "products.json", out / "products.json")
     dump(out / "meta.json", {
         "schema": SCHEMA,
         "generated": generated,

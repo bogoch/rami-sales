@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'catalog.dart';
 import 'history.dart';
 import 'models.dart';
+import 'tidy.dart';
 
 const baseUrl = 'https://bogoch.github.io/rami-sales';
 
@@ -187,6 +188,37 @@ extension CatalogApi on Api {
   Future<({Catalog catalog, bool fromCache})> catalogFresh(String storeId) async {
     final r = await _get('catalog/$storeId.json', _parseCatalog);
     return (catalog: r.data, fromCache: r.fromCache);
+  }
+}
+
+const _tidyFile = 'products.json';
+
+/// Counts up when other names are in use, for the screens to redraw.
+final tidyChanges = ValueNotifier(0);
+
+void _useTidy(TidyProducts t) {
+  tidyProducts = t;
+  tidyChanges.value++;
+}
+
+/// Tidy names and substitutes. Without them the price file's own names are shown, so nothing here may fail or wait long.
+extension TidyApi on Api {
+  /// The copy saved on the phone.
+  Future<void> savedTidy() async {
+    final t = await _saved(_tidyFile, parseTidy);
+    if (t != null) _useTidy(t);
+  }
+
+  /// The current file, asked for once a day: it changes rarely.
+  Future<void> refreshTidy() async {
+    try {
+      final cache = await _cacheFile(_tidyFile);
+      final had = cache != null && await cache.exists() ? await cache.lastModified() : null;
+      if (had != null && tidyProducts.byCode.isNotEmpty && DateTime.now().difference(had) < const Duration(days: 1)) return;
+      _useTidy((await _get(_tidyFile, parseTidy)).data);
+    } catch (e) {
+      debugPrint('no tidy names: $e');
+    }
   }
 }
 

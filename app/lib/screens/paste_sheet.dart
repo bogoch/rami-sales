@@ -420,7 +420,7 @@ class _PasteSheetState extends State<PasteSheet> {
         : null;
 
     final texts = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(p?.name ?? r.name,
+      Text(p?.title ?? r.name,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: tt.bodyLarge?.copyWith(color: on ? null : cs.onSurfaceVariant)),
@@ -457,7 +457,7 @@ class _PasteSheetState extends State<PasteSheet> {
                 ? 'כבר ברשימה, הכמות תתווסף'
                 : have.name == (p?.name ?? r.name)
                     ? 'כבר ברשימה'
-                    : 'כבר ברשימה: ${have.name}',
+                    : 'כבר ברשימה: ${have.title}',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: tt.bodySmall?.copyWith(color: saveGreen(context), fontWeight: FontWeight.w600)),
@@ -475,7 +475,7 @@ class _PasteSheetState extends State<PasteSheet> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               Semantics(
-                label: 'להוסיף ${p?.name ?? r.name}',
+                label: 'להוסיף ${p?.title ?? r.name}',
                 child: Pressable(
                   pressedScale: 0.9,
                   checked: on,
@@ -543,7 +543,7 @@ class _PasteSheetState extends State<PasteSheet> {
               child: Text.rich(
                 TextSpan(children: [
                   TextSpan(text: 'אולי ', style: TextStyle(color: cs.onSurfaceVariant)),
-                  TextSpan(text: p.name),
+                  TextSpan(text: p.title),
                   TextSpan(
                       text: '\u200F · ${nis(ep.price)}',
                       style: TextStyle(color: ep.item != null ? cs.primary : cs.onSurfaceVariant)),
@@ -734,7 +734,7 @@ class _ProductPickerState extends State<_ProductPicker> {
         size: 44,
         fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 44),
       ),
-      title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
         nis(ep.price),
         if (ep.item != null) 'במבצע (במקום ${nis(p.price)})',

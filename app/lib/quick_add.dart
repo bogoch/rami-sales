@@ -257,7 +257,7 @@ Future<QuickResult> scanToList(Product p, {required ListScans scans, String? pri
   final grown = added.grown;
   late final QuickResult r;
   return r = QuickResult(
-    name: p.name,
+    name: p.title,
     code: p.code,
     price: price,
     note: note,
@@ -277,7 +277,7 @@ Future<QuickResult> scanToList(Product p, {required ListScans scans, String? pri
 QuickResult scannedAgain(Product p, {required ListScans scans, String? price}) {
   final row = ShoppingList.instance.items.where((x) => !x.done && x.code == p.code).firstOrNull;
   return QuickResult(
-    name: p.name,
+    name: p.title,
     code: p.code,
     price: price,
     cat: p.cats.firstOrNull,

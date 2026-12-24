@@ -4,12 +4,16 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'safe_load.dart';
+import 'tidy.dart';
 
 class Ingredient {
   final String name;
   final String? code;
   final int qty;
   const Ingredient(this.name, {this.code, this.qty = 1});
+
+  /// The name to show; [name] is what is saved and compared.
+  String get title => shownName(code, name);
 
   Map<String, dynamic> toJson() => {'name': name, 'code': code, 'qty': qty};
   factory Ingredient.fromJson(Map<String, dynamic> j) =>

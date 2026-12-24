@@ -1,5 +1,6 @@
 import 'models.dart';
 import 'search_rank.dart';
+import 'tidy.dart';
 
 /// One product in the store catalog (compact rows from catalog/<store>.json).
 class Product {
@@ -7,8 +8,12 @@ class Product {
   final String name;
   final String manuf;
 
-  /// The maker, for display: the price files write "לא ידוע" where they have none.
-  String get brand => manuf.trim() == 'לא ידוע' ? '' : manuf;
+  /// The maker column, which may be a factory or an importer: the price files write "לא ידוע" where they have none.
+  String get maker => manuf.trim() == 'לא ידוע' ? '' : manuf;
+
+  /// The name and the brand to show. [name] stays the price file's own: it is what is saved, and what rules read.
+  String get title => shownName(code, name);
+  String get brand => switch (tidyProducts.byCode[code]) { null => maker, final t => t.brand ?? '' };
   final double price;
   final String? unit;
   final double? perUnit;
@@ -21,6 +26,11 @@ class Product {
   final ({double from, double to, double pct, String at})? shrink;
   late final String searchText = plainText('$name $manuf $code'); // code: search by barcode too
   late final List<String> nameWords = wordsOf(name);
+
+  /// The tidy name has words that the price file cuts, and the brand; null when there is none. Read only when the
+  /// file's own name doesn't have what was typed, so it adds results and doesn't reorder the rest.
+  late final ({String text, List<String> words})? tidy =
+      title == name ? null : (text: plainText('$title $brand $manuf'), words: wordsOf(title));
   late final List<String> makerWords = wordsOf(manuf);
 
   Product(this.code, this.name, this.manuf, this.price, this.unit, this.perUnit, this.cats, this.promoId,

@@ -16,7 +16,12 @@ import 'updater.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final settings = Settings();
+  final api = Api();
+  final names = api.savedTidy();
   await loadAll(settings);
+  // the names are read at the same time; a slow phone shows the price file's names for a moment instead of waiting
+  await names.timeout(const Duration(milliseconds: 300), onTimeout: () {});
+  unawaited(api.refreshTidy());
   unawaited(ProductPhotos.load());
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
     try {
@@ -27,7 +32,7 @@ Future<void> main() async {
       // notifications/background are best-effort; the app works without them
     }
   }
-  runApp(RamiSalesApp(settings: settings, api: Api(), updater: Updater()));
+  runApp(RamiSalesApp(settings: settings, api: api, updater: Updater()));
 }
 
 class RamiSalesApp extends StatelessWidget {

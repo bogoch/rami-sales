@@ -407,7 +407,7 @@ class _TripSheetState extends State<_TripSheet> {
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Text.rich(
                               TextSpan(children: [
-                                TextSpan(text: l.name),
+                                TextSpan(text: l.title),
                                 if (l.kg != null || l.qty > 1)
                                   TextSpan(
                                       text: '  ${l.kg != null ? kgText(l.kg!) : '\u2066×${l.qty}\u2069'}',
@@ -728,10 +728,10 @@ class _BasketChange extends StatelessWidget {
         if (h == null) return const SizedBox.shrink();
         final products = [
           for (final s in ShoppingList.instance.bought.values)
-            if (s.code != null && s.count >= 2) (code: s.code!, name: s.name, weight: s.count),
+            if (s.code != null && s.count >= 2) (code: s.code!, name: s.title, weight: s.count),
           for (final s in ShoppingList.instance.staples)
             if (s.code != null && (ShoppingList.instance.bought[s.code]?.count ?? 0) < 2)
-              (code: s.code!, name: s.name, weight: 1),
+              (code: s.code!, name: s.title, weight: 1),
         ];
         final r = basketInflation(h, products);
         if (r == null) return const SizedBox.shrink();

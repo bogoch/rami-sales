@@ -167,7 +167,7 @@ class _WatchScreenState extends State<WatchScreen> {
                   avatar: w.type == 'cat'
                       ? PIcon(CategoryStyles.iconOfCat(w.value), size: 18, color: CategoryStyles.colorOfCat(w.value))
                       : Icon(w.type == 'product' ? Icons.qr_code_rounded : Icons.search_rounded, size: 18),
-                  label: Text(w.label, overflow: TextOverflow.ellipsis),
+                  label: Text(w.title, overflow: TextOverflow.ellipsis),
                   onDeleted: () {
                     Haptics.select();
                     wl.remove(w);
@@ -186,8 +186,8 @@ class _WatchScreenState extends State<WatchScreen> {
                 for (final st in _suggestions())
                   ActionChip(
                     avatar: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(st.name, overflow: TextOverflow.ellipsis),
-                    tooltip: 'לעקוב אחרי ${st.name}',
+                    label: Text(st.title, overflow: TextOverflow.ellipsis),
+                    tooltip: 'לעקוב אחרי ${st.title}',
                     onPressed: () async {
                       Haptics.commit();
                       await wl.add(WatchItem('product', st.code!, st.name));

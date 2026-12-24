@@ -109,10 +109,10 @@ String conditionText(Deal d) => [
 /// The product a deal's row is named after: the best one, or the one that was searched for.
 String dealName(Deal d, [String query = '']) {
   final words = query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-  bool has(DealItem it) => words.every(it.name.toLowerCase().contains);
-  if (words.isEmpty || has(d.best)) return d.best.name;
+  bool has(DealItem it) => words.every('${it.name} ${it.title}'.toLowerCase().contains);
+  if (words.isEmpty || has(d.best)) return d.best.title;
   for (final it in d.items) {
-    if (has(it)) return it.name;
+    if (has(it)) return it.title;
   }
   return d.desc; // found by the deal's own words
 }
@@ -144,7 +144,7 @@ bool _matches(Deal d, Filter f) {
   if (f.groupCats != null && !d.cats.any(f.groupCats!.contains)) return false;
   if (f.query.isNotEmpty) {
     final words = f.query.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    if (!words.every(d.searchText.contains)) return false;
+    if (!words.every(d.searchable.contains)) return false;
   }
   return true;
 }
@@ -263,8 +263,8 @@ String shareText(Deal d, String storeName) {
   final b = StringBuffer()
     ..writeln('🔥 ${d.desc}')
     ..writeln(d.isComplex
-        ? it.name
-        : '${it.name}: ${nis(it.regular * (d.buyQty > 1 ? d.buyQty : 1))} ← ${offerText(d)} (${pctText(d.pct)} הנחה)');
+        ? it.title
+        : '${it.title}: ${nis(it.regular * (d.buyQty > 1 ? d.buyQty : 1))} ← ${offerText(d)} (${pctText(d.pct)} הנחה)');
   final tags = tagTexts(d);
   if (tags.isNotEmpty) b.writeln(tags.join(' · '));
   if (d.end != null) b.writeln('עד ${d.end!.day}.${d.end!.month}');

@@ -795,7 +795,7 @@ class _Card extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         ExcludeSemantics(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(c.name,
+            Text(c.title,
                 maxLines: roomyRow(context, need: 300) ? 2 : 5, // the card scrolls then: the whole name
                 overflow: TextOverflow.ellipsis,
                 style: tt.titleLarge?.copyWith(fontSize: 24, fontWeight: FontWeight.w700, height: 1.2)),
@@ -875,7 +875,7 @@ class _Card extends StatelessWidget {
 
     final spoken = [
       'כרטיס ${index + 1} מתוך ${deck.length}',
-      c.name,
+      c.title,
       c.reason,
       if (price == null) 'בלי מחיר' else '${many || c.byWeight ? '${_amount(c, amount)}, ' : ''}${nis(price.cost)}',
       if (saving != null) 'במבצע, הנחה ${saving.pct.round()} אחוז, במקום ${nis(price!.cost + saving.saved)}',
@@ -1329,7 +1329,7 @@ class _Summary extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(c.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: tt.bodyLarge),
+                      Text(c.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: tt.bodyLarge),
                       _Terms(plain: [
                         if (!roomy && amount != null) amount,
                         price == null ? 'בלי מחיר' : nis(price.cost),

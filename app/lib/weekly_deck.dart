@@ -7,6 +7,7 @@ import 'catalog.dart';
 import 'logic.dart';
 import 'models.dart';
 import 'shopping.dart';
+import 'tidy.dart';
 
 /// Why a product is offered this week, in the order the cards come.
 enum DeckWhy { due, deal, usual }
@@ -15,6 +16,9 @@ enum DeckWhy { due, deal, usual }
 class DeckCard {
   final String name;
   final String? code;
+
+  /// The name to show; [name] is what is saved and compared.
+  String get title => shownName(code, name);
 
   /// Null for free text: no price and no photo, only its name.
   final Product? product;

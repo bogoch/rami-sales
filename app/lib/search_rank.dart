@@ -9,6 +9,7 @@ import 'catalog.dart';
 ///     the maker and the barcode included
 ///  2. the words in the order they were typed, next to each other
 ///  3. in the category most of the best-fitting products are in, so "ביצי שוקולד" comes after the eggs
+///     (a product found only by its tidy name comes one step later)
 ///  4. bought before by this family, then on promotion, then the words exactly as typed, then the shorter
 ///     (plainer) name
 class SearchQuery {
@@ -23,13 +24,18 @@ class SearchQuery {
 
   bool get isEmpty => words.isEmpty;
 
-  /// Every word is somewhere in the name, maker or barcode, or another form of it is a word of the name
+  /// Every word is somewhere in the name (the price file's or the tidy one), maker or barcode, or another form of it is a word of the name
   /// ("עגבניות" finds "עגבניה").
-  bool matches(Product p) {
+  bool matches(Product p) => _own(p) || (p.tidy != null && _in(p.tidy!.text, () => p.tidy!.words));
+
+  /// Found by the price file's own name, maker or barcode, without the tidy name.
+  bool _own(Product p) => _in(p.searchText, () => p.nameWords);
+
+  bool _in(String text, List<String> Function() names) {
     for (final w in _words) {
       // the letters all forms share: one quick look rules out nearly the whole catalog
-      if (!p.searchText.contains(w.stem)) return false;
-      if (!p.searchText.contains(w.text) && !p.nameWords.any(w.forms.contains)) return false;
+      if (!text.contains(w.stem)) return false;
+      if (!text.contains(w.text) && !names().any(w.forms.contains)) return false;
     }
     return true;
   }
@@ -43,6 +49,7 @@ class SearchQuery {
         (
           p: r.p,
           score: r.fit.level * 32 +
+              (_own(r.p) ? 0 : 32) +
               (r.fit.inOrder ? 0 : 16) +
               (cat != null && !r.p.cats.contains(cat) ? 8 : 0) +
               (bought.contains(r.p.code) ? 0 : 4) +
@@ -87,7 +94,8 @@ class SearchQuery {
   /// 0 the name is just the typed words · 1 starts with one of them · 2 whole words · 3 whole words, but after
   /// "עם/בטעם…" · 4 starts with a longer word · 5 a longer word further on · 6 anywhere else.
   ({int level, bool inOrder}) _fit(Product p, List<bool> whole) {
-    final name = p.nameWords;
+    final own = p.tidy == null || _own(p);
+    final name = own ? p.nameWords : p.tidy!.words;
     if (words.length == 1 && p.code == words.first) return (level: 0, inOrder: true);
     // "750 שמפו", "מארז אבוקדו": the size in front isn't the start of the name
     var first = name.indexWhere((n) => !_isSize(n));
@@ -101,7 +109,7 @@ class SearchQuery {
     for (var k = 0; k < _words.length; k++) {
       final w = _words[k];
       var at = prev + 1 < name.length && w.forms.contains(name[prev + 1]) ? prev + 1 : name.indexWhere(w.forms.contains);
-      if (!whole[k] && at == name.length - 1 && _cutName(p)) at = -1;
+      if (own && !whole[k] && at == name.length - 1 && _cutName(p)) at = -1;
       int l;
       if (at >= 0) {
         l = at < cut ? 1 : 3;

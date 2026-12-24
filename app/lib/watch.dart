@@ -5,12 +5,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models.dart';
 import 'safe_load.dart';
+import 'tidy.dart';
 
 /// Something the user follows: a specific product (barcode), a category, or free text.
 class WatchItem {
   final String type; // product | cat | text
   final String value;
   final String label;
+
+  /// The label to show; for a product, its tidy name.
+  String get title => type == 'product' ? shownName(value, label) : label;
+
   const WatchItem(this.type, this.value, this.label);
 
   Map<String, String> toJson() => {'type': type, 'value': value, 'label': label};

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'safe_load.dart';
+import 'tidy.dart';
 
 /// One line of a finished trip: what was bought, so the trip can be put back on the list later.
 class TripLine {
@@ -15,6 +16,9 @@ class TripLine {
   /// What this line cost at the time (after deals), when the app knew its price.
   final double? cost;
   const TripLine(this.name, {this.code, this.qty = 1, this.kg, this.cost});
+
+  /// The name to show; [name] is what is saved and compared.
+  String get title => shownName(code, name);
 
   Map<String, dynamic> toJson() => {
         'n': name,

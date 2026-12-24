@@ -99,6 +99,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     widget.updater.addListener(_onSettings);
     Watchlist.instance.addListener(_onSettings);
     ShoppingList.instance.addListener(_onList);
+    tidyChanges.addListener(_onNames);
     _load();
     ShoppingList.instance.pull(); // the app opens on the list
     ShoppingList.instance.startPolling();
@@ -232,6 +233,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     widget.updater.removeListener(_onSettings);
     Watchlist.instance.removeListener(_onSettings);
     ShoppingList.instance.removeListener(_onList);
+    tidyChanges.removeListener(_onNames);
     super.dispose();
   }
 
@@ -239,6 +241,8 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
   void _onList() {
     if (mounted) setState(() {});
   }
+
+  void _onNames() => setState(() {});
 
   void _onSettings() {
     if (s.storeId != _loadedStore) {
@@ -699,7 +703,7 @@ class _DealsScreenState extends State<DealsScreen> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(persist: false, 
-        content: Text('נוסף לרשימה: ${it.name}${qty > 1 ? ' ×$qty' : ''}'),
+        content: Text('נוסף לרשימה: ${it.title}${qty > 1 ? ' ×$qty' : ''}'),
         action: SnackBarAction(
           label: 'לרשימה',
           onPressed: () => _goTab(2),

@@ -10,6 +10,7 @@ import 'budget.dart';
 import 'list_changes.dart';
 import 'not_on_shelf.dart';
 import 'safe_load.dart';
+import 'tidy.dart';
 
 /// Firebase project used for the shared household list. Empty = local-only list.
 const String kFirebaseProject = String.fromEnvironment('FIREBASE_PROJECT');
@@ -50,6 +51,9 @@ class ListItem {
   int ts;
   String note; // "3% בלבד", "תנובה": what the person shopping should know
   double? kg; // products sold by weight: estimated weight, instead of [qty]
+
+  /// The name to show; [name] is what is saved and compared.
+  String get title => shownName(code, name);
 
   /// What the price is multiplied by: kilos for weighed products, otherwise the count.
   double get amount => kg ?? qty.toDouble();
@@ -1264,6 +1268,9 @@ class Staple {
   final int? last; // when it was last checked off (ms since epoch)
   final double? gap; // usual days between purchases (moving average)
   const Staple(this.name, this.code, [this.count = 0, this.last, this.gap]);
+
+  /// The name to show; [name] is what is saved and compared.
+  String get title => shownName(code, name);
 
   /// How far past its usual purchase gap this product is (1 = exactly due), null when unknown.
   double? dueRatio(DateTime now) {

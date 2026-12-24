@@ -129,6 +129,7 @@ Future<void> runWatchCheck({DateTime? now}) async {
   final wl = Watchlist();
   await wl.load();
   if (wl.mode == NotifyMode.off || _quietHours(now)) return; // an empty watchlist still gets list alerts
+  await Api().savedTidy();
 
   final storeId = prefs.getString('storeId') ?? '23';
   final hidden = (prefs.getStringList('hiddenTags') ?? []).toSet();
@@ -264,7 +265,7 @@ Future<void> _thursdaySummary(SharedPreferences prefs, Future<List<ListItem>> Fu
   final rows = await list();
   final onDeal = [
     for (final i in rows)
-      if (!i.done && i.code != null && byCode[i.code] != null) (name: i.name, qty: i.qty, item: byCode[i.code]!),
+      if (!i.done && i.code != null && byCode[i.code] != null) (name: i.title, qty: i.qty, item: byCode[i.code]!),
   ];
   final fresh = goodDeals(live, s, const Filter())
       .where((d) => d.firstSeen != null && now.difference(d.firstSeen!).inDays < 7)
@@ -277,7 +278,7 @@ Future<void> _thursdaySummary(SharedPreferences prefs, Future<List<ListItem>> Fu
     final counts = (jsonDecode(b) as Map<String, dynamic>).values.map((e) => Staple.fromJson(e as Map<String, dynamic>));
     for (final st in counts) {
       final it = st.code == null ? null : byCode[st.code];
-      if (it != null && st.count >= 3 && !onList.contains(st.code)) usual.add((name: st.name, item: it));
+      if (it != null && st.count >= 3 && !onList.contains(st.code)) usual.add((name: st.title, item: it));
     }
     usual.sort((x, y) => y.item.pct.compareTo(x.item.pct));
   }
@@ -316,7 +317,7 @@ Future<void> _listEndingSoon(Future<List<ListItem>> Function() list, DealsFile f
   for (final d in deals) {
     final hit = open.where((i) => d.items.any((it) => it.code == i.code)).firstOrNull;
     if (hit == null) continue;
-    names.add(hit.name);
+    names.add(hit.title);
     ending['list:${d.id}'] = today;
   }
   if (names.isEmpty) return;
@@ -354,7 +355,7 @@ Future<void> _priceDrops(SharedPreferences prefs, Watchlist wl, DealsFile file, 
     final prev = seen[key]?.toDouble();
     final alreadyTold = ep.deal != null && notifiedDeals.contains(ep.deal!.id); // a deal alert already said it
     if (prev != null && !alreadyTold && ep.price <= prev * (1 - _dropPct / 100) - 0.001) {
-      drops.add((name: p.name, from: prev, to: ep.price));
+      drops.add((name: p.title, from: prev, to: ep.price));
     }
     seen[key] = ep.price;
   }

@@ -454,7 +454,7 @@ class _PricesScreenState extends State<PricesScreen> {
         size: 48,
         fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 48),
       ),
-      title: Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+      title: Text(p.title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text([
         if (p.brand.isNotEmpty) p.brand,
         if (p.perUnit != null && ul != null) '${nis(effectivePerUnit(p, _dealsById, skipTags: widget.settings.hiddenTags)!)} $ul',
@@ -645,7 +645,7 @@ class _ProductSheetState extends State<ProductSheet> {
         size: 40,
         fallback: CategoryTile(icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: 40),
       ),
-      title: Text(q.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(q.title, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text('${nis(a.perUnit)} ${perUnitLabel(q.unit)} · זול ב־${pctText(a.pctCheaper)}',
           style: TextStyle(color: saveGreen(context), fontWeight: FontWeight.w600)),
       trailing: widget.onReplace != null
@@ -702,14 +702,14 @@ class _ProductSheetState extends State<ProductSheet> {
               code: p.code,
               size: sheetPhoto(context),
               large: true,
-              zoom: p.name,
+              zoom: p.title,
               fallback: CategoryTile(
                   icon: CategoryStyles.iconOfCat(c), color: CategoryStyles.colorOfCat(c), size: sheetPhoto(context)),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(p.name, style: tt.titleMedium),
+                Text(p.title, style: tt.titleMedium),
                 if (p.brand.isNotEmpty) Text(p.brand, style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                 Text('ברקוד ${p.code}', style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
               ]),
@@ -815,7 +815,7 @@ class _ProductSheetState extends State<ProductSheet> {
                     Navigator.of(context).pop();
                     final grown = await added;
                     if (!messenger.mounted || sayAlreadyOnList(messenger, grown, weighted: p.weighted)) return;
-                    messenger.showSnackBar(SnackBar(content: Text('${p.name} נוסף לרשימה')));
+                    messenger.showSnackBar(SnackBar(content: Text('${p.title} נוסף לרשימה')));
                   },
                 );
               }),

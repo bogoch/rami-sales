@@ -179,7 +179,7 @@ void showDealSheet(BuildContext context, Deal deal, String storeName) {
                 code: deal.best.code,
                 size: sheetPhoto(ctx),
                 large: true,
-                zoom: deal.best.name,
+                zoom: deal.best.title,
                 fallback: CategoryTile.forDeal(deal, size: sheetPhoto(ctx)),
               ),
               const SizedBox(width: 14),
@@ -282,7 +282,7 @@ class _ItemRow extends StatelessWidget {
         return ListTile(
           contentPadding: EdgeInsets.zero,
           leading: ProductImage(code: item.code, size: 48, fallback: CategoryTile.forDeal(deal, size: 48)),
-          title: Text(item.name),
+          title: Text(item.title),
           subtitle: Text('${lines.join('\n')}\n${item.code}', style: tt.bodySmall),
           isThreeLine: true,
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -386,7 +386,7 @@ String? _bestSeen(Deal d) {
     if (it.complex) continue;
     final perKg = it.unit == 'kg' && it.regPU == it.regular; // weighed: the prices are per kg
     final line = bestSeenLine(store, it.code, it.promo, perKg: perKg);
-    if (line != null) return d.items.length > 1 ? '${it.name}: $line' : line;
+    if (line != null) return d.items.length > 1 ? '${it.title}: $line' : line;
   }
   return null;
 }

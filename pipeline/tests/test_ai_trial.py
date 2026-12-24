@@ -78,3 +78,24 @@ def test_group_batches_keep_a_kind_together_and_skip_what_nobody_swaps():
     got = full.group_batches(ps, cleaned)
     assert got[0] == [0, 1, 2, 3, 4, 6, 7]
     assert len(got) == 3 and sum(map(len, got[1:])) == full.GROUP_BATCH + 1
+
+
+def test_swap_groups_never_mix_supervision():
+    names = ["כנפיים עוף טרי", "כנפיים עוף טרי כשר", "כנפיים טרי ארוז מחפו", "כנפיים עוף מהדרין", "כנפיים ארוז מהדרי"]
+    ps = [{"name": n, "maker": None, "cats": ["chicken"]} for n in names]
+    assert full.swap_groups(ps, [{"label": "כנפיים", "ids": [0, 1, 2, 3, 4]}]) == [[0, 1], [3, 4]]
+    assert full.kashrut({"name": "בשר טחון חלק", "maker": None, "cats": ["beef"]}) == {"חלק"}
+    assert full.kashrut({"name": "חרדל דיז'ון חלק", "maker": None, "cats": ["sauces_spices"]}) == frozenset()
+
+
+def test_published_names_keep_the_files_own_when_unsure():
+    p = {"code": "2", "name": "חלב", "maker": None, "cats": []}
+    c = {"name": "חלב טרה 3%", "brand": "טרה", "size": "1 ליטר", "unsure": False}
+    got = full.published([p, {**p, "code": "1"}], [c, {**c, "unsure": True}], [[0, 1]])
+    assert got["rows"] == [["1", None, "טרה", 0], ["2", "חלב טרה 3%, 1 ליטר", "טרה", 0]]
+
+
+def test_the_published_file_is_whole():
+    data = json.loads((Path(full.__file__).parent.parent / "data" / "products.json").read_text(encoding="utf-8"))
+    assert data["cols"] == ["code", "name", "brand", "group"] and len(data["rows"]) > 10000
+    assert len({r[0] for r in data["rows"]}) == len(data["rows"])

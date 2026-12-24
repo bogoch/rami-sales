@@ -67,7 +67,7 @@ List<Bought> topBought(List<Trip> trips, {int max = 5}) {
       final key = l.code ?? 'name:${l.name.trim()}';
       final old = by[key];
       by[key] = (
-        name: old?.name ?? l.name,
+        name: old?.name ?? l.title,
         code: l.code,
         count: (old?.count ?? 0) + (l.kg != null ? 1 : l.qty),
         trips: (old?.trips ?? 0) + (seen.add(key) ? 1 : 0),

@@ -1,5 +1,6 @@
 import 'catalog.dart';
 import 'models.dart';
+import 'tidy.dart';
 import 'watch.dart';
 
 /// Price per kg / litre / unit today: the deal's unit price when the product is on a deal that counts.
@@ -89,7 +90,8 @@ Map<String, Set<String>> _kindTypes(Catalog c) => _typesByKind[c] ??= () {
 /// "Same kind" = same first word and same unit, plus a shared category when the product has one
 /// (so "חלב שקדים" is not offered instead of cow's milk). Without a category the first two words must match.
 /// When the kind comes in types ([_kindTypes]), both names must share a type word or both have none, so
-/// instant coffee is never "replaced" by Turkish or black coffee.
+/// instant coffee is never "replaced" by Turkish or black coffee. Products of the same group in products.json count
+/// whatever their names, and come first.
 List<Alternative> cheaperAlternatives(
   Product p,
   Catalog catalog,
@@ -100,24 +102,33 @@ List<Alternative> cheaperAlternatives(
 }) {
   final base = effectivePerUnit(p, dealsById, skipTags: skipTags);
   final kind = kindWord(p.name);
-  if (base == null || !base.isFinite || base <= 0 || kind == null) return const [];
+  final group = {...tidyProducts.standIns(p.code)};
+  if (base == null || !base.isFinite || base <= 0 || (kind == null && group.isEmpty)) return const [];
   final cats = p.cats.toSet();
   String two(String n) => n.split(RegExp(r'\s+')).take(2).join(' ');
   final types = _kindTypes(catalog)[kind] ?? const <String>{};
   Set<String> typeOf(Product x) => types.isEmpty ? const {} : _nameWords(x.name).skip(1).where(types.contains).toSet();
   final mine = typeOf(p);
   final out = <Alternative>[];
-  for (final q in _kindIndex(catalog)[kind] ?? const <Product>[]) {
+  for (final q in {
+    for (final code in group)
+      if (catalog.byCode[code] case final q?) q,
+    ...?_kindIndex(catalog)[kind],
+  }) {
     if (q.code == p.code || q.unit != p.unit) continue;
-    if (cats.isNotEmpty ? !q.cats.any(cats.contains) : (q.cats.isNotEmpty || two(q.name) != two(p.name))) continue;
+    final known = group.contains(q.code);
+    if (!known && (cats.isNotEmpty ? !q.cats.any(cats.contains) : (q.cats.isNotEmpty || two(q.name) != two(p.name)))) continue;
     final theirs = typeOf(q);
-    if ((mine.isNotEmpty || theirs.isNotEmpty) && !mine.any(theirs.contains)) continue;
+    if (!known && (mine.isNotEmpty || theirs.isNotEmpty) && !mine.any(theirs.contains)) continue;
     final pu = effectivePerUnit(q, dealsById, skipTags: skipTags);
     if (pu == null || !pu.isFinite || pu <= 0) continue;
     final pct = (1 - pu / base) * 100;
     if (pct >= minPct) out.add(Alternative(q, pu, pct));
   }
-  out.sort((a, b) => a.perUnit.compareTo(b.perUnit));
+  out.sort((a, b) {
+    final known = (group.contains(b.product.code) ? 1 : 0) - (group.contains(a.product.code) ? 1 : 0);
+    return known != 0 ? known : a.perUnit.compareTo(b.perUnit);
+  });
   return out.take(limit).toList();
 }
 

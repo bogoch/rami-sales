@@ -34,6 +34,9 @@ final _fontFiles = [
 const _long = 'גבינה לבנה 5% בטעם טבעי משק משפחתי במיוחד לכל המשפחה 750 גרם';
 const _now = '2026-12-22T06:00:00Z';
 
+/// When the first deal ends: always ahead, since a deal that is over isn't shown.
+final _soon = DateTime.now().add(const Duration(days: 1)).toIso8601String();
+
 Map<String, dynamic> _deal(String id, String desc,
         {int pct = 26, double buy = 1, List<String> tags = const [], String? end, double regular = 24.9}) =>
     {
@@ -66,7 +69,7 @@ final _files = <String, Object>{
     'store': '23',
     'generated': _now,
     'deals': [
-      _deal('a', _long, pct: 62, end: '2026-12-23T00:00:00', tags: ['club', 'minBasket'], regular: 129.9),
+      _deal('a', _long, pct: 62, end: _soon, tags: ['club', 'minBasket'], regular: 129.9),
       _deal('b', 'קפה נמס 2 ב-30', buy: 2, pct: 45),
       _deal('c', 'שמפו ומרכך', pct: 51, tags: ['coupon']),
       _deal('d', 'אורז בסמטי', pct: 38),

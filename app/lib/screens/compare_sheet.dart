@@ -34,7 +34,7 @@ class _CompareSheetState extends State<_CompareSheet> {
   Future<_Result> _load() async {
     final open = ShoppingList.instance.items.where((i) => !i.done).toList();
     final lines = [for (final i in open) if (i.code != null) (code: i.code!, qty: i.amount)];
-    final names = {for (final i in open) if (i.code != null) i.code!: i.name};
+    final names = {for (final i in open) if (i.code != null) i.code!: i.title};
     final stores = <({String id, String name, Catalog catalog, Map<String, Deal> deals})>[];
     final failed = <String>[];
     await Future.wait([

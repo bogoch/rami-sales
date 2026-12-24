@@ -93,7 +93,7 @@ ListChanges joinChanges(ListChanges a, ListChanges b) {
 /// The changes in a line or two for the person shopping, null when there is nothing to say.
 /// [me]: this phone's name, not repeated back. Who ticked isn't stored, so that part only says "another phone".
 String? changesText(ListChanges c, {String me = ''}) {
-  String name(ListItem i) => i.name.length <= 40 ? i.name : '${String.fromCharCodes(i.name.runes.take(39)).trimRight()}…';
+  String name(ListItem i) => i.title.length <= 40 ? i.title : '${String.fromCharCodes(i.title.runes.take(39)).trimRight()}…';
   String? say(List<ListItem> l, String Function(ListItem) one, String Function(int) many) => l.isEmpty
       ? null
       : l.length == 1

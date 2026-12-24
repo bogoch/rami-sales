@@ -439,7 +439,7 @@ class _Line extends StatelessWidget {
     final l = line;
     final name = Text.rich(
       TextSpan(children: [
-        TextSpan(text: l.name),
+        TextSpan(text: l.title),
         if (l.kg != null || l.qty > 1)
           TextSpan(
               text: '  ${l.kg != null ? kgText(l.kg!) : '\u2066×${l.qty}\u2069'}', style: TextStyle(color: cs.onSurfaceVariant)),
