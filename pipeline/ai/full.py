@@ -149,16 +149,17 @@ def swap_groups(ps: list[dict], groups: list[dict]) -> list[list[int]]:
     return out
 
 
+def shown_name(c: dict) -> str | None:
+    """None when a cut word hides something that matters: there the file's own name says more, since the tidy one drops
+    the cut part."""
+    name, size = c["name"].strip(), (c["size"] or "").strip()
+    return None if c["unsure"] or not name else name if not size or size in name else f"{name}, {size}"
+
+
 def published(ps: list[dict], cleaned: list[dict], groups: list[list[int]]) -> dict:
-    """Rows of code, name to show, brand, group. No name when a cut word hides something that matters: there the
-    file's own name says more, since the tidy one drops the cut part."""
+    """Rows of code, name to show, brand, group."""
     group = {i: n for n, ids in enumerate(groups) for i in ids}
-    rows = []
-    for i, (p, c) in enumerate(zip(ps, cleaned)):
-        name = c["name"].strip()
-        size = (c["size"] or "").strip()
-        shown = None if c["unsure"] or not name else name if not size or size in name else f"{name}, {size}"
-        rows.append([p["code"], shown, c["brand"], group.get(i)])
+    rows = [[p["code"], shown_name(c), c["brand"], group.get(i)] for i, (p, c) in enumerate(zip(ps, cleaned))]
     return {"schema": 1, "cols": ["code", "name", "brand", "group"], "rows": sorted(rows, key=lambda r: r[0])}
 
 

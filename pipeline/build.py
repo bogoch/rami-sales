@@ -3,7 +3,9 @@
 Output (in --out):
   meta.json                 generation info
   categories.json           category list for the app
-  products.json             tidy names, brands and groups of substitutes by barcode (made by pipeline/ai/full.py)
+  products.json             tidy names, brands and groups of substitutes by barcode (pipeline/ai/full.py, and
+                            tidy_new.py for products that came later)
+  tidy-requests.json        products still without a tidy name, as requests for the Worker (pipeline/ai/tidy_worker.js)
   stores.json               all stores with coordinates and deal counts
   deals/<storeId>.json      ranked deals (>= MIN_EXPORT_PCT) for one store
   catalog/<storeId>.json    every product in the store (compact rows) for search / tracking / barcode
@@ -22,7 +24,6 @@ import argparse
 import gzip
 import json
 import math
-import shutil
 import sys
 import time
 import traceback
@@ -36,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import geocode  # noqa: E402
 import portal  # noqa: E402
+import tidy_new  # noqa: E402
 from categories import Categorizer  # noqa: E402
 from deals import MIN_EXPORT_PCT, build_deals, per_unit, unit_basis  # noqa: E402
 from parse import Store, parse_prices, parse_promos, parse_stores  # noqa: E402
@@ -570,7 +572,7 @@ def main() -> int:
         "stores": store_rows,
     })
     dump(out / "categories.json", {"schema": SCHEMA, "categories": cat.public()})
-    shutil.copyfile(Path(__file__).parent / "data" / "products.json", out / "products.json")
+    tidy_new.publish(out, args.carry_from or [], _fetch)
     dump(out / "meta.json", {
         "schema": SCHEMA,
         "generated": generated,

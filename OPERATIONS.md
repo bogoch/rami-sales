@@ -9,6 +9,7 @@ For future-you, `/portfolio` and night-shift. Never write a secret's value here,
 ## איך משחררים
 - App: push to `main` touching `app/**` or `.github/workflows/app.yml` → `app.yml` tests, builds, signs and publishes release `v0.1.<run>` with `rami-sales.apk`. The app's updater offers it to the family. Rollback: delete the bad release so the previous one is latest again, or revert and push.
 - Data: `daily.yml` runs nightly (01:23 UTC) and every 3 hours (04:23-22:23 UTC), publishes JSON to GitHub Pages; history kept on the `history` branch.
+- Tidy names for new products: the build writes `tidy-requests.json`; the Cloudflare Worker `rami-tidy` (code `pipeline/ai/tidy_worker.js`, uploaded by hand, cron 05:40 UTC, D1 `rami-tidy`) sends them through `claude-gateway`, names daily and groups on Sundays, at most $3 in 30 days, and the next build takes the answers from its `/answers`. If the Worker is down the build keeps the last published names. To stop paying: remove its cron; the names already made stay. To redo an answer: delete its row in the D1 table `answers`.
 - CI logs on failure: `ci-logs` branch. Screenshots: `screenshots` branch.
 
 ## תקלות שתוקנו
@@ -23,6 +24,7 @@ For future-you, `/portfolio` and night-shift. Never write a secret's value here,
 | GitHub Releases | APK distribution + in-app updates | bogoch/rami-sales | 0 | must stay public |
 | Cerberus portal | source data | url.retail.publishedprices.co.il, user `RamiLevi` (public, no password) | 0 | FTPS |
 | Firebase | shared household list | project `rami-sales` in Yonatan's Google account, `vars.FIREBASE_PROJECT` | 0 | Spark plan (no billing), Firestore `(default)` in me-west1. Rules: `firebase/firestore.rules`, published by hand in the console after Yonatan approves; check with `firebase/check_rules.py` |
+| Cloudflare Worker + D1 `rami-tidy` | tidy names and groups for new products | Yonatan's Cloudflare account, through his `claude-gateway` (holds the API key) | about $1.5 of API credit, capped at $3 | app `rami-sales` in the gateway's usage page |
 | yonatan-mcp | `rami_*` chat tools | bogoch/yonatan-mcp | 0 | additive JSON changes only |
 
 ## סודות
