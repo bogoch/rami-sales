@@ -1,10 +1,13 @@
 """The whole catalog through Sonnet: SQL for the Worker's D1 (see worker.js).
 
 usage: python pipeline/ai/full.py clean catalog.json out-dir
-Writes products.json (the snapshot that ids point into) and clean.sql. Phase 1 is a mix of everyday categories, to
-check before the rest is let go (UPDATE tasks SET go = 1).
+       python pipeline/ai/full.py groups answers.sql out-dir
+clean writes products.json (the snapshot that ids point into) and clean.sql. Phase 1 is a mix of everyday categories, to
+check before the rest is let go (UPDATE jobs SET go = 1). groups reads an export of the answered jobs and writes
+cleaned.json and groups.sql: look-alikes by our category and the first word of the tidy type.
 """
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -16,6 +19,9 @@ ORDER = ["milk", "eggs", "bread", "cheese", "yogurt", "butter", "vegetables", "f
          "rice_pasta", "oil", "canned", "sauces_spices", "flour_sugar", "cereal", "spreads", "coffee_tea", "soft_drinks",
          "snacks", "sweets", "cakes", "frozen_veg", "frozen_meals", "ice_cream", "cleaning", "plant_milk", "choco_milk"]
 PHASE1_PER_CATEGORY = 2
+# As in the app's safe_swap.dart: things nobody swaps by kind alone
+NEVER_SWAP = {"baby", "hygiene", "alcohol", "disposables", "home_textile", "fruit", "cakes", "sweets"}
+GROUP_BATCH = 45  # products in one groups request
 
 
 def products(catalog: dict) -> list[dict]:
@@ -51,8 +57,44 @@ def first_of_each(ps: list[dict], ts: list[dict]):
     return lambda t: t["key"] in chosen
 
 
-if __name__ == "__main__":
-    _, src, out = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+def answers(export: str, kind: str) -> list[dict]:
+    """The answered jobs of one kind, from a D1 export."""
+    db = sqlite3.connect(":memory:")
+    db.executescript(export)
+    return [json.loads(a) for (a,) in db.execute("SELECT answer FROM jobs WHERE kind = ? AND ok = 1 ORDER BY key", (kind,))]
+
+
+def group_batches(ps: list[dict], cleaned: dict[int, dict]) -> list[list[int]]:
+    """Ids to judge together. Small kinds of one category share a request; only a kind over the limit is split."""
+    kinds: dict[tuple, list[int]] = {}
+    for i, c in cleaned.items():
+        cats = ps[i]["cats"]
+        if cats and c["type"].strip() and not NEVER_SWAP & set(cats):
+            kinds.setdefault((cats[0], c["type"].split()[0]), []).append(i)
+    out: list[list[int]] = []
+    last = None
+    for (cat, _), ids in sorted(kinds.items()):
+        if len(ids) < 2:
+            continue
+        ids.sort(key=lambda i: (cleaned[i]["type"], cleaned[i]["name"], i))
+        if cat == last and len(out[-1]) + len(ids) <= GROUP_BATCH:
+            out[-1] += ids
+        else:
+            parts = -(-len(ids) // GROUP_BATCH)
+            out += [ids[len(ids) * n // parts:len(ids) * (n + 1) // parts] for n in range(parts)]
+        last = cat
+    return [sorted(b) for b in out]
+
+
+def group_tasks(ps: list[dict], cleaned: dict[int, dict]) -> list[dict]:
+    rank = {c: i for i, c in enumerate(ORDER)}
+    batches = sorted(group_batches(ps, cleaned), key=lambda b: (rank.get(ps[b[0]]["cats"][0], len(ORDER)), b))
+    return [{"key": f"groups-{n:04d}", "kind": "groups", "ids": ids, "system": trial.GROUPS,
+             "user": trial.rows(ps, ids), "schema": trial.GROUPS_SCHEMA, "effort": "medium"}
+            for n, ids in enumerate(batches)]
+
+
+def clean_main(src: str, out: Path) -> None:
     out.mkdir(parents=True, exist_ok=True)
     ps = products(json.loads(Path(src).read_text(encoding="utf-8")))
     cats = json.loads((trial.HERE.parent / "data" / "categories.json").read_text(encoding="utf-8"))
@@ -63,3 +105,17 @@ if __name__ == "__main__":
     (out / "products.json").write_text(json.dumps(ps, ensure_ascii=False), encoding="utf-8")
     (out / "clean.sql").write_text(sql(ts, go), encoding="utf-8")
     print(len(ps), "products,", len(ts), "requests,", sum(map(go, ts)), "in phase 1")
+
+
+def groups_main(src: str, out: Path) -> None:
+    ps = json.loads((out / "products.json").read_text(encoding="utf-8"))
+    cleaned = {p["id"]: p for a in answers(Path(src).read_text(encoding="utf-8"), "clean") for p in a["products"]}
+    ts = group_tasks(ps, cleaned)
+    (out / "cleaned.json").write_text(json.dumps([cleaned.get(i) for i in range(len(ps))], ensure_ascii=False),
+                                      encoding="utf-8")
+    (out / "groups.sql").write_text(sql(ts, lambda t: True), encoding="utf-8")
+    print(len(cleaned), "of", len(ps), "tidy;", len(ts), "requests over", sum(len(t["ids"]) for t in ts), "products")
+
+
+if __name__ == "__main__":
+    {"clean": clean_main, "groups": groups_main}[sys.argv[1]](sys.argv[2], Path(sys.argv[3]))

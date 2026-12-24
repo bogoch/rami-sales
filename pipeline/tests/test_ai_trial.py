@@ -3,6 +3,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "ai"))
+import full  # noqa: E402
 import trial  # noqa: E402
 
 SAMPLE = json.loads((trial.HERE / "sample.json").read_text(encoding="utf-8"))
@@ -59,3 +60,21 @@ def test_full_run_sql_loads_and_covers_every_product():
     users = [u for (u,) in db.execute("SELECT user FROM jobs ORDER BY key")]
     assert [json.loads(line)["id"] for u in users for line in u.splitlines()] == list(range(50))
     assert db.execute("SELECT SUM(go) FROM jobs").fetchone() == (2,)
+
+
+def test_group_batches_keep_a_kind_together_and_skip_what_nobody_swaps():
+    ps, cleaned = [], {}
+    def add(cat, kind, n):
+        for _ in range(n):
+            cleaned[len(ps)] = {"type": kind, "name": "x"}
+            ps.append({"cats": [cat] if cat else []})
+    add("milk", "חלב", 3)
+    add("milk", "חלב עמיד", 2)
+    add("milk", "שוקו", 1)  # alone: nothing to replace it with
+    add("milk", "שמנת", 2)
+    add("baby", "חיתולים", 5)
+    add(None, "חלב", 4)
+    add("oil", "שמן", full.GROUP_BATCH + 1)
+    got = full.group_batches(ps, cleaned)
+    assert got[0] == [0, 1, 2, 3, 4, 6, 7]
+    assert len(got) == 3 and sum(map(len, got[1:])) == full.GROUP_BATCH + 1

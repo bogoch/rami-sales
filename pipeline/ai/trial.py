@@ -35,7 +35,7 @@ Never state anything about kashrut unless the name does. Return every id once, i
 
 Categories: {categories}"""
 
-GROUPS = """These products of one Israeli supermarket have names that start with the same word. Group those that really replace each other: a family that has one on its shopping list would accept the other without feeling it got a different product.
+GROUPS = """These products of one Israeli supermarket are of a few similar kinds. Group those that really replace each other: a family that has one on its shopping list would accept the other without feeling it got a different product.
 
 Another brand is fine. Another pack size is fine. These are different products: another flavour, another type or grain, another fat percentage, gluten free, lactose free, sugar free or light against regular, goat or sheep against cow, plant based against dairy, in water against in oil, flavoured or enriched against plain, dry against ready to eat, instant against ground.
 
@@ -70,26 +70,27 @@ def fix_name(name: str) -> str:
     return re.sub(r"(?<![\u0590-\u05FF])רמיל(?:ו|וי)?(?![\u0590-\u05FF])", "רמי לוי", name)
 
 
+def rows(sample: list[dict], ids: list[int]) -> str:
+    return "\n".join(json.dumps({"id": i, "name": fix_name(sample[i]["name"]),
+                                 **{k: sample[i][k] for k in ("maker", "size", "unit")}},
+                                ensure_ascii=False) for i in ids)
+
+
 def tasks(sample: list[dict], categories: list[dict]) -> list[dict]:
     """The requests, the same for every model. ids are positions in the sample."""
-    def rows(ids):
-        return "\n".join(json.dumps({"id": i, "name": fix_name(sample[i]["name"]),
-                                     **{k: sample[i][k] for k in ("maker", "size", "unit")}},
-                                    ensure_ascii=False) for i in ids)
-
     out = []
     system = CLEAN.format(categories=", ".join(f"{c['id']} ({c['name']})" for c in categories))
     schema = clean_schema([c["id"] for c in categories])
     for start in range(0, len(sample), BATCH):
         ids = list(range(start, min(start + BATCH, len(sample))))
-        out.append({"key": f"clean-{start:03d}", "kind": "clean", "ids": ids, "system": system, "user": rows(ids),
+        out.append({"key": f"clean-{start:03d}", "kind": "clean", "ids": ids, "system": system, "user": rows(sample, ids),
                     "schema": schema, "effort": "low"})
     clusters: dict[str, list[int]] = {}
     for i, p in enumerate(sample):
         if p["cluster"]:
             clusters.setdefault(p["cluster"], []).append(i)
     for name, ids in clusters.items():
-        out.append({"key": f"groups-{name}", "kind": "groups", "ids": ids, "system": GROUPS, "user": rows(ids),
+        out.append({"key": f"groups-{name}", "kind": "groups", "ids": ids, "system": GROUPS, "user": rows(sample, ids),
                     "schema": GROUPS_SCHEMA, "effort": "medium"})
     return out
 
