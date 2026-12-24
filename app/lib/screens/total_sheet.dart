@@ -237,11 +237,11 @@ class _TotalSheetState extends State<TotalSheet> with SingleTickerProviderStateM
     final p = step?.to ?? l.p;
     final cat = p.cats.firstOrNull;
     final packs = step != null && step.amount != l.amount;
-    String count(double n) => n > 1 ? ' \u2066×${n.round()}\u2069' : '';
+    String count(double n) => n > 1 ? '\u00A0\u2066×${n.round()}\u2069' : '';
     final under = locked
         ? 'נעול'
         : step != null
-            ? '${step.near ? 'דומה, ' : packs ? 'אותה כמות, ' : ''}במקום ${l.p.title}${packs ? count(l.amount) : ''}'
+            ? '${step.near ? 'דומה, ' : packs ? 'אותה כמות, ' : ''}במקום ${l.p.title == p.title ? 'מוצר אחר באותו שם' : l.p.title}${packs ? count(l.amount) : ''}'
             : null;
     final content = Row(
       key: ValueKey(p.code),
