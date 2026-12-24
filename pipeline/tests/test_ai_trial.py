@@ -37,3 +37,25 @@ def test_check_reads_the_workers_rows():
 def test_added_words():
     assert trial.added_words("קטשופ היינץ חריף 460", "קטשופ חריף היינץ") == []
     assert trial.added_words("פסטה ריגטוני ללא גלו", "פסטה ריגטוני ללא גלוטן") == ["גלוטן"]
+
+
+def test_fix_name():
+    assert trial.fix_name("קטשופ 750גר רמילוי") == "קטשופ 750גר רמי לוי"
+    assert trial.fix_name("אורז פרסי 1קג רמילו") == "אורז פרסי 1קג רמי לוי"
+    assert trial.fix_name("קרמילו שוקולד") == "קרמילו שוקולד"
+
+
+def test_full_run_sql_loads_and_covers_every_product():
+    import sqlite3
+
+    import full
+    cat = {"cols": ["code", "name", "manuf", "price", "unit", "perUnit", "cats", "w"],
+           "rows": [[str(i), f"חלב ג'וי {i}", "לא ידוע", 5.0, "l", 5.0, ["milk"] if i < 40 else [], 0] for i in range(50)]}
+    ps = full.products(cat)
+    ts = trial.tasks(ps, [{"id": "milk", "name": "חלב"}])
+    db = sqlite3.connect(":memory:")
+    db.executescript("CREATE TABLE prompts (kind PRIMARY KEY, system, schema, effort);"
+                     "CREATE TABLE jobs (key PRIMARY KEY, kind, user, go);" + full.sql(ts, full.first_of_each(ps, ts)))
+    users = [u for (u,) in db.execute("SELECT user FROM jobs ORDER BY key")]
+    assert [json.loads(line)["id"] for u in users for line in u.splitlines()] == list(range(50))
+    assert db.execute("SELECT SUM(go) FROM jobs").fetchone() == (2,)

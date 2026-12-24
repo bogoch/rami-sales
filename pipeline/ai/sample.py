@@ -17,25 +17,26 @@ def kind(name: str) -> str:
     return re.sub(r"[^\u0590-\u05FFa-zA-Z]", "", name.split()[0]) if name.split() else ""
 
 
+def item(ix: dict, r: list, cluster: str | None) -> dict:
+    g = lambda c: r[ix[c]]  # noqa: E731
+    size = round(g("price") / g("perUnit"), 3) if g("perUnit") and not g("w") else None
+    return {"code": g("code"), "name": g("name"), "maker": None if g("manuf") == "לא ידוע" else g("manuf"),
+            "unit": g("unit"), "size": size, "weighed": bool(g("w")), "cats": g("cats") or [], "cluster": cluster}
+
+
 def pick(catalog: dict, seed: int = 23) -> list[dict]:
     ix = {c: i for i, c in enumerate(catalog["cols"])}
     rows = sorted(catalog["rows"], key=lambda r: r[ix["code"]])
     rnd = random.Random(seed)
 
-    def item(r, cluster):
-        g = lambda c: r[ix[c]]  # noqa: E731
-        size = round(g("price") / g("perUnit"), 3) if g("perUnit") and not g("w") else None
-        return {"code": g("code"), "name": g("name"), "maker": None if g("manuf") == "לא ידוע" else g("manuf"),
-                "unit": g("unit"), "size": size, "weighed": bool(g("w")), "cats": g("cats") or [], "cluster": cluster}
-
     out, seen = [], set()
     for k, n in KINDS.items():
         have = [r for r in rows if kind(r[ix["name"]]) == k]
         for r in rnd.sample(have, min(n, len(have))):
-            out.append(item(r, k))
+            out.append(item(ix, r, k))
             seen.add(r[ix["code"]])
     for r in rnd.sample([r for r in rows if r[ix["code"]] not in seen], RANDOM):
-        out.append(item(r, None))
+        out.append(item(ix, r, None))
     return out
 
 

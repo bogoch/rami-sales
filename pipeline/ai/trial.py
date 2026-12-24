@@ -29,6 +29,8 @@ For each product return:
 - size: what is printed on the pack, such as "500 גרם" or "4 × 112 גרם", when the name or `size` shows it; otherwise null.
 - unsure: true when a cut word hides something that matters (a flavour, "ללא ...", what the product is).
 
+The chain's own brand is רמי לוי; at the end of a name it is often cut ("רמי", "רמי ל").
+
 Never state anything about kashrut unless the name does. Return every id once, in the same order.
 
 Categories: {categories}"""
@@ -63,10 +65,16 @@ def clean_schema(cat_ids: list[str]) -> dict:
 GROUPS_SCHEMA = obj(groups={"type": "array", "items": obj(label=STR, ids={"type": "array", "items": INT})})
 
 
+def fix_name(name: str) -> str:
+    """The file glues the chain's brand into one word, which the trial's models read as "מילוי"."""
+    return re.sub(r"(?<![\u0590-\u05FF])רמיל(?:ו|וי)?(?![\u0590-\u05FF])", "רמי לוי", name)
+
+
 def tasks(sample: list[dict], categories: list[dict]) -> list[dict]:
     """The requests, the same for every model. ids are positions in the sample."""
     def rows(ids):
-        return "\n".join(json.dumps({"id": i, **{k: sample[i][k] for k in ("name", "maker", "size", "unit")}},
+        return "\n".join(json.dumps({"id": i, "name": fix_name(sample[i]["name"]),
+                                     **{k: sample[i][k] for k in ("maker", "size", "unit")}},
                                     ensure_ascii=False) for i in ids)
 
     out = []
